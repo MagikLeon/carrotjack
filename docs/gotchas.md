@@ -1,0 +1,28 @@
+# 常见踩坑与重构约束
+
+下面这些点最容易在“顺手重构”或新开对话时不小心改坏，动相关代码前请先对照。
+
+## 构建与依赖
+
+1. **不要将 `material_ui` 替换为 `flutter/material.dart`**：当前工程基于 `package:material_ui/material_ui.dart`（`pubspec.yaml` 已声明），批量改导入会大面积破坏编译。
+2. **不要删除 `dependency_overrides` 中的 `path_provider_android` 锁定**：`audioplayers` 间接依赖的 `path_provider_android >=2.3.0` 引入了 `:jni` 原生 C++/CMake 编译，在缺少完整 NDK sysroot 时会导致 Android 构建失败。必须保持 `path_provider_android: '>=2.2.0 <2.3.0'`（纯 Kotlin 版本）以完全绕过 NDK/CMake。
+
+## 测试与异步
+
+3. **含附术卡牌的页面不要用 `pumpAndSettle()`**：`HomeScreen` 和带附术卡的牌桌挂载了 `EnchantmentClockScope` 连续动画，调用 `pumpAndSettle()` 会直接超时。请使用定帧 `await tester.pump(const Duration(milliseconds: ...))`；需拍确定性关键帧截图时，可传入 `EnchantmentClockScope(pinnedPhase: ...)` 冻结时钟。
+4. **交互测试中 `tap()` 后需先 `pump()` 一帧再推时间**：否则依赖 `TweenAnimationBuilder` / `AnimatedSwitcher` 的状态可能尚未起帧，导致断言读到旧文案。
+5. **无头测试环境音效静默**：`SoundService` 通过检测 `TestWidgetsFlutterBinding` / `AutomatedTest` 自动跳过插件调用，重构时不要移除此保护，否则 Widget 测试会因缺少原生平台通道报错。
+6. **截图测试的跨机字体回退**：`test/layout_stress_test.dart` 会尝试加载 Windows 本地字体及本机 Flutter SDK 图标字体以渲染中文与符号（均有 `existsSync()` 保护，换机运行不会报错，但若缺失对应路径，截图中的中文或 Material 图标可能回退为默认字形/方块）。
+
+## 引擎规则
+
+7. **「暴君」事件顺序不可合并**：即使溢出 ≥ 11 仍会爆牌，也必须**先**独立发出「暴君」触发事件、**再**发「爆牌」事件，保证前端逐条播报时玩家看得到它已生效。
+8. **商店刷新与锁定的防重约束**：`ShopGenerator.generateShop` 必须同时排除“已拥有祝福”和“已锁定祝福”，并把已锁定的附加祝福计入“最多 1 个附加祝福”上限；否则刷新会刷出重复祝福或第 2 个附加祝福。
+9. **保持 `lib/engine/` 纯 Dart**：不要为了方便读取资源或颜色而在引擎里引入 Flutter/UI 包，所有 UI 图标路径与配色均留在 `lib/ui/`。
+
+## 布局与动画
+
+10. **`Stack` 中排序的 `AnimatedPositioned` 必须保持为直接子节点且带稳定 `ValueKey`**：例如 `HomeScreen` 的旋转轮盘若在 `AnimatedPositioned` 外再包 `Builder`，会触发 `ParentDataWidget` 断言；若缺少稳定 `ValueKey`，改变 Z 轴顺序时 Flutter 会把动画错配给其他卡片导致乱飞。
+11. **四角牌堆与 15 张满牌极限留白**：在紧凑 `800×360` 屏幕下，侧边手牌区（`tableTop + 48, height: tableH - 108`）与四角牌堆尺寸及发牌飞行起点坐标是耦合计算的。调整任一尺寸后，必须重跑 `test/layout_stress_test.dart` 并查看 `stress_15cards_800x360.png` 与 `stress_15cards_915x412.png`。
+12. **卡背统一 `BoxFit.fill`**：全项目卡背出现于 3 处——`_CardBack`（`playing_card_widget.dart`）、四角牌堆（`tabletop_board.dart`）、商店底栏牌库缩略卡（`match_screen.dart`）。若改回 `BoxFit.cover`，两套不同比例卡背会再次出现裁切问题（另 `wushu_icon.dart` 的 `EnchantmentIconWidget` 将附术图用作小缩略图标，采用 `BoxFit.cover`，不要混淆）。
+13. **不要在 `PlayingCardWidget` 上依赖 `selected: true` 做纯展示高亮**：该属性自带粗黑框与额外 1.05 倍缩放，在首页等展示场景会显得厚重，应像 `_HeroCardStage` 一样使用外部阴影与导轨指示。

@@ -1,0 +1,221 @@
+import 'blessing_model.dart';
+import 'card_model.dart';
+import 'shop_model.dart';
+
+enum SeatType { human, ai }
+
+enum AiDifficulty {
+  easy('简单', '偏向保守出牌，商店购买偏随机'),
+  normal('普通', '具备流派构筑倾向，按牌库估算爆牌风险'),
+  hard('困难', '精确计算剩余牌库爆牌率，深度围绕核心祝福构筑');
+
+  const AiDifficulty(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+enum StepDecision { none, draw, stand }
+
+enum PendingInteractionKind {
+  /// Drawn a card with 回溯 -> keep or discard
+  retrospectDiscard,
+
+  /// 入伍检查 -> view 3 cards from draw pile, pick 1 to draw
+  enlistmentInspect,
+
+  /// 变形 / 汇聚 / 壮大 / 分支 -> pick 1 suit on obtain
+  chooseBlessingSuit,
+
+  /// Opening a CardPack -> pick 1 of 3 cards (or skip)
+  choosePackCard,
+
+  /// Opening a ChangePack -> simultaneously choose 1 of 4 effects & 1 of up to 7 deck cards (or skip)
+  chooseChangeCardAndEffect,
+}
+
+class PendingInteraction {
+  const PendingInteraction({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    this.cardCandidates = const [],
+    this.blessingId,
+    this.changePackType,
+    this.targetCardId,
+    this.changeOptions = const [],
+  });
+
+  final String id;
+  final PendingInteractionKind kind;
+  final String title;
+  final String subtitle;
+  final List<PlayingCard> cardCandidates;
+  final BlessingId? blessingId;
+  final ChangePackType? changePackType;
+  final String? targetCardId;
+  final List<ChangeOption> changeOptions;
+}
+
+class PlayerState {
+  const PlayerState({
+    required this.id,
+    required this.name,
+    required this.seatIndex,
+    required this.seatType,
+    required this.hp,
+    required this.gold,
+    required this.permanentDeck,
+    required this.blessings,
+    this.drawPile = const [],
+    this.hand = const [],
+    this.discardedThisRound = const [],
+    this.permanentLimitBonus = 0,
+    this.roundLimitBonus = 0,
+    this.permanentExtraPoints = 0,
+    this.roundExtraPoints = 0,
+    this.roundPointAdjustment = 0,
+    this.stood = false,
+    this.busted = false,
+    this.stepDecision = StepDecision.none,
+    this.lieWangTriggersThisRound = 0,
+    this.fuShengUsedThisRound = false,
+    this.baoJunUsedThisRound = false,
+    this.qiDeWanGeUsedThisRound = false,
+    this.mingJieUsedThisRound = false,
+    this.eliminated = false,
+    this.eliminatedRound,
+    this.shopState,
+    this.lockedShopSlots = const [],
+    this.pendingInteractions = const [],
+    this.roundLogs = const [],
+  });
+
+  final String id;
+  final String name;
+  final int seatIndex;
+  final SeatType seatType;
+  final int hp;
+  final int gold;
+
+  /// Permanent deck carried across rounds (modified by packs, changes, blessings).
+  final List<PlayingCard> permanentDeck;
+  final List<OwnedBlessing> blessings;
+
+  // Per-round runtime state
+  final List<PlayingCard> drawPile;
+  final List<PlayingCard> hand;
+  final List<PlayingCard> discardedThisRound;
+
+  final int permanentLimitBonus;
+  final int roundLimitBonus;
+  final int permanentExtraPoints;
+  final int roundExtraPoints;
+
+  /// Direct modification to live hand points (e.g. 歌利亚 +10, 7的挽歌 ->21, 命结 ->overflow).
+  final int roundPointAdjustment;
+
+  final bool stood;
+  final bool busted;
+  final StepDecision stepDecision;
+
+  // Once/N-times-per-round trackers
+  final int lieWangTriggersThisRound;
+  final bool fuShengUsedThisRound;
+  final bool baoJunUsedThisRound;
+  final bool qiDeWanGeUsedThisRound;
+  final bool mingJieUsedThisRound;
+
+  final bool eliminated;
+  final int? eliminatedRound;
+
+  final ShopState? shopState;
+  final List<ShopSlot> lockedShopSlots;
+  final List<PendingInteraction> pendingInteractions;
+  final List<String> roundLogs;
+
+  bool get isAlive => !eliminated && hp > 0;
+  bool get hasPendingInteraction => pendingInteractions.isNotEmpty;
+  PendingInteraction? get currentInteraction =>
+      pendingInteractions.isEmpty ? null : pendingInteractions.first;
+
+  bool hasBlessing(BlessingId id) => blessings.any((b) => b.id == id);
+
+  OwnedBlessing? getBlessing(BlessingId id) {
+    for (final b in blessings) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  bool get cannotGainGold => hasBlessing(BlessingId.guZhuYiZhi);
+
+  int pointLimit(int baseLimit) => (baseLimit + permanentLimitBonus + roundLimitBonus).clamp(1, 999);
+
+  int handLimit(int baseHandLimit) => hasBlessing(BlessingId.caiJun) ? 3 : baseHandLimit;
+
+  int get totalExtraPoints => permanentExtraPoints + roundExtraPoints;
+
+  PlayerState copyWith({
+    int? hp,
+    int? gold,
+    List<PlayingCard>? permanentDeck,
+    List<OwnedBlessing>? blessings,
+    List<PlayingCard>? drawPile,
+    List<PlayingCard>? hand,
+    List<PlayingCard>? discardedThisRound,
+    int? permanentLimitBonus,
+    int? roundLimitBonus,
+    int? permanentExtraPoints,
+    int? roundExtraPoints,
+    int? roundPointAdjustment,
+    bool? stood,
+    bool? busted,
+    StepDecision? stepDecision,
+    int? lieWangTriggersThisRound,
+    bool? fuShengUsedThisRound,
+    bool? baoJunUsedThisRound,
+    bool? qiDeWanGeUsedThisRound,
+    bool? mingJieUsedThisRound,
+    bool? eliminated,
+    int? eliminatedRound,
+    ShopState? shopState,
+    bool clearShopState = false,
+    List<ShopSlot>? lockedShopSlots,
+    List<PendingInteraction>? pendingInteractions,
+    List<String>? roundLogs,
+  }) {
+    return PlayerState(
+      id: id,
+      name: name,
+      seatIndex: seatIndex,
+      seatType: seatType,
+      hp: hp ?? this.hp,
+      gold: gold ?? this.gold,
+      permanentDeck: permanentDeck ?? this.permanentDeck,
+      blessings: blessings ?? this.blessings,
+      drawPile: drawPile ?? this.drawPile,
+      hand: hand ?? this.hand,
+      discardedThisRound: discardedThisRound ?? this.discardedThisRound,
+      permanentLimitBonus: permanentLimitBonus ?? this.permanentLimitBonus,
+      roundLimitBonus: roundLimitBonus ?? this.roundLimitBonus,
+      permanentExtraPoints: permanentExtraPoints ?? this.permanentExtraPoints,
+      roundExtraPoints: roundExtraPoints ?? this.roundExtraPoints,
+      roundPointAdjustment: roundPointAdjustment ?? this.roundPointAdjustment,
+      stood: stood ?? this.stood,
+      busted: busted ?? this.busted,
+      stepDecision: stepDecision ?? this.stepDecision,
+      lieWangTriggersThisRound: lieWangTriggersThisRound ?? this.lieWangTriggersThisRound,
+      fuShengUsedThisRound: fuShengUsedThisRound ?? this.fuShengUsedThisRound,
+      baoJunUsedThisRound: baoJunUsedThisRound ?? this.baoJunUsedThisRound,
+      qiDeWanGeUsedThisRound: qiDeWanGeUsedThisRound ?? this.qiDeWanGeUsedThisRound,
+      mingJieUsedThisRound: mingJieUsedThisRound ?? this.mingJieUsedThisRound,
+      eliminated: eliminated ?? this.eliminated,
+      eliminatedRound: eliminatedRound ?? this.eliminatedRound,
+      shopState: clearShopState ? null : (shopState ?? this.shopState),
+      lockedShopSlots: lockedShopSlots ?? this.lockedShopSlots,
+      pendingInteractions: pendingInteractions ?? this.pendingInteractions,
+      roundLogs: roundLogs ?? this.roundLogs,
+    );
+  }
+}

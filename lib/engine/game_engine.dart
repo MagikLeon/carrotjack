@@ -1,0 +1,1106 @@
+import 'dart:math';
+
+import 'catalog/blessing_catalog.dart';
+import 'config/game_balance_config.dart';
+import 'game_actions.dart';
+import 'models/blessing_model.dart';
+import 'models/card_model.dart';
+import 'models/game_state.dart';
+import 'models/player_model.dart';
+import 'models/shop_model.dart';
+import 'rules/blessing_effects.dart';
+import 'rules/shop_generator.dart';
+
+/// Pure Dart authoritative state machine for 巫术乱斗.
+/// Zero Flutter imports — cleanly reusable for local single-player and future multiplayer servers.
+class GameEngine {
+  GameEngine({
+    this.config = GameBalanceConfig.standard,
+    AiDifficulty aiDifficulty = AiDifficulty.normal,
+    int? seed,
+    String humanName = '管理员',
+    List<String> aiNames = const ['塞什卡信使', '卡兹戴尔巫师', '佩丽卡助手'],
+  }) : _rng = Random(seed) {
+    _runtime = BlessingRuntime(
+      config: config,
+      rng: _rng,
+      nextCardId: _nextCardId,
+      nextInteractionId: _nextInteractionId,
+    );
+    _state = _createInitialState(
+      aiDifficulty: aiDifficulty,
+      humanName: humanName,
+      aiNames: aiNames,
+    );
+  }
+
+  /// Creates an engine initialized directly from an explicit [GameState] (useful for tests & replays).
+  GameEngine.fromState(
+    GameState initialState, {
+    int? seed,
+  })  : config = initialState.config,
+        _rng = Random(seed) {
+    _runtime = BlessingRuntime(
+      config: config,
+      rng: _rng,
+      nextCardId: _nextCardId,
+      nextInteractionId: _nextInteractionId,
+    );
+    _state = initialState;
+  }
+
+  final GameBalanceConfig config;
+  final Random _rng;
+  late final BlessingRuntime _runtime;
+  late GameState _state;
+
+  int _cardCounter = 0;
+  int _interactionCounter = 0;
+
+  GameState get state => _state;
+  Random get rng => _rng;
+
+  String _nextCardId() => 'c_${++_cardCounter}';
+  String _nextInteractionId() => 'i_${++_interactionCounter}';
+
+  GameState _createInitialState({
+    required AiDifficulty aiDifficulty,
+    required String humanName,
+    required List<String> aiNames,
+  }) {
+    // Build one standard 52-card deck and deal 10 unique cards to each of the 4 players.
+    final fullDeck = <PlayingCard>[
+      for (final suit in CardSuit.values)
+        for (final rank in CardRank.values)
+          PlayingCard(id: _nextCardId(), suit: suit, rank: rank),
+    ]..shuffle(_rng);
+
+    final players = <PlayerState>[];
+    for (int i = 0; i < config.playerCount; i++) {
+      final start = i * config.initialDeckSize;
+      final initialCards = fullDeck.sublist(start, start + config.initialDeckSize);
+      players.add(
+        PlayerState(
+          id: i == 0 ? 'human' : 'ai_$i',
+          name: i == 0 ? humanName : aiNames[(i - 1) % aiNames.length],
+          seatIndex: i,
+          seatType: i == 0 ? SeatType.human : SeatType.ai,
+          hp: config.initialHp,
+          gold: 0,
+          permanentDeck: initialCards,
+          blessings: const [],
+        ),
+      );
+    }
+
+    final initialStart = _rng.nextInt(config.playerCount);
+    final initial = GameState(
+      config: config,
+      aiDifficulty: aiDifficulty,
+      roundNumber: 0,
+      stepNumber: 0,
+      startingPlayerIndex: initialStart,
+      activePointerSeatIndex: initialStart,
+      phase: GamePhase.resolvingStep,
+      players: players,
+      battleLog: const ['对局开始：4 名玩家各从 52 张牌中分得 10 张初始牌库。'],
+    );
+
+    _state = initial;
+    _runtime.drainEvents();
+    _startNextRound();
+    _state = _state.copyWith(lastDispatchEvents: _runtime.drainEvents());
+    return _state;
+  }
+
+  /// Dispatches any unified [GameAction] into the state machine.
+  GameState dispatch(GameAction action) {
+    _runtime.drainEvents();
+    switch (action) {
+      case DrawCardAction():
+        _handleStepDecision(action.playerId, StepDecision.draw);
+      case StandAction():
+        _handleStepDecision(action.playerId, StepDecision.stand);
+      case ResolveRetrospectAction():
+        _handleResolveRetrospect(action.playerId, discard: action.discard);
+      case ResolveEnlistmentAction():
+        _handleResolveEnlistment(action.playerId, action.chosenCardId);
+      case ResolveBlessingSuitAction():
+        _handleResolveBlessingSuit(action.playerId, action.suit);
+      case ResolvePackCardAction():
+        _handleResolvePackCard(action.playerId, action.chosenCardId);
+      case ResolveChangeAction():
+        _handleResolveChange(
+          action.playerId,
+          targetCardId: action.targetCardId,
+          optionId: action.optionId,
+          skip: action.skip,
+        );
+      case ShopBuySlotAction():
+        _handleShopBuy(action.playerId, action.slotIndex);
+      case ShopToggleLockAction():
+        _handleShopToggleLock(action.playerId, action.slotIndex);
+      case ShopRefreshAction():
+        _handleShopRefresh(action.playerId);
+      case ShopReadyAction():
+        _handleShopReady(action.playerId);
+      case ProceedFromSettlementAction():
+        _handleProceedFromSettlement();
+      case AdvanceStepRevealAction():
+        _handleAdvanceStepReveal();
+      case AdvanceSettlementStepAction():
+        _handleAdvanceSettlementStep();
+    }
+    _state = _state.copyWith(lastDispatchEvents: _runtime.drainEvents());
+    return _state;
+  }
+
+  // =========================================================================
+  // ROUND LIFECYCLE
+  // =========================================================================
+  void _startNextRound() {
+    final nextRound = _state.roundNumber + 1;
+    final nextStartIdx =
+        nextRound == 1 ? _state.startingPlayerIndex : _nextAliveSeat(_state.startingPlayerIndex);
+
+    var nextPlayers = <PlayerState>[];
+    for (final p in _state.players) {
+      if (!p.isAlive) {
+        nextPlayers.add(p.copyWith(clearShopState: true, stepDecision: StepDecision.none));
+        continue;
+      }
+
+      final shuffledPile = [...p.permanentDeck]..shuffle(_rng);
+      nextPlayers.add(
+        p.copyWith(
+          drawPile: shuffledPile,
+          hand: const [],
+          discardedThisRound: const [],
+          roundLimitBonus: 0,
+          roundExtraPoints: 0,
+          roundPointAdjustment: 0,
+          stood: false,
+          busted: false,
+          stepDecision: StepDecision.none,
+          lieWangTriggersThisRound: 0,
+          fuShengUsedThisRound: false,
+          baoJunUsedThisRound: false,
+          qiDeWanGeUsedThisRound: false,
+          mingJieUsedThisRound: false,
+          clearShopState: true,
+          pendingInteractions: const [],
+          roundLogs: const [],
+        ),
+      );
+    }
+
+    nextPlayers = BlessingEffects.onRoundStartAll(nextPlayers, _runtime);
+
+    // Players whose drawPile is empty at round start auto-stand immediately!
+    final firstStepQueue = <int>[];
+    for (int offset = 0; offset < nextPlayers.length; offset++) {
+      final idx = (nextStartIdx + offset) % nextPlayers.length;
+      final p = nextPlayers[idx];
+      if (!p.isAlive) continue;
+      if (p.drawPile.isEmpty) {
+        nextPlayers[idx] = p.copyWith(
+          stood: true,
+          roundLogs: [...p.roundLogs, '牌库为空，自动停牌'],
+        );
+      } else {
+        firstStepQueue.add(idx);
+      }
+    }
+
+    final starterName = nextPlayers[nextStartIdx].name;
+    _state = _state.copyWith(
+      roundNumber: nextRound,
+      stepNumber: 1,
+      startingPlayerIndex: nextStartIdx,
+      activePointerSeatIndex:
+          firstStepQueue.isNotEmpty ? firstStepQueue.first : nextStartIdx,
+      phase: GamePhase.resolvingStep,
+      players: nextPlayers,
+      revealDrawQueue: firstStepQueue,
+      settleQueue: const [],
+      settledScores: const {},
+      clearActiveSettlementBanner: true,
+      clearLastSettlement: true,
+      battleLog: [
+        ..._state.battleLog,
+        '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===',
+      ],
+    );
+
+    if (firstStepQueue.isEmpty) {
+      _beginSettlementEffects();
+    }
+  }
+
+  int _nextAliveSeat(int fromIndex) {
+    for (int offset = 1; offset <= _state.players.length; offset++) {
+      final idx = (fromIndex + offset) % _state.players.length;
+      if (_state.players[idx].isAlive) return idx;
+    }
+    return fromIndex;
+  }
+
+  // =========================================================================
+  // STEP DECISION & REVEAL PHASE
+  // =========================================================================
+  void _handleStepDecision(String playerId, StepDecision decision) {
+    if (_state.phase != GamePhase.stepDecision) return;
+
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    final p = _state.players[idx];
+    if (!p.isAlive || p.stood || p.busted) return;
+
+    final updatedPlayers = [..._state.players];
+    updatedPlayers[idx] = p.copyWith(stepDecision: decision);
+    _state = _state.copyWith(players: updatedPlayers);
+
+    // Check whether all active (alive & not stood) players have decided.
+    final allDecided = _state.players
+        .where((pl) => pl.isAlive && !pl.stood && !pl.busted)
+        .every((pl) => pl.stepDecision != StepDecision.none);
+
+    if (allDecided) {
+      _executeStepReveal();
+    }
+  }
+
+  void _executeStepReveal() {
+    final players = [..._state.players];
+    final logs = [..._state.battleLog];
+    final drawQueue = <int>[];
+
+    // Process clockwise starting from startingPlayerIndex:
+    // Stand players lock immediately; Draw players enter the sequential clockwise queue.
+    for (int offset = 0; offset < players.length; offset++) {
+      final idx = (_state.startingPlayerIndex + offset) % players.length;
+      final p = players[idx];
+      if (!p.isAlive || p.stood || p.busted) continue;
+
+      final decision = p.stepDecision;
+      if (decision == StepDecision.stand) {
+        players[idx] = p.copyWith(
+          stood: true,
+          stepDecision: StepDecision.none,
+          roundLogs: [...p.roundLogs, '选择停牌'],
+        );
+        logs.add('${p.name} 选择停牌');
+      } else if (decision == StepDecision.draw) {
+        players[idx] = p.copyWith(stepDecision: StepDecision.none);
+        drawQueue.add(idx);
+      }
+    }
+
+    _state = _state.copyWith(
+      players: players,
+      revealDrawQueue: drawQueue,
+      activePointerSeatIndex:
+          drawQueue.isNotEmpty ? drawQueue.first : _state.startingPlayerIndex,
+      phase: GamePhase.resolvingStep,
+      battleLog: logs,
+    );
+
+    if (drawQueue.isEmpty) {
+      _checkPostStepState();
+    }
+  }
+
+  /// Pops and deals 1 seat from [GameState.revealDrawQueue] in clockwise order,
+  /// pointing [GameState.activePointerSeatIndex] directly at the seat being dealt.
+  void _handleAdvanceStepReveal() {
+    if (_state.phase != GamePhase.resolvingStep) return;
+
+    // Pause queue while any player has an unresolved step interaction (回溯 / 入伍检查).
+    final anyInteraction = _state.players.any(
+      (p) => p.isAlive && p.hasPendingInteraction,
+    );
+    if (anyInteraction) return;
+
+    if (_state.revealDrawQueue.isEmpty) {
+      _checkPostStepState();
+      return;
+    }
+
+    final seatIdx = _state.revealDrawQueue.first;
+    final remainingQueue = _state.revealDrawQueue.sublist(1);
+    var players = [..._state.players];
+
+    if (players[seatIdx].isAlive &&
+        !players[seatIdx].stood &&
+        !players[seatIdx].busted) {
+      players = _beginDrawForPlayer(players, seatIdx);
+    }
+
+    _state = _state.copyWith(
+      players: players,
+      activePointerSeatIndex: seatIdx,
+      revealDrawQueue: remainingQueue,
+    );
+
+    _checkPostStepState();
+  }
+
+  List<PlayerState> _beginDrawForPlayer(List<PlayerState> players, int idx) {
+    final all = [...players];
+    final p = all[idx];
+
+    // If draw pile is empty, player automatically stands instead of spawning temporary cards.
+    if (p.drawPile.isEmpty) {
+      all[idx] = p.copyWith(
+        stood: true,
+        roundLogs: [...p.roundLogs, '牌库已空，自动停牌'],
+      );
+      return all;
+    }
+
+    // 入伍检查：若牌库有 ≥ 12 张牌（且当前剩余可抽 ≥ 3 张），查看 3 张选 1 张抽
+    if (p.hasBlessing(BlessingId.ruWuJianCha) &&
+        p.permanentDeck.length >= 12 &&
+        p.drawPile.length >= 3) {
+      final candidates = p.drawPile.take(3).toList();
+      final interaction = PendingInteraction(
+        id: _nextInteractionId(),
+        kind: PendingInteractionKind.enlistmentInspect,
+        title: '入伍检查：选择 1 张抽入手牌',
+        subtitle: '从牌库顶 3 张中选择 1 张作为本回合抽到的牌，其余返回牌库。',
+        cardCandidates: candidates,
+      );
+      all[idx] = p.copyWith(
+        pendingInteractions: [...p.pendingInteractions, interaction],
+      );
+      return all;
+    }
+
+    // Standard top-card draw
+    final nextPile = [...p.drawPile];
+    final drawn = nextPile.removeAt(0);
+    all[idx] = p.copyWith(drawPile: nextPile);
+
+    return _processDrawnCard(all, idx, drawn);
+  }
+
+  List<PlayerState> _processDrawnCard(
+    List<PlayerState> players,
+    int idx,
+    PlayingCard drawn,
+  ) {
+    final all = [...players];
+    final p = all[idx];
+
+    // 回溯：抽到时可选择丢弃
+    if (drawn.enchantment == CardEnchantment.retrospect) {
+      final interaction = PendingInteraction(
+        id: _nextInteractionId(),
+        kind: PendingInteractionKind.retrospectDiscard,
+        title: '附术·回溯',
+        subtitle: '抽到了 ${drawn.suit.symbol}${drawn.displayLabel}，是否丢弃这张牌？',
+        cardCandidates: [drawn],
+      );
+      all[idx] = p.copyWith(
+        pendingInteractions: [...p.pendingInteractions, interaction],
+      );
+      return all;
+    }
+
+    return BlessingEffects.onCardEnteredHand(
+      players: all,
+      playerIndex: idx,
+      drawnCard: drawn,
+      rt: _runtime,
+    );
+  }
+
+  void _handleResolveEnlistment(String playerId, String chosenCardId) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    final p = _state.players[idx];
+    final interaction = p.currentInteraction;
+    if (interaction == null ||
+        interaction.kind != PendingInteractionKind.enlistmentInspect) {
+      return;
+    }
+
+    final chosen = interaction.cardCandidates.firstWhere(
+      (c) => c.id == chosenCardId,
+      orElse: () => interaction.cardCandidates.first,
+    );
+
+    final nextPile = [...p.drawPile]..removeWhere((c) => c.id == chosen.id);
+    nextPile.shuffle(_rng);
+
+    var all = [..._state.players];
+    all[idx] = p.copyWith(
+      drawPile: nextPile,
+      pendingInteractions: p.pendingInteractions.sublist(1),
+    );
+
+    all = _processDrawnCard(all, idx, chosen);
+    _state = _state.copyWith(players: all);
+    _checkPostStepState();
+  }
+
+  void _handleResolveRetrospect(String playerId, {required bool discard}) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    final p = _state.players[idx];
+    final interaction = p.currentInteraction;
+    if (interaction == null ||
+        interaction.kind != PendingInteractionKind.retrospectDiscard) {
+      return;
+    }
+
+    final card = interaction.cardCandidates.first;
+    var all = [..._state.players];
+    all[idx] = p.copyWith(
+      pendingInteractions: p.pendingInteractions.sublist(1),
+    );
+
+    if (discard) {
+      all[idx] = all[idx].copyWith(
+        discardedThisRound: [...all[idx].discardedThisRound, card],
+        roundLogs: [...all[idx].roundLogs, '回溯：丢弃了 ${card.suit.symbol}${card.displayLabel}'],
+      );
+    } else {
+      all = BlessingEffects.onCardEnteredHand(
+        players: all,
+        playerIndex: idx,
+        drawnCard: card,
+        rt: _runtime,
+      );
+    }
+
+    _state = _state.copyWith(players: all);
+    _checkPostStepState();
+  }
+
+  void _checkPostStepState() {
+    final anyStepInteraction = _state.players.any(
+      (p) => p.isAlive && p.hasPendingInteraction,
+    );
+    if (anyStepInteraction) {
+      _state = _state.copyWith(phase: GamePhase.resolvingStep);
+      return;
+    }
+
+    // Still more players queued to draw sequentially in this step!
+    if (_state.revealDrawQueue.isNotEmpty) {
+      _state = _state.copyWith(phase: GamePhase.resolvingStep);
+      return;
+    }
+
+    // Entering a new step: any active player whose drawPile is now empty auto-stands immediately!
+    final players = [..._state.players];
+    bool anyAutoStood = false;
+    for (int i = 0; i < players.length; i++) {
+      final p = players[i];
+      if (p.isAlive && !p.stood && !p.busted && p.drawPile.isEmpty) {
+        players[i] = p.copyWith(
+          stood: true,
+          roundLogs: [...p.roundLogs, '牌库已空，自动停牌'],
+        );
+        anyAutoStood = true;
+      }
+    }
+    if (anyAutoStood) {
+      _state = _state.copyWith(players: players);
+    }
+
+    final anyStillActive = _state.players.any(
+      (p) => p.isAlive && !p.stood && !p.busted,
+    );
+
+    if (anyStillActive) {
+      _state = _state.copyWith(
+        phase: GamePhase.stepDecision,
+        stepNumber: _state.stepNumber + 1,
+        activePointerSeatIndex: _state.startingPlayerIndex,
+      );
+    } else {
+      _beginSettlementEffects();
+    }
+  }
+
+  // =========================================================================
+  // CLOCKWISE SETTLEMENT EFFECTS PLAYBACK -> FINAL ROUND SETTLEMENT
+  // =========================================================================
+  void _beginSettlementEffects() {
+    final queue = <int>[];
+    for (int offset = 0; offset < _state.players.length; offset++) {
+      final idx = (_state.startingPlayerIndex + offset) % _state.players.length;
+      if (_state.players[idx].isAlive) {
+        queue.add(idx);
+      }
+    }
+
+    _state = _state.copyWith(
+      phase: GamePhase.settlingEffects,
+      settleQueue: queue,
+      settledScores: const {},
+      activePointerSeatIndex:
+          queue.isNotEmpty ? queue.first : _state.startingPlayerIndex,
+      clearActiveSettlementBanner: true,
+    );
+
+    if (queue.isEmpty) {
+      _finalizeRoundSettlement();
+    }
+  }
+
+  void _handleAdvanceSettlementStep() {
+    if (_state.phase != GamePhase.settlingEffects) return;
+
+    // All alive seats have finished playing their settlement effects -> open ranking modal!
+    if (_state.settleQueue.isEmpty) {
+      _finalizeRoundSettlement();
+      return;
+    }
+
+    final seatIdx = _state.settleQueue.first;
+    final remaining = _state.settleQueue.sublist(1);
+    final players = [..._state.players];
+    final p = players[seatIdx];
+
+    if (!p.isAlive) {
+      _state = _state.copyWith(settleQueue: remaining);
+      if (remaining.isEmpty) _finalizeRoundSettlement();
+      return;
+    }
+
+    final prevLogCount = p.roundLogs.length;
+    final res = BlessingEffects.onSettlePlayer(p, _runtime);
+    players[seatIdx] = res.player;
+
+    final triggeredNotes = res.player.roundLogs.length > prevLogCount
+        ? res.player.roundLogs.sublist(prevLogCount)
+        : const <String>[];
+
+    final nextSettled = Map<String, SettledScoreSnapshot>.from(_state.settledScores)
+      ..[p.id] = SettledScoreSnapshot(
+        basePoints: res.basePoints,
+        extraPoints: res.extraPoints,
+        finalPoints: res.finalPoints,
+        triggeredNotes: triggeredNotes,
+      );
+
+    final banner = triggeredNotes.isNotEmpty
+        ? '${p.name} 结算触发：${triggeredNotes.join(' · ')}'
+        : (res.extraPoints > 0 && !res.player.busted
+            ? '${p.name} 结算：${res.basePoints} + 额外 ${res.extraPoints} = ${res.finalPoints} 点'
+            : null);
+
+    _state = _state.copyWith(
+      players: players,
+      settleQueue: remaining,
+      settledScores: nextSettled,
+      activePointerSeatIndex: seatIdx,
+      activeSettlementBanner: banner,
+      clearActiveSettlementBanner: banner == null,
+    );
+  }
+
+  void _finalizeRoundSettlement() {
+    final players = [..._state.players];
+    final settledScores =
+        Map<String, SettledScoreSnapshot>.from(_state.settledScores);
+
+    // Ensure every alive player has a settled snapshot (safety fallback).
+    for (int offset = 0; offset < players.length; offset++) {
+      final idx = (_state.startingPlayerIndex + offset) % players.length;
+      final p = players[idx];
+      if (!p.isAlive || settledScores.containsKey(p.id)) continue;
+      final res = BlessingEffects.onSettlePlayer(p, _runtime);
+      players[idx] = res.player;
+      settledScores[p.id] = SettledScoreSnapshot(
+        basePoints: res.basePoints,
+        extraPoints: res.extraPoints,
+        finalPoints: res.finalPoints,
+        triggeredNotes: const [],
+      );
+    }
+
+    // Rank alive players: non-busted by finalPoints desc, busted at bottom.
+    final alive = players.where((p) => p.isAlive).toList();
+    final nonBusted = alive.where((p) => !p.busted).toList()
+      ..sort((a, b) => settledScores[b.id]!
+          .finalPoints
+          .compareTo(settledScores[a.id]!.finalPoints));
+
+    final bestScore =
+        nonBusted.isEmpty ? null : settledScores[nonBusted.first.id]!.finalPoints;
+
+    final rankById = <String, int>{};
+    int currentRank = 1;
+    for (int i = 0; i < nonBusted.length; i++) {
+      if (i > 0 &&
+          settledScores[nonBusted[i].id]!.finalPoints <
+              settledScores[nonBusted[i - 1].id]!.finalPoints) {
+        currentRank = i + 1;
+      }
+      rankById[nonBusted[i].id] = currentRank;
+    }
+    final bustedRank = nonBusted.length + 1;
+    for (final p in alive.where((p) => p.busted)) {
+      rankById[p.id] = bustedRank;
+    }
+
+    final roundDamage = config.damageForRound(_state.roundNumber);
+    final results = <PlayerRoundResult>[];
+    final logs = [..._state.battleLog];
+
+    for (final p in alive) {
+      final idx = players.indexWhere((x) => x.id == p.id);
+      var updated = players[idx];
+      final rank = rankById[p.id]!;
+      final sc = settledScores[p.id]!;
+      final isFirst =
+          !updated.busted && bestScore != null && sc.finalPoints == bestScore;
+
+      final hpDelta = isFirst ? 0 : -roundDamage;
+      final hpAfter = (updated.hp + hpDelta).clamp(0, config.maxHp);
+
+      final rawGoldReward = config.goldForRank(rank, busted: updated.busted);
+      final goldBefore = updated.gold;
+      updated = BlessingEffects.addGold(updated, rawGoldReward);
+      final actualGoldDelta = updated.gold - goldBefore;
+
+      final eliminatedNow = hpAfter <= 0;
+      updated = updated.copyWith(
+        hp: hpAfter,
+        eliminated: eliminatedNow ? true : updated.eliminated,
+        eliminatedRound:
+            eliminatedNow ? _state.roundNumber : updated.eliminatedRound,
+      );
+      players[idx] = updated;
+
+      results.add(
+        PlayerRoundResult(
+          playerId: updated.id,
+          playerName: updated.name,
+          rank: rank,
+          busted: updated.busted,
+          basePoints: sc.basePoints,
+          extraPoints: sc.extraPoints,
+          finalPoints: sc.finalPoints,
+          pointLimit: updated.pointLimit(config.defaultPointLimit),
+          hpDelta: hpDelta,
+          goldDelta: actualGoldDelta,
+          hpAfter: hpAfter,
+          handSnapshot: [...updated.hand],
+          notes: [...updated.roundLogs],
+        ),
+      );
+    }
+
+    results.sort((a, b) => a.rank.compareTo(b.rank));
+    for (final r in results) {
+      final status = r.busted ? '爆牌' : '${r.finalPoints}点';
+      logs.add(
+        '第${r.rank}名 ${r.playerName}：$status｜萝卜点 ${r.hpDelta == 0 ? '保住' : r.hpDelta}（剩${r.hpAfter}）｜+${r.goldDelta}金',
+      );
+    }
+
+    final remainingAlive = players.where((p) => p.isAlive).toList();
+    String? winnerId;
+    if (remainingAlive.length == 1) {
+      winnerId = remainingAlive.first.id;
+    } else if (remainingAlive.isEmpty) {
+      winnerId = results.first.playerId;
+    }
+
+    _state = _state.copyWith(
+      phase: GamePhase.roundSettlement,
+      players: players,
+      settleQueue: const [],
+      clearActiveSettlementBanner: true,
+      lastSettlement: RoundSettlementRecord(
+        roundNumber: _state.roundNumber,
+        results: results,
+      ),
+      winnerId: winnerId,
+      battleLog: logs,
+    );
+  }
+
+  void _handleProceedFromSettlement() {
+    if (_state.phase != GamePhase.roundSettlement) return;
+
+    if (_state.winnerId != null || _state.alivePlayers.length <= 1) {
+      _state = _state.copyWith(phase: GamePhase.matchOver);
+      return;
+    }
+
+    // Enter Witch Shop for all alive players!
+    final players = [..._state.players];
+    for (int i = 0; i < players.length; i++) {
+      if (!players[i].isAlive) continue;
+      var p = BlessingEffects.onEnterShop(players[i], _runtime);
+      final shop = ShopGenerator.generateShop(
+        player: p,
+        roundNumber: _state.roundNumber,
+        config: config,
+        rng: _rng,
+        lockedSlots: p.lockedShopSlots,
+      );
+      final keptLocked = shop.slots
+          .where((s) => s.locked && !s.purchased)
+          .toList(growable: false);
+      p = p.copyWith(shopState: shop, lockedShopSlots: keptLocked);
+      players[i] = p;
+    }
+
+    _state = _state.copyWith(
+      phase: GamePhase.shop,
+      players: players,
+      battleLog: [..._state.battleLog, '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'],
+    );
+  }
+
+  // =========================================================================
+  // WITCH SHOP PHASE
+  // =========================================================================
+  void _handleShopBuy(String playerId, int slotIndex) {
+    if (_state.phase != GamePhase.shop) return;
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+
+    var p = _state.players[idx];
+    final shop = p.shopState;
+    if (!p.isAlive || shop == null || shop.ready || p.hasPendingInteraction) {
+      return;
+    }
+    if (slotIndex < 0 || slotIndex >= shop.slots.length) return;
+
+    final slot = shop.slots[slotIndex];
+    if (slot.purchased) return;
+
+    // Enforce 4-slot normal blessing cap.
+    if (slot.kind == ShopItemKind.blessing &&
+        !slot.isExtraBlessing &&
+        ShopGenerator.normalBlessingCount(p) >= config.maxNormalBlessings) {
+      return;
+    }
+
+    final price = slot.effectivePrice(
+      blessingDiscountActive: shop.blessingDiscountActive,
+      normalDiscount: config.normalBlessingDiscountPrice,
+      extraDiscount: config.extraBlessingDiscountPrice,
+    );
+    if (p.gold < price) return;
+
+    // Deduct gold, mark slot purchased, and clear its lock automatically.
+    p = p.copyWith(gold: p.gold - price);
+    final nextSlots = [...shop.slots];
+    nextSlots[slotIndex] = slot.copyWith(purchased: true, locked: false);
+    final nextLocked = nextSlots
+        .where((s) => s.locked && !s.purchased)
+        .toList(growable: false);
+
+    // Consuming first-purchase blessing discount reverts all other blessings to full price!
+    final nextDiscountActive = slot.kind == ShopItemKind.blessing
+        ? false
+        : shop.blessingDiscountActive;
+
+    p = p.copyWith(
+      shopState: shop.copyWith(
+        slots: nextSlots,
+        blessingDiscountActive: nextDiscountActive,
+      ),
+      lockedShopSlots: nextLocked,
+    );
+
+    // Trigger 消费主义 on purchase
+    p = BlessingEffects.onShopPurchase(p, _runtime);
+
+    // Apply purchased item effect
+    switch (slot.kind) {
+      case ShopItemKind.blessing:
+        final bId = slot.blessingId!;
+        p = BlessingEffects.onObtainBlessing(p, bId, _runtime);
+        break;
+      case ShopItemKind.cardPack:
+        final packType = slot.cardPackType!;
+        final candidates = ShopGenerator.generatePackCandidates(
+          packType: packType,
+          count: config.packChoiceCount,
+          rng: _rng,
+          nextId: _nextCardId,
+        );
+        final interaction = PendingInteraction(
+          id: _nextInteractionId(),
+          kind: PendingInteractionKind.choosePackCard,
+          title: '打开 ${packType.label}',
+          subtitle: '从以下 3 张牌中选择 1 张加入你的牌库（也可跳过）。',
+          cardCandidates: candidates,
+        );
+        p = p.copyWith(
+          pendingInteractions: [...p.pendingInteractions, interaction],
+        );
+        break;
+      case ShopItemKind.changePack:
+        final changeType = slot.changePackType!;
+        if (p.permanentDeck.isNotEmpty) {
+          final sample = [...p.permanentDeck]..shuffle(_rng);
+          final candidates = sample.take(config.changeInspectCount).toList();
+          final options = ShopGenerator.generateChangeOptions(
+            changePackType: changeType,
+            randomChoiceCount: config.randomChangeEffectChoices,
+            rng: _rng,
+          );
+          final interaction = PendingInteraction(
+            id: _nextInteractionId(),
+            kind: PendingInteractionKind.chooseChangeCardAndEffect,
+            title: '${changeType.label}：同时选择变化效果与卡牌',
+            subtitle: '左侧选择 1 项变化效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+            cardCandidates: candidates,
+            changePackType: changeType,
+            changeOptions: options,
+          );
+          p = p.copyWith(
+            pendingInteractions: [...p.pendingInteractions, interaction],
+          );
+        }
+        break;
+    }
+
+    final players = [..._state.players];
+    players[idx] = p;
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleShopToggleLock(String playerId, int slotIndex) {
+    if (_state.phase != GamePhase.shop) return;
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+
+    final p = _state.players[idx];
+    final shop = p.shopState;
+    if (!p.isAlive || shop == null || shop.ready || p.hasPendingInteraction) {
+      return;
+    }
+    if (slotIndex < 0 || slotIndex >= shop.slots.length) return;
+
+    final slot = shop.slots[slotIndex];
+    if (slot.purchased) return;
+
+    final nextSlots = [...shop.slots];
+    nextSlots[slotIndex] = slot.copyWith(locked: !slot.locked);
+    final nextLocked = nextSlots
+        .where((s) => s.locked && !s.purchased)
+        .toList(growable: false);
+
+    final players = [..._state.players];
+    players[idx] = p.copyWith(
+      shopState: shop.copyWith(slots: nextSlots),
+      lockedShopSlots: nextLocked,
+    );
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleShopRefresh(String playerId) {
+    if (_state.phase != GamePhase.shop) return;
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+
+    var p = _state.players[idx];
+    final shop = p.shopState;
+    if (!p.isAlive || shop == null || shop.ready || p.hasPendingInteraction) {
+      return;
+    }
+
+    final cost = config.refreshCostForCount(shop.refreshesDone);
+    if (p.gold < cost) return;
+
+    p = p.copyWith(gold: p.gold - cost);
+    final keptLocked = shop.slots
+        .where((s) => s.locked && !s.purchased)
+        .toList(growable: false);
+    final newShop = ShopGenerator.generateShop(
+      player: p,
+      roundNumber: _state.roundNumber,
+      config: config,
+      rng: _rng,
+      preserveDiscountActive: shop.blessingDiscountActive,
+      refreshesDone: shop.refreshesDone + 1,
+      lockedSlots: keptLocked,
+    );
+
+    final players = [..._state.players];
+    players[idx] = p.copyWith(
+      shopState: newShop,
+      lockedShopSlots: newShop.slots
+          .where((s) => s.locked && !s.purchased)
+          .toList(growable: false),
+    );
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleResolveBlessingSuit(String playerId, CardSuit suit) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    var p = _state.players[idx];
+    final interaction = p.currentInteraction;
+    if (interaction == null ||
+        interaction.kind != PendingInteractionKind.chooseBlessingSuit) {
+      return;
+    }
+
+    final bId = interaction.blessingId!;
+    p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
+    p = BlessingEffects.onObtainBlessing(p, bId, _runtime, chosenSuit: suit);
+
+    final players = [..._state.players];
+    players[idx] = p;
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleResolvePackCard(String playerId, String? chosenCardId) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    var p = _state.players[idx];
+    final interaction = p.currentInteraction;
+    if (interaction == null ||
+        interaction.kind != PendingInteractionKind.choosePackCard) {
+      return;
+    }
+
+    p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
+    if (chosenCardId != null) {
+      final chosen = interaction.cardCandidates.where((c) => c.id == chosenCardId);
+      if (chosen.isNotEmpty) {
+        p = BlessingEffects.gainCard(p, chosen.first, _runtime);
+      }
+    }
+
+    final players = [..._state.players];
+    players[idx] = p;
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleResolveChange(
+    String playerId, {
+    String? targetCardId,
+    String? optionId,
+    bool skip = false,
+  }) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    var p = _state.players[idx];
+    final interaction = p.currentInteraction;
+    if (interaction == null ||
+        interaction.kind != PendingInteractionKind.chooseChangeCardAndEffect) {
+      return;
+    }
+
+    if (skip || targetCardId == null || optionId == null) {
+      p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
+      final players = [..._state.players];
+      players[idx] = p;
+      _state = _state.copyWith(players: players);
+      return;
+    }
+
+    final option = interaction.changeOptions.firstWhere(
+      (o) => o.id == optionId,
+      orElse: () => interaction.changeOptions.first,
+    );
+
+    List<PlayingCard> nextDeck;
+    switch (option.kind) {
+      case ChangeEffectKind.deleteCard:
+        nextDeck = p.permanentDeck.where((c) => c.id != targetCardId).toList();
+        break;
+      case ChangeEffectKind.toSeven:
+        nextDeck = [
+          for (final c in p.permanentDeck)
+            c.id == targetCardId
+                ? c.copyWith(rank: CardRank.seven, clearNumberValueOverride: true)
+                : c,
+        ];
+        break;
+      case ChangeEffectKind.toAce:
+        nextDeck = [
+          for (final c in p.permanentDeck)
+            c.id == targetCardId
+                ? c.copyWith(rank: CardRank.ace, clearNumberValueOverride: true)
+                : c,
+        ];
+        break;
+      case ChangeEffectKind.toSuit:
+        nextDeck = [
+          for (final c in p.permanentDeck)
+            c.id == targetCardId ? c.copyWith(suit: option.suit) : c,
+        ];
+        break;
+      case ChangeEffectKind.toEnchantment:
+        nextDeck = [
+          for (final c in p.permanentDeck)
+            c.id == targetCardId ? c.copyWith(enchantment: option.enchantment) : c,
+        ];
+        break;
+    }
+
+    p = p.copyWith(
+      permanentDeck: nextDeck,
+      pendingInteractions: p.pendingInteractions.sublist(1),
+    );
+
+    final players = [..._state.players];
+    players[idx] = p;
+    _state = _state.copyWith(players: players);
+  }
+
+  void _handleShopReady(String playerId) {
+    if (_state.phase != GamePhase.shop) return;
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+
+    final p = _state.players[idx];
+    final shop = p.shopState;
+    if (!p.isAlive || shop == null || p.hasPendingInteraction) return;
+
+    final players = [..._state.players];
+    players[idx] = p.copyWith(shopState: shop.copyWith(ready: true));
+    _state = _state.copyWith(players: players);
+
+    final allReady = _state.alivePlayers.every(
+      (pl) => pl.shopState?.ready ?? true,
+    );
+    if (allReady) {
+      _startNextRound();
+    }
+  }
+
+  int _playerIndex(String playerId) =>
+      _state.players.indexWhere((p) => p.id == playerId);
+
+  /// Helper for tests & custom setups: grant a blessing directly to a player.
+  GameState debugGrantBlessing(String playerId, BlessingId id, {CardSuit? suit}) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return _state;
+    final players = [..._state.players];
+    players[idx] = BlessingEffects.onObtainBlessing(
+      players[idx],
+      id,
+      _runtime,
+      chosenSuit: suit,
+    );
+    _state = _state.copyWith(players: players);
+    return _state;
+  }
+
+  /// Helper for tests: check whether a player can currently buy a normal blessing.
+  bool canBuyNormalBlessing(String playerId) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return false;
+    return ShopGenerator.normalBlessingCount(_state.players[idx]) <
+        config.maxNormalBlessings;
+  }
+
+  /// Helper to look up blessing metadata.
+  static BlessingDef blessingDef(BlessingId id) => BlessingCatalog.byId(id);
+}

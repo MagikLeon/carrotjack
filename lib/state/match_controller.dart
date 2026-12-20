@@ -1,0 +1,580 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../audio/sound_service.dart';
+import '../engine/ai/ai_strategy.dart';
+import '../engine/config/game_balance_config.dart';
+import '../engine/game_actions.dart';
+import '../engine/game_engine.dart';
+import '../engine/models/card_model.dart';
+import '../engine/models/game_state.dart';
+import '../engine/models/player_model.dart';
+import '../engine/models/trigger_event.dart';
+
+class AppSettings {
+  const AppSettings({
+    this.aiDifficulty = AiDifficulty.normal,
+    this.hapticsEnabled = true,
+    this.sfxEnabled = true,
+    this.fastAi = false,
+  });
+
+  final AiDifficulty aiDifficulty;
+  final bool hapticsEnabled;
+  final bool sfxEnabled;
+  final bool fastAi;
+
+  AppSettings copyWith({
+    AiDifficulty? aiDifficulty,
+    bool? hapticsEnabled,
+    bool? sfxEnabled,
+    bool? fastAi,
+  }) {
+    return AppSettings(
+      aiDifficulty: aiDifficulty ?? this.aiDifficulty,
+      hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
+      sfxEnabled: sfxEnabled ?? this.sfxEnabled,
+      fastAi: fastAi ?? this.fastAi,
+    );
+  }
+}
+
+class AppSettingsNotifier extends Notifier<AppSettings> {
+  @override
+  AppSettings build() => const AppSettings();
+
+  void setDifficulty(AiDifficulty difficulty) {
+    state = state.copyWith(aiDifficulty: difficulty);
+  }
+
+  void setHaptics(bool enabled) {
+    state = state.copyWith(hapticsEnabled: enabled);
+  }
+
+  void setSfx(bool enabled) {
+    state = state.copyWith(sfxEnabled: enabled);
+  }
+
+  void setFastAi(bool enabled) {
+    state = state.copyWith(fastAi: enabled);
+  }
+}
+
+final appSettingsProvider =
+    NotifierProvider<AppSettingsNotifier, AppSettings>(AppSettingsNotifier.new);
+
+/// Local single-player Riverpod controller wrapping the pure Dart [GameEngine].
+/// Structured around [GameAction] dispatch + sequential [TriggerEvent] playback
+/// so every draw, blessing, enchantment, bust rescue (e.g. 暴君), and settlement
+/// effect plays one-by-one cleanly with live dial delta popups.
+class MatchController extends Notifier<GameState?> {
+  GameEngine? _engine;
+  int _sessionToken = 0;
+  bool _aiPumpRunning = false;
+  final List<TriggerEvent> _pendingEvents = [];
+
+  @override
+  GameState? build() => null;
+
+  void startNewMatch({AiDifficulty? difficulty}) {
+    _sessionToken++;
+    _aiPumpRunning = false;
+    _pendingEvents.clear();
+
+    final settings = ref.read(appSettingsProvider);
+    final diff = difficulty ?? settings.aiDifficulty;
+
+    _engine = GameEngine(
+      config: GameBalanceConfig.standard,
+      aiDifficulty: diff,
+    );
+    _commitEngineState(_engine!.state);
+    _hapticLight();
+    _playSfx(GameSfx.uiClick);
+    _scheduleAiPump();
+  }
+
+  void quitMatch() {
+    _sessionToken++;
+    _aiPumpRunning = false;
+    _pendingEvents.clear();
+    _engine = null;
+    state = null;
+  }
+
+  void draw() {
+    _hapticMedium();
+    _playSfx(GameSfx.cardDeal);
+    _dispatchHuman(const DrawCardAction(playerId: 'human'));
+  }
+
+  void stand() {
+    _hapticHeavy();
+    _playSfx(GameSfx.standLock);
+    _dispatchHuman(const StandAction(playerId: 'human'));
+  }
+
+  void resolveRetrospect({required bool discard}) {
+    _hapticLight();
+    _playSfx(GameSfx.cardFlip);
+    _dispatchHuman(
+      ResolveRetrospectAction(playerId: 'human', discard: discard),
+    );
+  }
+
+  void resolveEnlistment(String cardId) {
+    _hapticLight();
+    _playSfx(GameSfx.cardFlip);
+    _dispatchHuman(
+      ResolveEnlistmentAction(playerId: 'human', chosenCardId: cardId),
+    );
+  }
+
+  void resolveBlessingSuit(CardSuit suit) {
+    _hapticLight();
+    _playSfx(GameSfx.blessingTrigger);
+    _dispatchHuman(
+      ResolveBlessingSuitAction(playerId: 'human', suit: suit),
+    );
+  }
+
+  void resolvePackCard(String? cardId) {
+    _hapticLight();
+    _playSfx(cardId == null ? GameSfx.uiClick : GameSfx.cardFlip);
+    _dispatchHuman(
+      ResolvePackCardAction(playerId: 'human', chosenCardId: cardId),
+    );
+  }
+
+  void resolveChange({
+    String? targetCardId,
+    String? optionId,
+    bool skip = false,
+  }) {
+    _hapticMedium();
+    _playSfx(skip ? GameSfx.uiClick : GameSfx.blessingTrigger);
+    _dispatchHuman(
+      ResolveChangeAction(
+        playerId: 'human',
+        targetCardId: targetCardId,
+        optionId: optionId,
+        skip: skip,
+      ),
+    );
+  }
+
+  void buyShopSlot(int slotIndex) {
+    _hapticMedium();
+    _playSfx(GameSfx.shopBuy);
+    _dispatchHuman(
+      ShopBuySlotAction(playerId: 'human', slotIndex: slotIndex),
+    );
+  }
+
+  void toggleShopSlotLock(int slotIndex) {
+    _hapticLight();
+    _playSfx(GameSfx.lockToggle);
+    _dispatchHuman(
+      ShopToggleLockAction(playerId: 'human', slotIndex: slotIndex),
+    );
+  }
+
+  void refreshShop() {
+    _hapticLight();
+    _playSfx(GameSfx.shopRefresh);
+    _dispatchHuman(const ShopRefreshAction(playerId: 'human'));
+  }
+
+  void shopReady() {
+    _hapticMedium();
+    _playSfx(GameSfx.uiClick);
+    final engine = _engine;
+    if (engine == null) return;
+
+    // Complete any unfinished AI shop actions instantly so next round starts seamlessly.
+    _flushAllAiShops(engine);
+    final nextState = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+    _commitEngineState(nextState);
+    _scheduleAiPump();
+  }
+
+  void proceedFromSettlement() {
+    _hapticLight();
+    final engine = _engine;
+    if (engine == null) return;
+    final nextState =
+        engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+    _commitEngineState(nextState);
+    _scheduleAiPump();
+  }
+
+  void _dispatchHuman(GameAction action) {
+    final engine = _engine;
+    if (engine == null) return;
+
+    final nextState = engine.dispatch(action);
+    _commitEngineState(nextState);
+    _scheduleAiPump();
+  }
+
+  /// Commits [engineState] to Riverpod state; if the transition emitted
+  /// [TriggerEvent]s, queues them for sequential one-by-one playback and seeds
+  /// the first snapshot immediately so final numbers don't flicker prematurely.
+  void _commitEngineState(GameState engineState) {
+    final events = engineState.lastDispatchEvents;
+    if (events.isNotEmpty) {
+      _pendingEvents.addAll(events);
+      final first = events.first;
+      final initialSnaps = <String, VisualSeatSnapshot>{};
+      for (final d in first.seatDeltas) {
+        if (d.snapshot != null) {
+          initialSnaps[d.playerId] = d.snapshot!;
+        }
+      }
+      state = engineState.copyWith(
+        activePointerSeatIndex: first.seatIndex,
+        activePlaybackEvent: first,
+        playbackSeatSnapshots: initialSnaps,
+      );
+    } else {
+      state = engineState.copyWith(
+        clearActivePlaybackEvent: true,
+        playbackSeatSnapshots: const {},
+      );
+    }
+  }
+
+  void _flushAllAiShops(GameEngine engine) {
+    int guard = 0;
+    while (engine.state.phase == GamePhase.shop && guard < 200) {
+      guard++;
+      final pendingAi = engine.state.alivePlayers.where(
+        (p) =>
+            p.seatType == SeatType.ai &&
+            (p.hasPendingInteraction || !(p.shopState?.ready ?? true)),
+      );
+      if (pendingAi.isEmpty) break;
+      final ai = pendingAi.first;
+      engine.dispatch(
+        AiStrategy.decideShopAction(
+          state: engine.state,
+          ai: ai,
+          rng: engine.rng,
+        ),
+      );
+    }
+  }
+
+  void _scheduleAiPump() {
+    if (_aiPumpRunning) return;
+    final token = _sessionToken;
+    _aiPumpRunning = true;
+    unawaited(_runAiPump(token));
+  }
+
+  int _durationMsForEvent(TriggerEvent ev, {required bool fastAi}) {
+    final isHuman = ev.seatIndex == 0;
+    // One-shot enchantment consume flip (黄金 / 王国): lift -> flip to back -> hold -> flip back plain
+    if (ev.subjectCardId != null &&
+        (ev.enchantment == CardEnchantment.gold ||
+            ev.enchantment == CardEnchantment.kingdom)) {
+      return fastAi ? 440 : 1020;
+    }
+    // Sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
+    if (ev.removedCardIds.isNotEmpty) {
+      final n = ev.removedCardIds.length;
+      return fastAi ? (260 + (n - 1) * 90) : (480 + (n - 1) * 180);
+    }
+    switch (ev.timing) {
+      case TriggerTiming.cardDraw:
+        return fastAi ? 120 : (isHuman ? 340 : 280);
+      case TriggerTiming.bustPrevention:
+        return fastAi ? 360 : (isHuman ? 920 : 680);
+      case TriggerTiming.bust:
+        return fastAi ? 260 : (isHuman ? 720 : 520);
+      case TriggerTiming.roundStart:
+      case TriggerTiming.drawEffect:
+      case TriggerTiming.settlement:
+      case TriggerTiming.shop:
+        return fastAi ? (isHuman ? 380 : 250) : (isHuman ? 760 : 560);
+    }
+  }
+
+  Future<void> _playPendingEvents(int token, GameEngine engine) async {
+    final snapshots = <String, VisualSeatSnapshot>{};
+
+    while (_pendingEvents.isNotEmpty) {
+      if (token != _sessionToken || _engine != engine) return;
+      final ev = _pendingEvents.removeAt(0);
+      final fastAi = ref.read(appSettingsProvider).fastAi;
+
+      for (final d in ev.seatDeltas) {
+        if (d.snapshot != null) {
+          snapshots[d.playerId] = d.snapshot!;
+        }
+      }
+
+      state = engine.state.copyWith(
+        activePointerSeatIndex: ev.seatIndex,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: Map<String, VisualSeatSnapshot>.unmodifiable(
+          Map<String, VisualSeatSnapshot>.from(snapshots),
+        ),
+      );
+
+      if (ev.timing == TriggerTiming.bust) {
+        if (ev.seatIndex == 0) _hapticBust();
+        _playSfx(GameSfx.bustAlarm, volumeScale: ev.seatIndex == 0 ? 1.0 : 0.65);
+      } else if (ev.subjectCardId != null) {
+        // One-shot enchantment consume flip (黄金 / 王国)
+        _hapticLight();
+        _playSfx(GameSfx.cardFlip, volumeScale: ev.seatIndex == 0 ? 1.0 : 0.72);
+      } else if (ev.timing != TriggerTiming.cardDraw) {
+        _hapticLight();
+        _playSfx(
+          GameSfx.blessingTrigger,
+          volumeScale: ev.seatIndex == 0 ? 0.92 : 0.62,
+        );
+      }
+
+      await Future<void>.delayed(
+        Duration(milliseconds: _durationMsForEvent(ev, fastAi: fastAi)),
+      );
+      if (token != _sessionToken || _engine != engine) return;
+    }
+
+    // All queued events finished -> restore clean live state!
+    state = engine.state.copyWith(
+      clearActivePlaybackEvent: true,
+      playbackSeatSnapshots: const {},
+    );
+  }
+
+  Future<void> _runAiPump(int token) async {
+    try {
+      while (token == _sessionToken && _engine != null) {
+        final engine = _engine!;
+
+        // 0. Priority: finish playing every queued atomic TriggerEvent one-by-one!
+        if (_pendingEvents.isNotEmpty) {
+          await _playPendingEvents(token, engine);
+          if (token != _sessionToken || _engine != engine) return;
+          continue;
+        }
+
+        final s = engine.state;
+        final fastAi = ref.read(appSettingsProvider).fastAi;
+
+        if (s.phase == GamePhase.matchOver ||
+            s.phase == GamePhase.roundSettlement) {
+          break;
+        }
+
+        // 1. Resolving step: handle AI interactions or sequentially deal 1 seat clockwise!
+        if (s.phase == GamePhase.resolvingStep) {
+          final aiWithInteraction = s.alivePlayers.where(
+            (p) => p.seatType == SeatType.ai && p.hasPendingInteraction,
+          );
+          if (aiWithInteraction.isNotEmpty) {
+            await Future<void>.delayed(Duration(milliseconds: fastAi ? 80 : 240));
+            if (token != _sessionToken || _engine != engine) return;
+            final ai = aiWithInteraction.first;
+            final next = engine.dispatch(
+              AiStrategy.resolvePendingInteraction(
+                state: engine.state,
+                ai: ai,
+                rng: engine.rng,
+              ),
+            );
+            _commitEngineState(next);
+            continue;
+          }
+
+          // Pause dealing queue while human resolves 回溯 or 入伍检查
+          if (s.humanPlayer.hasPendingInteraction) {
+            break;
+          }
+
+          // Sequentially deal the next player in clockwise order with clear visual pacing!
+          if (s.revealDrawQueue.isNotEmpty) {
+            final nextSeat = s.revealDrawQueue.first;
+            if (state?.activePointerSeatIndex != nextSeat) {
+              state = engine.state.copyWith(activePointerSeatIndex: nextSeat);
+            }
+            // Beat 1: let the yellow needle rotate smoothly to the target seat
+            await Future<void>.delayed(Duration(milliseconds: fastAi ? 100 : 340));
+            if (token != _sessionToken || _engine != engine) return;
+
+            _hapticLight();
+            _playSfx(GameSfx.cardDeal, volumeScale: 0.72);
+            final next = engine.dispatch(const AdvanceStepRevealAction());
+            _commitEngineState(next);
+            continue;
+          }
+
+          break;
+        }
+
+        // 2. Clockwise settlement playback ("结算时" blessings played one-by-one per seat!)
+        if (s.phase == GamePhase.settlingEffects) {
+          if (s.settleQueue.isNotEmpty) {
+            final nextSeat = s.settleQueue.first;
+            if (state?.activePointerSeatIndex != nextSeat) {
+              state = engine.state.copyWith(activePointerSeatIndex: nextSeat);
+            }
+            await Future<void>.delayed(Duration(milliseconds: fastAi ? 80 : 280));
+            if (token != _sessionToken || _engine != engine) return;
+
+            final next = engine.dispatch(const AdvanceSettlementStepAction());
+            _commitEngineState(next);
+
+            // If this seat had no triggered settlement blessings, give a brief rhythmic beat.
+            if (next.lastDispatchEvents.isEmpty) {
+              await Future<void>.delayed(
+                Duration(milliseconds: fastAi ? 80 : 260),
+              );
+              if (token != _sessionToken || _engine != engine) return;
+            }
+            continue;
+          } else {
+            // Final beat after last seat settled -> open ranking modal!
+            await Future<void>.delayed(Duration(milliseconds: fastAi ? 120 : 420));
+            if (token != _sessionToken || _engine != engine) return;
+            final next = engine.dispatch(const AdvanceSettlementStepAction());
+            _commitEngineState(next);
+            continue;
+          }
+        }
+
+        // 3. Step decision: AI seats decide smoothly.
+        if (s.phase == GamePhase.stepDecision) {
+          final undecidedAis = s.alivePlayers
+              .where(
+                (p) =>
+                    p.seatType == SeatType.ai &&
+                    !p.stood &&
+                    !p.busted &&
+                    p.stepDecision == StepDecision.none,
+              )
+              .toList();
+
+          if (undecidedAis.isEmpty) {
+            break;
+          }
+
+          final human = s.humanPlayer;
+          final humanAlreadyDoneForStep = !human.isAlive ||
+              human.stood ||
+              human.busted ||
+              human.stepDecision != StepDecision.none;
+
+          final delayMs = fastAi
+              ? 80
+              : (humanAlreadyDoneForStep ? 240 : 420);
+          await Future<void>.delayed(Duration(milliseconds: delayMs));
+          if (token != _sessionToken || _engine != engine) return;
+
+          final ai = undecidedAis.first;
+          if (engine.state.phase == GamePhase.stepDecision) {
+            final currentAi = engine.state.playerById(ai.id);
+            if (currentAi.isAlive &&
+                !currentAi.stood &&
+                !currentAi.busted &&
+                currentAi.stepDecision == StepDecision.none) {
+              final next = engine.dispatch(
+                AiStrategy.decideStepAction(
+                  state: engine.state,
+                  ai: currentAi,
+                  rng: engine.rng,
+                ),
+              );
+              _commitEngineState(next);
+            }
+          }
+          continue;
+        }
+
+        // 4. Shop phase: let AIs quietly do their shopping in the background.
+        if (s.phase == GamePhase.shop) {
+          final activeAis = s.alivePlayers
+              .where(
+                (p) =>
+                    p.seatType == SeatType.ai &&
+                    (p.hasPendingInteraction || !(p.shopState?.ready ?? true)),
+              )
+              .toList();
+
+          if (activeAis.isEmpty) {
+            break;
+          }
+
+          await Future<void>.delayed(Duration(milliseconds: fastAi ? 40 : 140));
+          if (token != _sessionToken || _engine != engine) return;
+
+          if (engine.state.phase == GamePhase.shop) {
+            final ai = engine.state.playerById(activeAis.first.id);
+            if (ai.isAlive &&
+                (ai.hasPendingInteraction || !(ai.shopState?.ready ?? true))) {
+              final next = engine.dispatch(
+                AiStrategy.decideShopAction(
+                  state: engine.state,
+                  ai: ai,
+                  rng: engine.rng,
+                ),
+              );
+              _commitEngineState(next);
+            }
+          }
+          continue;
+        }
+
+        break;
+      }
+    } finally {
+      if (token == _sessionToken) {
+        _aiPumpRunning = false;
+      }
+    }
+  }
+
+  void _playSfx(GameSfx sfx, {double volumeScale = 1.0}) {
+    final enabled = ref.read(appSettingsProvider).sfxEnabled;
+    if (!enabled) return;
+    unawaited(
+      SoundService.instance.play(
+        sfx,
+        enabled: true,
+        volumeScale: volumeScale,
+      ),
+    );
+  }
+
+  void _hapticLight() {
+    if (ref.read(appSettingsProvider).hapticsEnabled) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  void _hapticMedium() {
+    if (ref.read(appSettingsProvider).hapticsEnabled) {
+      HapticFeedback.lightImpact();
+    }
+  }
+
+  void _hapticHeavy() {
+    if (ref.read(appSettingsProvider).hapticsEnabled) {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  void _hapticBust() {
+    if (ref.read(appSettingsProvider).hapticsEnabled) {
+      HapticFeedback.heavyImpact();
+    }
+  }
+}
+
+final matchControllerProvider =
+    NotifierProvider<MatchController, GameState?>(MatchController.new);

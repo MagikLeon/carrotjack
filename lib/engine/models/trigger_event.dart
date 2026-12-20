@@ -1,0 +1,136 @@
+import 'blessing_model.dart';
+import 'card_model.dart';
+
+enum TriggerTiming {
+  roundStart,
+  cardDraw,
+  drawEffect,
+  bustPrevention,
+  bust,
+  settlement,
+  shop,
+}
+
+enum TriggerEffectIcon {
+  limitUp,
+  limitDown,
+  scoreUp,
+  scoreDown,
+  scoreSet,
+  extraUp,
+  gold,
+  hp,
+  card,
+  enchant,
+  bust,
+}
+
+/// One separated effect line shown underneath the blessing/enchantment header.
+class TriggerEffectItem {
+  const TriggerEffectItem({
+    required this.icon,
+    required this.label,
+  });
+
+  final TriggerEffectIcon icon;
+  final String label;
+}
+
+/// Live visual snapshot of a single seat's dial numbers during sequential playback.
+class VisualSeatSnapshot {
+  const VisualSeatSnapshot({
+    required this.currentPoints,
+    required this.pointLimit,
+    required this.extraPoints,
+    required this.busted,
+  });
+
+  final int currentPoints;
+  final int pointLimit;
+  final int extraPoints;
+  final bool busted;
+}
+
+/// Numeric delta + post-step snapshot for one seat affected by a [TriggerEvent].
+class TriggerSeatDelta {
+  const TriggerSeatDelta({
+    required this.seatIndex,
+    required this.playerId,
+    this.scoreDelta,
+    this.scoreBadgeText,
+    this.limitDelta,
+    this.extraDelta,
+    this.snapshot,
+  });
+
+  final int seatIndex;
+  final String playerId;
+  final int? scoreDelta;
+
+  /// Explicit badge override (e.g. '→66', '×2', '→21'); otherwise formatted from [scoreDelta].
+  final String? scoreBadgeText;
+  final int? limitDelta;
+  final int? extraDelta;
+  final VisualSeatSnapshot? snapshot;
+
+  String? get resolvedScoreBadge {
+    if (scoreBadgeText != null) return scoreBadgeText;
+    if (scoreDelta == null || scoreDelta == 0) return null;
+    return scoreDelta! > 0 ? '+$scoreDelta' : '$scoreDelta';
+  }
+
+  String? get resolvedLimitBadge {
+    if (limitDelta == null || limitDelta == 0) return null;
+    return limitDelta! > 0 ? '+$limitDelta' : '$limitDelta';
+  }
+
+  String? get resolvedExtraBadge {
+    if (extraDelta == null || extraDelta == 0) return null;
+    return extraDelta! > 0 ? '+$extraDelta' : '$extraDelta';
+  }
+}
+
+/// A single atomic trigger step emitted by the pure Dart engine and played sequentially by the UI.
+class TriggerEvent {
+  const TriggerEvent({
+    required this.id,
+    required this.seatIndex,
+    required this.playerId,
+    required this.playerName,
+    required this.timing,
+    required this.sourceName,
+    required this.sourceSubtitle,
+    required this.effects,
+    this.blessingId,
+    this.enchantment,
+    this.subjectCardId,
+    this.removedCardIds = const [],
+    this.seatDeltas = const [],
+  });
+
+  final String id;
+  final int seatIndex;
+  final String playerId;
+  final String playerName;
+  final TriggerTiming timing;
+  final String sourceName;
+  final String sourceSubtitle;
+  final List<TriggerEffectItem> effects;
+  final BlessingId? blessingId;
+  final CardEnchantment? enchantment;
+
+  /// Optional card id targeted by a card-centric effect (e.g. 黄金/王国 consume flip).
+  final String? subjectCardId;
+
+  /// Optional ordered card ids being destroyed/removed on the tabletop (e.g. 7的膨胀).
+  final List<String> removedCardIds;
+
+  final List<TriggerSeatDelta> seatDeltas;
+
+  TriggerSeatDelta? deltaForPlayer(String id) {
+    for (final d in seatDeltas) {
+      if (d.playerId == id) return d;
+    }
+    return null;
+  }
+}

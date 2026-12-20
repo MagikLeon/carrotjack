@@ -1,0 +1,201 @@
+import '../config/game_balance_config.dart';
+import 'card_model.dart';
+import 'player_model.dart';
+import 'trigger_event.dart';
+
+enum GamePhase {
+  /// Players choose Draw or Stand for the current step.
+  stepDecision,
+
+  /// Clockwise dealing & mid-step interactions (入伍检查 / 回溯).
+  resolvingStep,
+
+  /// All alive players stood/busted; clockwise playback of "结算时" blessings before ranking modal.
+  settlingEffects,
+
+  /// Ranking, HP deduction, and gold summary modal.
+  roundSettlement,
+
+  /// Witch Shop between rounds.
+  shop,
+
+  /// Match ended (<= 1 player alive).
+  matchOver,
+}
+
+class SettledScoreSnapshot {
+  const SettledScoreSnapshot({
+    required this.basePoints,
+    required this.extraPoints,
+    required this.finalPoints,
+    required this.triggeredNotes,
+  });
+
+  final int basePoints;
+  final int extraPoints;
+  final int finalPoints;
+  final List<String> triggeredNotes;
+}
+
+class PlayerRoundResult {
+  const PlayerRoundResult({
+    required this.playerId,
+    required this.playerName,
+    required this.rank,
+    required this.busted,
+    required this.basePoints,
+    required this.extraPoints,
+    required this.finalPoints,
+    required this.pointLimit,
+    required this.hpDelta,
+    required this.goldDelta,
+    required this.hpAfter,
+    required this.handSnapshot,
+    required this.notes,
+  });
+
+  final String playerId;
+  final String playerName;
+  final int rank;
+  final bool busted;
+  final int basePoints;
+  final int extraPoints;
+  final int finalPoints;
+  final int pointLimit;
+  final int hpDelta;
+  final int goldDelta;
+  final int hpAfter;
+  final List<PlayingCard> handSnapshot;
+  final List<String> notes;
+}
+
+class RoundSettlementRecord {
+  const RoundSettlementRecord({
+    required this.roundNumber,
+    required this.results,
+  });
+
+  final int roundNumber;
+  final List<PlayerRoundResult> results;
+}
+
+class GameState {
+  const GameState({
+    required this.config,
+    required this.aiDifficulty,
+    required this.roundNumber,
+    required this.stepNumber,
+    required this.startingPlayerIndex,
+    required this.activePointerSeatIndex,
+    required this.phase,
+    required this.players,
+    this.revealDrawQueue = const [],
+    this.settleQueue = const [],
+    this.settledScores = const {},
+    this.activeSettlementBanner,
+    this.lastDispatchEvents = const [],
+    this.activePlaybackEvent,
+    this.playbackSeatSnapshots = const {},
+    this.lastSettlement,
+    this.winnerId,
+    this.battleLog = const [],
+  });
+
+  final GameBalanceConfig config;
+  final AiDifficulty aiDifficulty;
+  final int roundNumber;
+  final int stepNumber;
+
+  /// Seat index with 起始标识 (settles blessings & extra points first).
+  final int startingPlayerIndex;
+
+  /// Seat index the central yellow needle currently points at (rotates clockwise during dealing & settling).
+  final int activePointerSeatIndex;
+
+  final GamePhase phase;
+  final List<PlayerState> players;
+
+  /// Ordered clockwise queue of seat indices waiting to be dealt 1 card in the current step.
+  final List<int> revealDrawQueue;
+
+  /// Ordered clockwise queue of seat indices waiting to trigger "结算时" blessings.
+  final List<int> settleQueue;
+
+  /// Settled scores accumulated per player during [GamePhase.settlingEffects].
+  final Map<String, SettledScoreSnapshot> settledScores;
+
+  /// Live banner message describing the latest triggered settlement blessings.
+  final String? activeSettlementBanner;
+
+  /// Ordered atomic trigger events produced by the most recent engine dispatch.
+  final List<TriggerEvent> lastDispatchEvents;
+
+  /// Currently playing single trigger event (set by UI playback controller).
+  final TriggerEvent? activePlaybackEvent;
+
+  /// Step-by-step visual dial overrides during sequential event playback.
+  final Map<String, VisualSeatSnapshot> playbackSeatSnapshots;
+
+  final RoundSettlementRecord? lastSettlement;
+  final String? winnerId;
+  final List<String> battleLog;
+
+  PlayerState get humanPlayer =>
+      players.firstWhere((p) => p.seatType == SeatType.human);
+
+  List<PlayerState> get alivePlayers =>
+      players.where((p) => p.isAlive).toList(growable: false);
+
+  PlayerState playerById(String id) => players.firstWhere((p) => p.id == id);
+
+  GameState copyWith({
+    int? roundNumber,
+    int? stepNumber,
+    int? startingPlayerIndex,
+    int? activePointerSeatIndex,
+    GamePhase? phase,
+    List<PlayerState>? players,
+    List<int>? revealDrawQueue,
+    List<int>? settleQueue,
+    Map<String, SettledScoreSnapshot>? settledScores,
+    String? activeSettlementBanner,
+    bool clearActiveSettlementBanner = false,
+    List<TriggerEvent>? lastDispatchEvents,
+    TriggerEvent? activePlaybackEvent,
+    bool clearActivePlaybackEvent = false,
+    Map<String, VisualSeatSnapshot>? playbackSeatSnapshots,
+    RoundSettlementRecord? lastSettlement,
+    bool clearLastSettlement = false,
+    String? winnerId,
+    List<String>? battleLog,
+  }) {
+    return GameState(
+      config: config,
+      aiDifficulty: aiDifficulty,
+      roundNumber: roundNumber ?? this.roundNumber,
+      stepNumber: stepNumber ?? this.stepNumber,
+      startingPlayerIndex: startingPlayerIndex ?? this.startingPlayerIndex,
+      activePointerSeatIndex:
+          activePointerSeatIndex ?? this.activePointerSeatIndex,
+      phase: phase ?? this.phase,
+      players: players ?? this.players,
+      revealDrawQueue: revealDrawQueue ?? this.revealDrawQueue,
+      settleQueue: settleQueue ?? this.settleQueue,
+      settledScores: settledScores ?? this.settledScores,
+      activeSettlementBanner: clearActiveSettlementBanner
+          ? null
+          : (activeSettlementBanner ?? this.activeSettlementBanner),
+      lastDispatchEvents: lastDispatchEvents ?? this.lastDispatchEvents,
+      activePlaybackEvent: clearActivePlaybackEvent
+          ? null
+          : (activePlaybackEvent ?? this.activePlaybackEvent),
+      playbackSeatSnapshots:
+          playbackSeatSnapshots ?? this.playbackSeatSnapshots,
+      lastSettlement: clearLastSettlement
+          ? null
+          : (lastSettlement ?? this.lastSettlement),
+      winnerId: winnerId ?? this.winnerId,
+      battleLog: battleLog ?? this.battleLog,
+    );
+  }
+}

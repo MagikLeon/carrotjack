@@ -1,0 +1,1159 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wushu_brawl/engine/ai/ai_strategy.dart';
+import 'package:wushu_brawl/engine/catalog/blessing_catalog.dart';
+import 'package:wushu_brawl/engine/config/game_balance_config.dart';
+import 'package:wushu_brawl/engine/game_actions.dart';
+import 'package:wushu_brawl/engine/game_engine.dart';
+import 'package:wushu_brawl/engine/models/blessing_model.dart';
+import 'package:wushu_brawl/engine/models/card_model.dart';
+import 'package:wushu_brawl/engine/models/game_state.dart';
+import 'package:wushu_brawl/engine/models/player_model.dart';
+import 'package:wushu_brawl/engine/models/shop_model.dart';
+import 'package:wushu_brawl/engine/models/trigger_event.dart';
+import 'package:wushu_brawl/engine/rules/blessing_effects.dart';
+import 'package:wushu_brawl/engine/rules/score_calculator.dart';
+import 'package:wushu_brawl/engine/rules/shop_generator.dart';
+
+void main() {
+  group('Catalog & ScoreCalculator', () {
+    test('Catalog contains all 55 official blessings (51 normal + 4 extra)', () {
+      expect(BlessingCatalog.all.length, 55);
+      expect(BlessingCatalog.normalBlessings.length, 51);
+      expect(BlessingCatalog.extraBlessings.length, 4);
+      expect(
+        BlessingCatalog.extraBlessings.map((b) => b.id).toSet(),
+        {
+          BlessingId.caiJun,
+          BlessingId.mingJie,
+          BlessingId.guZhuYiZhi,
+          BlessingId.xiaoFeiZhuYi,
+        },
+      );
+    });
+
+    test('Ace dynamically switches between 11 and 1 to avoid bust', () {
+      final cards = [
+        const PlayingCard(id: '1', suit: CardSuit.heart, rank: CardRank.ace),
+        const PlayingCard(id: '2', suit: CardSuit.spade, rank: CardRank.seven),
+      ];
+      final res1 = ScoreCalculator.evaluate(hand: cards, pointLimit: 21);
+      expect(res1.currentPoints, 18);
+      expect(res1.isBusted, isFalse);
+
+      final res2 = ScoreCalculator.evaluate(
+        hand: [
+          ...cards,
+          const PlayingCard(id: '3', suit: CardSuit.club, rank: CardRank.nine),
+        ],
+        pointLimit: 21,
+      );
+      expect(res2.currentPoints, 17);
+      expect(res2.isBusted, isFalse);
+    });
+
+    test('Multicolor enchantment satisfies same-suit checks', () {
+      final hand = [
+        const PlayingCard(id: '1', suit: CardSuit.heart, rank: CardRank.five),
+        const PlayingCard(
+          id: '2',
+          suit: CardSuit.spade,
+          rank: CardRank.eight,
+          enchantment: CardEnchantment.multicolor,
+        ),
+      ];
+      expect(ScoreCalculator.isAllSameSuit(hand), isTrue);
+    });
+  });
+
+  group('Core Engine & Rules', () {
+    test('Initial deal gives 4 players 10 unique cards each from 52-card deck', () {
+      final engine = GameEngine(seed: 42);
+      final s = engine.state;
+      expect(s.players.length, 4);
+      expect(s.roundNumber, 1);
+
+      final allIds = <String>{};
+      final allFaces = <String>{};
+      for (final p in s.players) {
+        expect(p.hp, 10);
+        expect(p.gold, 0);
+        expect(p.permanentDeck.length, 10);
+        for (final c in p.permanentDeck) {
+          allIds.add(c.id);
+          allFaces.add('${c.suit.name}_${c.rank.name}');
+        }
+      }
+      expect(allIds.length, 40);
+      expect(allFaces.length, 40);
+    });
+
+    test('Shop discount applies to all blessing slots, reverts after 1 purchase, and refresh escalates 0/1/2/3', () {
+      const config = GameBalanceConfig.standard;
+      final rng = Random(7);
+      const player = PlayerState(
+        id: 'human',
+        name: 'Test',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 30,
+        permanentDeck: [],
+        blessings: [],
+      );
+
+      final shop = ShopGenerator.generateShop(
+        player: player,
+        roundNumber: 1,
+        config: config,
+        rng: rng,
+      );
+      expect(shop.slots.length, 5);
+      expect(shop.blessingDiscountActive, isTrue);
+      expect(shop.slots.every((s) => s.kind == ShopItemKind.blessing), isTrue);
+
+      // Every blessing shows discounted price before first purchase
+      for (final slot in shop.slots) {
+        final expected = slot.isExtraBlessing ? 6 : 3;
+        expect(
+          slot.effectivePrice(
+            blessingDiscountActive: shop.blessingDiscountActive,
+            normalDiscount: config.normalBlessingDiscountPrice,
+            extraDiscount: config.extraBlessingDiscountPrice,
+          ),
+          expected,
+        );
+      }
+
+      // Refresh cost sequence: 0, 1, 2, 3, 3
+      expect(config.refreshCostForCount(0), 0);
+      expect(config.refreshCostForCount(1), 1);
+      expect(config.refreshCostForCount(2), 2);
+      expect(config.refreshCostForCount(3), 3);
+      expect(config.refreshCostForCount(4), 3);
+    });
+
+    test('Locked shop slots persist across refresh without duplicates or extra-blessing overflow, and clear on purchase', () {
+      const config = GameBalanceConfig.standard;
+      final rng = Random(42);
+
+      // 1. Locking an extra blessing at 4/4 cap prevents rolling a 2nd extra blessing
+      final owned4 = BlessingCatalog.normalBlessings
+          .take(4)
+          .map((b) => OwnedBlessing(id: b.id))
+          .toList();
+      final lockedExtra = ShopSlot(
+        slotIndex: 2,
+        kind: ShopItemKind.blessing,
+        basePrice: config.extraBlessingPrice,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingCatalog.extraBlessings.first.id,
+        isExtraBlessing: true,
+      );
+      final lockedPack = ShopSlot(
+        slotIndex: 4,
+        kind: ShopItemKind.cardPack,
+        basePrice: config.cardPackPrice,
+        purchased: false,
+        locked: true,
+        cardPackType: CardPackType.heart,
+      );
+      final fullPlayer = PlayerState(
+        id: 'human',
+        name: 'Full',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: const [],
+        blessings: owned4,
+      );
+
+      for (int trial = 0; trial < 20; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: fullPlayer,
+          roundNumber: 3,
+          config: config,
+          rng: rng,
+          preserveDiscountActive: true,
+          lockedSlots: [lockedExtra, lockedPack],
+        );
+        expect(shop.blessingDiscountActive, isTrue);
+        expect(shop.slots[2].locked, isTrue);
+        expect(shop.slots[2].blessingId, lockedExtra.blessingId);
+        expect(shop.slots[4].locked, isTrue);
+        expect(shop.slots[4].cardPackType, CardPackType.heart);
+        final extraSlots = shop.slots
+            .where((s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing)
+            .toList();
+        expect(extraSlots.length, 1);
+      }
+
+      // 2. Engine lifecycle: lock in shop -> refresh preserves lock & discount -> next round preserves lock
+      final engine = GameEngine(config: config, seed: 123);
+      var s = engine.state;
+      // Fast-forward round 1 into Witch Shop
+      int guard = 0;
+      while (s.phase != GamePhase.shop && guard < 120) {
+        guard++;
+        if (s.phase == GamePhase.resolvingStep) {
+          s = engine.dispatch(const AdvanceStepRevealAction());
+        } else if (s.phase == GamePhase.stepDecision) {
+          for (final p in s.alivePlayers) {
+            if (!p.stood && !p.busted && p.stepDecision == StepDecision.none) {
+              s = engine.dispatch(StandAction(playerId: p.id));
+            }
+          }
+        } else if (s.phase == GamePhase.settlingEffects) {
+          s = engine.dispatch(const AdvanceSettlementStepAction());
+        } else if (s.phase == GamePhase.roundSettlement) {
+          s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+        } else {
+          break;
+        }
+      }
+      expect(s.phase, GamePhase.shop);
+      final humanBefore = s.playerById('human');
+      final origSlot1 = humanBefore.shopState!.slots[1];
+      final origDiscount = humanBefore.shopState!.blessingDiscountActive;
+
+      // Toggle lock on slot 1
+      s = engine.dispatch(const ShopToggleLockAction(playerId: 'human', slotIndex: 1));
+      expect(s.playerById('human').shopState!.slots[1].locked, isTrue);
+      expect(s.playerById('human').lockedShopSlots.length, 1);
+
+      // Refresh (free 1st refresh) keeps slot 1 locked & keeps same-round discount active
+      s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+      final afterRefresh = s.playerById('human').shopState!;
+      expect(afterRefresh.blessingDiscountActive, origDiscount);
+      expect(afterRefresh.slots[1].locked, isTrue);
+      expect(afterRefresh.slots[1].blessingId, origSlot1.blessingId);
+      // No duplicate blessings across all 5 slots
+      final bIds = afterRefresh.slots
+          .where((sl) => sl.kind == ShopItemKind.blessing)
+          .map((sl) => sl.blessingId!)
+          .toList();
+      expect(bIds.toSet().length, bIds.length);
+
+      // Proceed to round 2 -> locked slot stays stored during combat
+      s = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+      for (final p in s.alivePlayers.where((pl) => pl.id != 'human')) {
+        s = engine.dispatch(ShopReadyAction(playerId: p.id));
+      }
+      expect(s.roundNumber, 2);
+      expect(s.playerById('human').lockedShopSlots.length, 1);
+      expect(s.playerById('human').lockedShopSlots.first.blessingId, origSlot1.blessingId);
+
+      // Fast-forward round 2 into Witch Shop -> locked slot reappears at index 1!
+      guard = 0;
+      while (s.phase != GamePhase.shop && guard < 120) {
+        guard++;
+        if (s.phase == GamePhase.resolvingStep) {
+          s = engine.dispatch(const AdvanceStepRevealAction());
+        } else if (s.phase == GamePhase.stepDecision) {
+          for (final p in s.alivePlayers) {
+            if (!p.stood && !p.busted && p.stepDecision == StepDecision.none) {
+              s = engine.dispatch(StandAction(playerId: p.id));
+            }
+          }
+        } else if (s.phase == GamePhase.settlingEffects) {
+          s = engine.dispatch(const AdvanceSettlementStepAction());
+        } else if (s.phase == GamePhase.roundSettlement) {
+          s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+        } else {
+          break;
+        }
+      }
+      if (s.phase == GamePhase.shop && s.playerById('human').isAlive) {
+        final round2Slot1 = s.playerById('human').shopState!.slots[1];
+        expect(round2Slot1.locked, isTrue);
+        expect(round2Slot1.blessingId, origSlot1.blessingId);
+
+        // Buying the locked slot clears its lock automatically
+        final price = round2Slot1.effectivePrice(
+          blessingDiscountActive: s.playerById('human').shopState!.blessingDiscountActive,
+          normalDiscount: config.normalBlessingDiscountPrice,
+          extraDiscount: config.extraBlessingDiscountPrice,
+        );
+        if (s.playerById('human').gold >= price) {
+          s = engine.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 1));
+          expect(s.playerById('human').shopState!.slots[1].purchased, isTrue);
+          expect(s.playerById('human').shopState!.slots[1].locked, isFalse);
+          expect(s.playerById('human').lockedShopSlots, isEmpty);
+        } else {
+          // Toggle unlock clears lockedShopSlots
+          s = engine.dispatch(const ShopToggleLockAction(playerId: 'human', slotIndex: 1));
+          expect(s.playerById('human').shopState!.slots[1].locked, isFalse);
+          expect(s.playerById('human').lockedShopSlots, isEmpty);
+        }
+      }
+    });
+
+    test('Extra blessings NEVER spawn before 4 normal blessings, and spawn at most 1 when at 4/4 cap', () {
+      const config = GameBalanceConfig.standard;
+      final rng = Random(99);
+
+      // 0..3 normal blessings -> zero extra blessings across 40 rolls
+      for (int count = 0; count < 4; count++) {
+        final owned = BlessingCatalog.normalBlessings
+            .take(count)
+            .map((b) => OwnedBlessing(id: b.id))
+            .toList();
+        final p = PlayerState(
+          id: 'human',
+          name: 'Test',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 50,
+          permanentDeck: const [],
+          blessings: owned,
+        );
+        for (int trial = 0; trial < 15; trial++) {
+          final shop = ShopGenerator.generateShop(
+            player: p,
+            roundNumber: trial == 0 ? 1 : 2 + trial,
+            config: config,
+            rng: rng,
+          );
+          final extraCount = shop.slots
+              .where((s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing)
+              .length;
+          expect(extraCount, 0);
+        }
+      }
+
+      // 4/4 normal blessings -> zero normal blessings, and AT MOST 1 extra blessing per shop
+      final fullNormalPlayer = PlayerState(
+        id: 'human',
+        name: 'Full',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: const [],
+        blessings: BlessingCatalog.normalBlessings
+            .take(4)
+            .map((b) => OwnedBlessing(id: b.id))
+            .toList(),
+      );
+      for (int trial = 0; trial < 20; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: fullNormalPlayer,
+          roundNumber: 4 + trial,
+          config: config,
+          rng: rng,
+        );
+        final normalCount = shop.slots
+            .where((s) => s.kind == ShopItemKind.blessing && !s.isExtraBlessing)
+            .length;
+        final extraCount = shop.slots
+            .where((s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing)
+            .length;
+        expect(normalCount, 0);
+        expect(extraCount, lessThanOrEqualTo(1));
+        expect(extraCount, 1); // since 4 unowned extras exist
+      }
+    });
+
+    test('Raw bust probability calculates exact percentage from drawPile without blessings', () {
+      const hand = [
+        PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.three),
+        PlayingCard(id: 'h2', suit: CardSuit.spade, rank: CardRank.four),
+        PlayingCard(id: 'h3', suit: CardSuit.diamond, rank: CardRank.king),
+      ]; // 17 points
+      const drawPile = [
+        PlayingCard(id: 'd1', suit: CardSuit.heart, rank: CardRank.ace), // 18 safe
+        PlayingCard(id: 'd2', suit: CardSuit.heart, rank: CardRank.four), // 21 safe
+        PlayingCard(id: 'd3', suit: CardSuit.heart, rank: CardRank.five), // 22 bust
+        PlayingCard(id: 'd4', suit: CardSuit.heart, rank: CardRank.six), // 23 bust
+        PlayingCard(id: 'd5', suit: CardSuit.heart, rank: CardRank.seven), // 24 bust
+        PlayingCard(id: 'd6', suit: CardSuit.heart, rank: CardRank.eight), // 25 bust
+        PlayingCard(id: 'd7', suit: CardSuit.heart, rank: CardRank.ten), // 27 bust
+      ]; // 5/7 = 71.4% -> 71%
+
+      final res = ScoreCalculator.calculateRawBustProbability(
+        hand: hand,
+        drawPile: drawPile,
+        pointLimit: 21,
+      );
+      expect(res.bustCount, 5);
+      expect(res.totalCount, 7);
+      expect(res.percent, 71);
+
+      // Empty drawPile returns 0% bust probability (will auto-stand, no temp cards)
+      final emptyRes = ScoreCalculator.calculateRawBustProbability(
+        hand: hand,
+        drawPile: const [],
+        pointLimit: 21,
+      );
+      expect(emptyRes.bustCount, 0);
+      expect(emptyRes.totalCount, 0);
+      expect(emptyRes.percent, 0);
+    });
+
+    test('Empty personal drawPile auto-stands immediately without adding temporary cards', () {
+      const cardA = PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.six);
+      const cardB = PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.seven);
+      final customState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0, 1],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: 'EmptyDeck',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+            drawPile: [],
+            hand: [cardA],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'HasOneCard',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [cardB],
+            blessings: [],
+            drawPile: [cardB],
+            hand: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: 'StoodA',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+            drawPile: [],
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: 'StoodB',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+            drawPile: [],
+            stood: true,
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(customState, seed: 5);
+      // Seat 0 tries to draw with empty drawPile -> auto-stands, NO temp card added!
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[0].stood, isTrue);
+      expect(engine.state.players[0].hand.length, 1);
+
+      // Seat 1 draws its last card (drawPile becomes empty) -> post-step transition auto-stands Seat 1 too!
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[1].hand.length, 1);
+      expect(engine.state.players[1].drawPile, isEmpty);
+      expect(engine.state.players[1].stood, isTrue);
+      // Since all alive players are now stood, round immediately enters settlingEffects!
+      expect(engine.state.phase, GamePhase.settlingEffects);
+    });
+
+    test('Simultaneous 1-step Change Pack applies effect or skips cleanly', () {
+      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.three);
+      const c2 = PlayingCard(id: 'c2', suit: CardSuit.diamond, rank: CardRank.eight);
+      const changeInteraction = PendingInteraction(
+        id: 'chg_1',
+        kind: PendingInteractionKind.chooseChangeCardAndEffect,
+        title: '卡牌变化（4选1）',
+        subtitle: '选择1项变化效果与1张卡牌，或放弃变化',
+        cardCandidates: [c1, c2],
+        changeOptions: [
+          ChangeOption(
+            id: 'opt_seven',
+            label: '变为 7',
+            kind: ChangeEffectKind.toSeven,
+          ),
+          ChangeOption(
+            id: 'opt_del',
+            label: '删除',
+            kind: ChangeEffectKind.deleteCard,
+          ),
+        ],
+      );
+
+      final baseState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: [
+          const PlayerState(
+            id: 'human',
+            name: 'Admin',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 10,
+            permanentDeck: [c1, c2],
+            blessings: [],
+            pendingInteractions: [changeInteraction],
+          ),
+        ],
+      );
+
+      // Case A: apply toSeven on c1 in one action
+      final engApply = GameEngine.fromState(baseState, seed: 1);
+      engApply.dispatch(
+        const ResolveChangeAction(
+          playerId: 'human',
+          targetCardId: 'c1',
+          optionId: 'opt_seven',
+        ),
+      );
+      expect(engApply.state.players[0].hasPendingInteraction, isFalse);
+      expect(engApply.state.players[0].permanentDeck.first.rank, CardRank.seven);
+      expect(engApply.state.players[0].permanentDeck.length, 2);
+
+      // Case B: skip leaves deck untouched
+      final engSkip = GameEngine.fromState(baseState, seed: 1);
+      engSkip.dispatch(
+        const ResolveChangeAction(playerId: 'human', skip: true),
+      );
+      expect(engSkip.state.players[0].hasPendingInteraction, isFalse);
+      expect(engSkip.state.players[0].permanentDeck.first.rank, CardRank.three);
+    });
+
+    test('Round settlement plays clockwise seat-by-seat in settlingEffects before opening roundSettlement', () {
+      final royalHand = const [
+        PlayingCard(id: 'j', suit: CardSuit.spade, rank: CardRank.jack),
+        PlayingCard(id: 'q', suit: CardSuit.heart, rank: CardRank.queen),
+        PlayingCard(id: 'k', suit: CardSuit.diamond, rank: CardRank.king),
+      ];
+      final simpleHand = const [
+        PlayingCard(id: 's1', suit: CardSuit.club, rank: CardRank.ten),
+        PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.eight),
+      ];
+      final state = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 3,
+        startingPlayerIndex: 1,
+        activePointerSeatIndex: 1,
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [1, 2, 3, 0],
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 8,
+            gold: 0,
+            permanentDeck: royalHand,
+            hand: royalHand,
+            roundLimitBonus: 9,
+            stood: true,
+            blessings: const [
+              OwnedBlessing(id: BlessingId.sanWeiMoWang),
+              OwnedBlessing(id: BlessingId.lianYin),
+            ],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: simpleHand,
+            blessings: const [],
+            hand: simpleHand,
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: 'AI2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: simpleHand,
+            blessings: const [],
+            hand: simpleHand,
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: 'AI3',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: simpleHand,
+            blessings: const [],
+            hand: simpleHand,
+            stood: true,
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(state, seed: 3);
+      // Seats 1, 2, 3 settle in clockwise order
+      for (final expectedSeat in [1, 2, 3]) {
+        engine.dispatch(const AdvanceSettlementStepAction());
+        expect(engine.state.phase, GamePhase.settlingEffects);
+        expect(engine.state.activePointerSeatIndex, expectedSeat);
+      }
+
+      // Seat 0 (human) triggers 三位魔王 (66) + 联姻 (+3, +2HP)
+      engine.dispatch(const AdvanceSettlementStepAction());
+      expect(engine.state.phase, GamePhase.settlingEffects);
+      expect(engine.state.activePointerSeatIndex, 0);
+      expect(engine.state.settledScores['human']?.basePoints, 66);
+      expect(engine.state.settledScores['human']?.finalPoints, 69);
+      expect(engine.state.activeSettlementBanner, contains('三位魔王'));
+      expect(engine.state.settleQueue, isEmpty);
+
+      // Final advance transitions to roundSettlement with human ranked #1!
+      engine.dispatch(const AdvanceSettlementStepAction());
+      expect(engine.state.phase, GamePhase.roundSettlement);
+      expect(engine.state.lastSettlement?.results.first.playerId, 'human');
+      expect(engine.state.lastSettlement?.results.first.finalPoints, 69);
+    });
+    test('Step 1 skips decision and deals clockwise one-by-one; Step 2 only queues Draw players clockwise', () {
+      final engine = GameEngine(seed: 12);
+      final s0 = engine.state;
+      final start = s0.startingPlayerIndex;
+
+      // Round 1 Step 1 starts directly in resolvingStep with all 4 alive players clockwise
+      expect(s0.phase, GamePhase.resolvingStep);
+      expect(s0.stepNumber, 1);
+      expect(
+        s0.revealDrawQueue,
+        [start, (start + 1) % 4, (start + 2) % 4, (start + 3) % 4],
+      );
+
+      // Advance 1 by 1 clockwise and verify pointer follows each dealt seat
+      for (int i = 0; i < 4; i++) {
+        final expectedSeat = (start + i) % 4;
+        engine.dispatch(const AdvanceStepRevealAction());
+        expect(engine.state.players[expectedSeat].hand.length, 1);
+        if (i < 3) {
+          expect(engine.state.activePointerSeatIndex, expectedSeat);
+          expect(engine.state.phase, GamePhase.resolvingStep);
+        }
+      }
+
+      // Now automatically in Step 2 decision phase!
+      expect(engine.state.phase, GamePhase.stepDecision);
+      expect(engine.state.stepNumber, 2);
+
+      // Seats start and (start+2)%4 choose Draw; (start+1)%4 and (start+3)%4 choose Stand
+      final drawSeatA = start;
+      final standSeatA = (start + 1) % 4;
+      final drawSeatB = (start + 2) % 4;
+      final standSeatB = (start + 3) % 4;
+
+      engine.dispatch(DrawCardAction(playerId: engine.state.players[drawSeatA].id));
+      engine.dispatch(StandAction(playerId: engine.state.players[standSeatA].id));
+      engine.dispatch(DrawCardAction(playerId: engine.state.players[drawSeatB].id));
+      engine.dispatch(StandAction(playerId: engine.state.players[standSeatB].id));
+
+      // Stand players locked immediately; reveal queue contains ONLY Draw players in clockwise order
+      expect(engine.state.phase, GamePhase.resolvingStep);
+      expect(engine.state.players[standSeatA].stood, isTrue);
+      expect(engine.state.players[standSeatB].stood, isTrue);
+      expect(engine.state.revealDrawQueue, [drawSeatA, drawSeatB]);
+      expect(engine.state.activePointerSeatIndex, drawSeatA);
+
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[drawSeatA].hand.length, 2);
+      expect(engine.state.revealDrawQueue, [drawSeatB]);
+
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[drawSeatB].hand.length, 2);
+      expect(engine.state.players[standSeatA].hand.length, 1);
+      expect(engine.state.players[standSeatB].hand.length, 1);
+    });
+  });
+
+  group('Signature Archetype Combos', () {
+    BlessingRuntime makeRt([int seed = 1]) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: GameBalanceConfig.standard,
+        rng: Random(seed),
+        nextCardId: () => 'tc_${++cId}',
+        nextInteractionId: () => 'ti_${++iId}',
+      );
+    }
+
+    test('三位魔王 + 列王 + 联姻: J+Q+K raises limit to 30 and settles at 66 + 3 = 69 & heals 2 HP', () {
+      final rt = makeRt();
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'Royal',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 7,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.lianYin),
+        ],
+      );
+
+      final cards = [
+        const PlayingCard(id: 'j', suit: CardSuit.spade, rank: CardRank.jack),
+        const PlayingCard(id: 'q', suit: CardSuit.heart, rank: CardRank.queen),
+        const PlayingCard(id: 'k', suit: CardSuit.diamond, rank: CardRank.king),
+      ];
+
+      var players = [p];
+      for (final c in cards) {
+        players = BlessingEffects.onCardEnteredHand(
+          players: players,
+          playerIndex: 0,
+          drawnCard: c,
+          rt: rt,
+        );
+      }
+
+      p = players.first;
+      expect(p.busted, isFalse);
+      expect(p.pointLimit(21), 30);
+      expect(p.gold, 3); // 列王 +1 x 3
+
+      final settled = BlessingEffects.onSettlePlayer(p, rt);
+      expect(settled.basePoints, 66);
+      expect(settled.extraPoints, 3); // 联姻 +3
+      expect(settled.finalPoints, 69);
+      expect(settled.player.hp, 9); // healed +2
+      expect(settled.player.gold, 6); // +3 from 联姻
+    });
+
+    test('7的挽歌 + 7的解放: 7+7+9=23 rescues to 21 then doubles to 42', () {
+      final rt = makeRt();
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'Seven',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [
+          PlayingCard(id: 'd1', suit: CardSuit.spade, rank: CardRank.two),
+        ],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+        ],
+      );
+
+      final cards = [
+        const PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven),
+        const PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
+        const PlayingCard(id: 'c3', suit: CardSuit.diamond, rank: CardRank.nine),
+      ];
+
+      var players = [p];
+      for (final c in cards) {
+        players = BlessingEffects.onCardEnteredHand(
+          players: players,
+          playerIndex: 0,
+          drawnCard: c,
+          rt: rt,
+        );
+      }
+
+      p = players.first;
+      expect(p.busted, isFalse);
+      expect(p.qiDeWanGeUsedThisRound, isTrue);
+      expect(p.permanentDeck.first.rank, CardRank.seven);
+
+      final settled = BlessingEffects.onSettlePlayer(p, rt);
+      expect(settled.basePoints, 42);
+      expect(settled.finalPoints, 42);
+      expect(settled.player.gold, 3);
+    });
+
+    test('命结 prevents bust and converts overflow into current points', () {
+      final rt = makeRt();
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'Fate',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [],
+      );
+      p = BlessingEffects.onObtainBlessing(p, BlessingId.mingJie, rt);
+      expect(p.pointLimit(21), 24);
+
+      var players = [p];
+      for (final c in const [
+        PlayingCard(id: '1', suit: CardSuit.spade, rank: CardRank.ten),
+        PlayingCard(id: '2', suit: CardSuit.heart, rank: CardRank.ten),
+        PlayingCard(id: '3', suit: CardSuit.club, rank: CardRank.seven),
+      ]) {
+        players = BlessingEffects.onCardEnteredHand(
+          players: players,
+          playerIndex: 0,
+          drawnCard: c,
+          rt: rt,
+        );
+      }
+
+      p = players.first;
+      expect(p.busted, isFalse);
+      final score = ScoreCalculator.evaluate(
+        hand: p.hand,
+        pointLimit: p.pointLimit(21),
+        pointAdjustment: p.roundPointAdjustment,
+      );
+      expect(score.currentPoints, 3); // 27 - 24 = 3
+    });
+
+    test('裁军 enforces 3-card FIFO hand limit without busting', () {
+      final rt = makeRt();
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'Disarm',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [OwnedBlessing(id: BlessingId.caiJun)],
+      );
+
+      var players = [p];
+      for (final c in const [
+        PlayingCard(id: '1', suit: CardSuit.spade, rank: CardRank.nine),
+        PlayingCard(id: '2', suit: CardSuit.heart, rank: CardRank.five),
+        PlayingCard(id: '3', suit: CardSuit.club, rank: CardRank.six),
+        PlayingCard(id: '4', suit: CardSuit.diamond, rank: CardRank.ten),
+      ]) {
+        players = BlessingEffects.onCardEnteredHand(
+          players: players,
+          playerIndex: 0,
+          drawnCard: c,
+          rt: rt,
+        );
+      }
+
+      p = players.first;
+      expect(p.hand.length, 3);
+      expect(p.hand.map((c) => c.id).toList(), ['2', '3', '4']);
+      expect(p.busted, isFalse); // 5 + 6 + 10 = 21!
+    });
+
+    test('孤注一掷 blocks all gold gain while giving +6 limit and +6 extra points', () {
+      final rt = makeRt();
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'AllIn',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 2,
+        permanentDeck: [],
+        blessings: [],
+      );
+      p = BlessingEffects.onObtainBlessing(p, BlessingId.guZhuYiZhi, rt);
+      expect(p.pointLimit(21), 27);
+      expect(p.totalExtraPoints, 6);
+
+      p = BlessingEffects.addGold(p, 10);
+      expect(p.gold, 2);
+    });
+
+    test('暴君 saves J+Q+K (30/21, overflow 9) and emits ordered [cardDraw, 暴君] events', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'j', suit: CardSuit.spade, rank: CardRank.jack),
+          PlayingCard(id: 'q', suit: CardSuit.heart, rank: CardRank.queen),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.baoJun)],
+      );
+
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'k',
+          suit: CardSuit.diamond,
+          rank: CardRank.king,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isFalse);
+      expect(res.baoJunUsedThisRound, isTrue);
+      expect(res.pointLimit(21), 31);
+      expect(events.map((e) => e.timing).toList(), [
+        TriggerTiming.cardDraw,
+        TriggerTiming.bustPrevention,
+      ]);
+      expect(events[0].seatDeltas.first.scoreDelta, 10);
+      expect(events[1].sourceName, '暴君');
+      expect(events[1].seatDeltas.first.limitDelta, 10);
+      expect(events[1].seatDeltas.first.snapshot?.pointLimit, 31);
+    });
+
+    test('暴君 + 歌利亚: even when overflow >= 11 still busts, 暴君 emits its own event BEFORE 爆牌', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        permanentLimitBonus: 5, // 歌利亚 +5 -> limit 26
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.ten),
+        ],
+        blessings: [
+          OwnedBlessing(id: BlessingId.geLiYa),
+          OwnedBlessing(id: BlessingId.baoJun),
+        ],
+      );
+
+      // Draw 8 -> 20 + 8 = 28, then 歌利亚 +10 -> 38 (overflow 12 >= 9) -> 暴君 +10 (limit 36) -> still busts!
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.club,
+          rank: CardRank.eight,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.baoJunUsedThisRound, isTrue);
+      expect(res.pointLimit(21), 36);
+      expect(res.busted, isTrue);
+      expect(events.map((e) => e.sourceName).toList(), [
+        '抽牌 ♣8',
+        '歌利亚',
+        '暴君',
+        '爆牌',
+      ]);
+      expect(events[1].seatDeltas.first.scoreDelta, 10);
+      expect(events[2].seatDeltas.first.limitDelta, 10);
+      expect(events[3].seatDeltas.first.snapshot?.busted, isTrue);
+    });
+
+    test('Multi-blessing draw emits sequential events with progressive VisualSeatSnapshots', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'ai_1',
+        name: '塞什卡信使',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.ten),
+        ],
+        blessings: [
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.diamond),
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+        ],
+      );
+
+      BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'h2',
+          suit: CardSuit.diamond,
+          rank: CardRank.eight,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+
+      expect(events.map((e) => e.sourceName).toList(), [
+        '抽牌 ♦8',
+        '“壮大”',
+        '绯色之形',
+      ]);
+      // Progressive snapshots: limit steps 21 -> 22 -> 23 one by one!
+      expect(events[0].seatDeltas.first.scoreDelta, 8);
+      expect(events[0].seatDeltas.first.snapshot?.pointLimit, 21);
+      expect(events[1].seatDeltas.first.limitDelta, 1);
+      expect(events[1].seatDeltas.first.snapshot?.pointLimit, 22);
+      expect(events[1].effects.length, 2); // 点数上限 +1, 巫术金块 +1
+      expect(events[2].seatDeltas.first.limitDelta, 1);
+      expect(events[2].seatDeltas.first.snapshot?.pointLimit, 23);
+    });
+
+    test('黄金/王国 emit subjectCardId for consume-flip & 7的膨胀 emits removedCardIds', () {
+      final rt = makeRt();
+      const goldCard = PlayingCard(
+        id: 'gc1',
+        suit: CardSuit.heart,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.gold,
+      );
+      const pGold = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [goldCard],
+        blessings: [],
+      );
+      final afterGold = BlessingEffects.onCardEnteredHand(
+        players: const [pGold],
+        playerIndex: 0,
+        drawnCard: goldCard,
+        rt: rt,
+      ).first;
+      final goldEvents = rt.drainEvents();
+      expect(afterGold.gold, 5);
+      expect(afterGold.hand.first.enchantment, isNull);
+      expect(goldEvents[1].enchantment, CardEnchantment.gold);
+      expect(goldEvents[1].subjectCardId, 'gc1');
+
+      // 7的膨胀 deleting 2 non-7 cards emits their IDs in order
+      const sevenCard = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
+      const badA = PlayingCard(id: 'b1', suit: CardSuit.spade, rank: CardRank.five);
+      const badB = PlayingCard(id: 'b2', suit: CardSuit.diamond, rank: CardRank.nine);
+      const pSeven = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [sevenCard, badA, badB],
+        hand: [sevenCard, badA, badB],
+        blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+      );
+      final settled = BlessingEffects.onSettlePlayer(pSeven, rt);
+      final sevenEvents = rt.drainEvents();
+      expect(settled.player.permanentDeck.map((c) => c.id).toList(), ['s7']);
+      expect(sevenEvents.single.sourceName, '7的膨胀');
+      expect(sevenEvents.single.removedCardIds, ['b1', 'b2']);
+    });
+  });
+
+  group('Full 4-Player AI Match Simulations', () {
+    test('Simulates 10 complete matches to matchOver without errors or deadlocks', () {
+      for (int seed = 100; seed < 110; seed++) {
+        final engine = GameEngine(
+          seed: seed,
+          aiDifficulty: AiDifficulty.values[seed % 3],
+        );
+
+        int guard = 0;
+        while (engine.state.phase != GamePhase.matchOver && guard < 4000) {
+          guard++;
+          final state = engine.state;
+
+          switch (state.phase) {
+            case GamePhase.stepDecision:
+              for (final p in state.alivePlayers) {
+                if (!p.stood && !p.busted && p.stepDecision == StepDecision.none) {
+                  engine.dispatch(
+                    AiStrategy.decideStepAction(
+                      state: state,
+                      ai: p,
+                      rng: engine.rng,
+                    ),
+                  );
+                  break;
+                }
+              }
+            case GamePhase.resolvingStep:
+              bool handledInteraction = false;
+              for (final p in state.alivePlayers) {
+                if (p.hasPendingInteraction) {
+                  engine.dispatch(
+                    AiStrategy.resolvePendingInteraction(
+                      state: state,
+                      ai: p,
+                      rng: engine.rng,
+                    ),
+                  );
+                  handledInteraction = true;
+                  break;
+                }
+              }
+              if (!handledInteraction) {
+                engine.dispatch(const AdvanceStepRevealAction());
+              }
+            case GamePhase.settlingEffects:
+              engine.dispatch(const AdvanceSettlementStepAction());
+            case GamePhase.roundSettlement:
+              engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+            case GamePhase.shop:
+              for (final p in state.alivePlayers) {
+                if (p.shopState != null && !p.shopState!.ready) {
+                  engine.dispatch(
+                    AiStrategy.decideShopAction(
+                      state: state,
+                      ai: p,
+                      rng: engine.rng,
+                    ),
+                  );
+                  break;
+                }
+              }
+            case GamePhase.matchOver:
+              break;
+          }
+        }
+
+        expect(engine.state.phase, GamePhase.matchOver);
+        expect(engine.state.winnerId, isNotNull);
+        expect(guard, lessThan(4000));
+      }
+    });
+  });
+}
