@@ -8,6 +8,7 @@ import '../../engine/models/player_model.dart';
 import '../../engine/models/shop_model.dart';
 import '../../engine/models/trigger_event.dart';
 import '../../engine/rules/score_calculator.dart';
+import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/interaction_overlay.dart';
@@ -33,6 +34,7 @@ class MatchScreen extends ConsumerWidget {
     }
 
     final human = state.humanPlayer;
+    final animationSpeed = ref.watch(appSettingsProvider).animationSpeed;
     final roundDmg = state.config.damageForRound(state.roundNumber);
     final canAct = state.phase == GamePhase.stepDecision &&
         state.activePlaybackEvent == null &&
@@ -280,7 +282,7 @@ class MatchScreen extends ConsumerWidget {
                           Expanded(
                             child: TabletopBoard(
                               gameState: state,
-                              fastMode: ref.watch(appSettingsProvider).fastAi,
+                              animationSpeed: animationSpeed,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -303,6 +305,7 @@ class MatchScreen extends ConsumerWidget {
                                       child: _buildRightRailFeed(
                                         state: state,
                                         human: human,
+                                        animationSpeed: animationSpeed,
                                       ),
                                     ),
                                   ),
@@ -640,6 +643,7 @@ class _PlayerRosterPanel extends StatelessWidget {
             if (i > 0) const Divider(height: 1, thickness: 1),
             _RosterRow(
               player: gameState.players[i],
+              gameState: gameState,
               stationCode: TabletopBoard.stationMeta[i].$1,
               stationColor: TabletopBoard.stationMeta[i].$2,
               isStarter: gameState.startingPlayerIndex == i,
@@ -660,6 +664,7 @@ class _PlayerRosterPanel extends StatelessWidget {
 class _RosterRow extends StatelessWidget {
   const _RosterRow({
     required this.player,
+    required this.gameState,
     required this.stationCode,
     required this.stationColor,
     required this.isStarter,
@@ -667,6 +672,7 @@ class _RosterRow extends StatelessWidget {
   });
 
   final PlayerState player;
+  final GameState gameState;
   final String stationCode;
   final Color stationColor;
   final bool isStarter;
@@ -675,7 +681,25 @@ class _RosterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isHuman = player.seatType == SeatType.human;
-    final (statusLabel, statusColor) = _statusInfo();
+    final status = resolveSeatStatus(player, gameState);
+    final statusStyle = seatStatusStyle(status);
+    final (Color rosterTint, Color rosterFg) = switch (status) {
+      SeatStatusKind.bust => (EndfieldColors.magenta, EndfieldColors.magenta),
+      SeatStatusKind.stand => (EndfieldColors.ink, EndfieldColors.ink),
+      SeatStatusKind.draw => (EndfieldColors.yellowDark, EndfieldColors.ink),
+      SeatStatusKind.decided => (
+          EndfieldColors.emerald,
+          EndfieldColors.emerald,
+        ),
+      SeatStatusKind.eliminated => (
+          const Color(0xFF232930),
+          const Color(0xFF232930),
+        ),
+      SeatStatusKind.none => (
+          EndfieldColors.textSecondary,
+          EndfieldColors.textSecondary,
+        ),
+    };
 
     return GestureDetector(
       onTap: onTap,
@@ -770,16 +794,22 @@ class _RosterRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              // Compact live status chip
+              // Compact live status chip (16% tinted borderless, hue-aligned with tabletop)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-                color: statusColor.withValues(alpha: 0.16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4.5,
+                  vertical: 1.5,
+                ),
+                color: rosterTint.withValues(alpha: 0.16),
                 child: Text(
-                  statusLabel,
+                  statusStyle.label,
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     fontSize: 8.5,
                     fontWeight: FontWeight.w900,
-                    color: statusColor,
+                    color: rosterFg,
+                    height: 1.05,
                   ),
                 ),
               ),
@@ -788,16 +818,6 @@ class _RosterRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  (String, Color) _statusInfo() {
-    if (!player.isAlive) return ('淘汰', EndfieldColors.textMuted);
-    if (player.busted) return ('爆牌', EndfieldColors.magenta);
-    if (player.stood) return ('停牌', EndfieldColors.cyanInk);
-    if (player.stepDecision != StepDecision.none) {
-      return ('已决', EndfieldColors.emerald);
-    }
-    return ('博弈', EndfieldColors.textSecondary);
   }
 }
 
@@ -1854,11 +1874,12 @@ class _PackShopCard extends StatelessWidget {
 Widget _buildRightRailFeed({
   required GameState state,
   required PlayerState human,
+  required AnimationSpeed animationSpeed,
 }) {
   final activeEvent = state.activePlaybackEvent;
   if (activeEvent != null && activeEvent.timing != TriggerTiming.cardDraw) {
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
+      duration: MatchAnimationTimings.triggerCardSwitchDuration(animationSpeed),
       child: _TriggerPlaybackCard(
         key: ValueKey(activeEvent.id),
         event: activeEvent,

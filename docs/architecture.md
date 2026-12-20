@@ -9,7 +9,8 @@ UI (lib/ui/) ──调用方法──▶ MatchController (lib/state/) ──disp
 ```
 
 - **`lib/engine/`（纯 Dart，无 Flutter 依赖）**：通过密封类 `GameAction`（`lib/engine/game_actions.dart`）驱动 `GameEngine.dispatch()`，每次返回不可变的新 `GameState`，为未来联机/回放预留命令边界。
-- **`lib/state/match_controller.dart`（Riverpod `Notifier`）**：持有单机 `GameEngine` 实例与 `_pendingEvents` 队列；`AppSettingsNotifier` 管理 AI 难度、震动、音效开关与极速 AI。
+- **`lib/state/match_controller.dart`（Riverpod `Notifier`）**：持有单机 `GameEngine` 实例与 `_pendingEvents` 队列；`AppSettingsNotifier` 管理 AI 难度、震动、音效开关，以及双轨解耦的「AI 极速演算（`fastAi`）」与「动画速率（`animationSpeed`）」。
+- **`lib/state/animation_timings.dart`（纯 Dart 时长真源）**：定义 `AnimationSpeed`（`0.5x / 1x / 2x`，默认 `1x`）与 `MatchAnimationTimings`，供 `MatchController`、`TabletopBoard` 与 `MatchScreen` 共用。
 - **`lib/audio/sound_service.dart`**：封装 `audioplayers` 4 路 `PlayerMode.lowLatency` 轮询播放池（`assets/audio/*.wav`），叠加触发不互相吞音。
 
 ## 2. 回合与商店生命周期
@@ -29,3 +30,9 @@ UI (lib/ui/) ──调用方法──▶ MatchController (lib/state/) ──disp
 - `EnchantmentClockScope`（挂在 `lib/main.dart` 的 `MaterialApp.builder`）维护**唯一一个** 12 秒无缝循环的 `AnimationController`。
 - 各附术卡面通过 `attach()` / `detach()` 引用计数接入；当屏幕无附术卡牌时时钟自动停止，避免无谓重绘。
 - 4 种附术动效均取 12 秒周期的整数倍频率（当前统一为 `phase * 3.0`，即 4 秒周期），确保首尾无缝衔接。
+
+## 5. 对局动画速率与安全余量
+
+- **双轨解耦**：`fastAi` 仅作用于 3 处纯 AI 思考/后台购物停顿（`resolvingStep` AI 盘中交互 `60/240ms`、`stepDecision` AI 决策 `60/240/420ms`、`shop` 后台购物 `30/140ms`）；全员（含人类与 AI）发牌、指针、附术翻面、删牌、事件停留与牌桌微动画统一由 `animationSpeed` 驱动，不再区分 `isHuman` 停留差异。
+- **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 连续删牌 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
+- **原速边界**：`EnchantmentClockScope`（12s 附术环境光）、`HomeScreen` 轮盘与 `EndfieldButton` 按压反馈不接入对局倍速。

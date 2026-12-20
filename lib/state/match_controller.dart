@@ -12,6 +12,7 @@ import '../engine/models/card_model.dart';
 import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
 import '../engine/models/trigger_event.dart';
+import 'animation_timings.dart';
 
 class AppSettings {
   const AppSettings({
@@ -19,24 +20,28 @@ class AppSettings {
     this.hapticsEnabled = true,
     this.sfxEnabled = true,
     this.fastAi = false,
+    this.animationSpeed = AnimationSpeed.normal,
   });
 
   final AiDifficulty aiDifficulty;
   final bool hapticsEnabled;
   final bool sfxEnabled;
   final bool fastAi;
+  final AnimationSpeed animationSpeed;
 
   AppSettings copyWith({
     AiDifficulty? aiDifficulty,
     bool? hapticsEnabled,
     bool? sfxEnabled,
     bool? fastAi,
+    AnimationSpeed? animationSpeed,
   }) {
     return AppSettings(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       sfxEnabled: sfxEnabled ?? this.sfxEnabled,
       fastAi: fastAi ?? this.fastAi,
+      animationSpeed: animationSpeed ?? this.animationSpeed,
     );
   }
 }
@@ -59,6 +64,10 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
 
   void setFastAi(bool enabled) {
     state = state.copyWith(fastAi: enabled);
+  }
+
+  void setAnimationSpeed(AnimationSpeed speed) {
+    state = state.copyWith(animationSpeed: speed);
   }
 }
 
@@ -274,31 +283,32 @@ class MatchController extends Notifier<GameState?> {
     unawaited(_runAiPump(token));
   }
 
-  int _durationMsForEvent(TriggerEvent ev, {required bool fastAi}) {
-    final isHuman = ev.seatIndex == 0;
+  int _durationMsForEvent(TriggerEvent ev, {required AnimationSpeed speed}) {
     // One-shot enchantment consume flip (黄金 / 王国): lift -> flip to back -> hold -> flip back plain
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom)) {
-      return fastAi ? 440 : 1020;
+      return MatchAnimationTimings.consumeFlipWaitMs(speed);
     }
     // Sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
     if (ev.removedCardIds.isNotEmpty) {
-      final n = ev.removedCardIds.length;
-      return fastAi ? (260 + (n - 1) * 90) : (480 + (n - 1) * 180);
+      return MatchAnimationTimings.destroyTotalWaitMs(
+        ev.removedCardIds.length,
+        speed,
+      );
     }
     switch (ev.timing) {
       case TriggerTiming.cardDraw:
-        return fastAi ? 120 : (isHuman ? 340 : 280);
+        return MatchAnimationTimings.dealFlightWaitMs(speed);
       case TriggerTiming.bustPrevention:
-        return fastAi ? 360 : (isHuman ? 920 : 680);
+        return MatchAnimationTimings.bustPreventionHoldMs(speed);
       case TriggerTiming.bust:
-        return fastAi ? 260 : (isHuman ? 720 : 520);
+        return MatchAnimationTimings.bustHoldMs(speed);
       case TriggerTiming.roundStart:
       case TriggerTiming.drawEffect:
       case TriggerTiming.settlement:
       case TriggerTiming.shop:
-        return fastAi ? (isHuman ? 380 : 250) : (isHuman ? 760 : 560);
+        return MatchAnimationTimings.eventHoldMs(speed);
     }
   }
 
@@ -308,7 +318,7 @@ class MatchController extends Notifier<GameState?> {
     while (_pendingEvents.isNotEmpty) {
       if (token != _sessionToken || _engine != engine) return;
       final ev = _pendingEvents.removeAt(0);
-      final fastAi = ref.read(appSettingsProvider).fastAi;
+      final speed = ref.read(appSettingsProvider).animationSpeed;
 
       for (final d in ev.seatDeltas) {
         if (d.snapshot != null) {
@@ -340,7 +350,7 @@ class MatchController extends Notifier<GameState?> {
       }
 
       await Future<void>.delayed(
-        Duration(milliseconds: _durationMsForEvent(ev, fastAi: fastAi)),
+        Duration(milliseconds: _durationMsForEvent(ev, speed: speed)),
       );
       if (token != _sessionToken || _engine != engine) return;
     }
@@ -365,7 +375,9 @@ class MatchController extends Notifier<GameState?> {
         }
 
         final s = engine.state;
-        final fastAi = ref.read(appSettingsProvider).fastAi;
+        final settings = ref.read(appSettingsProvider);
+        final fastAi = settings.fastAi;
+        final speed = settings.animationSpeed;
 
         if (s.phase == GamePhase.matchOver ||
             s.phase == GamePhase.roundSettlement) {
@@ -378,7 +390,7 @@ class MatchController extends Notifier<GameState?> {
             (p) => p.seatType == SeatType.ai && p.hasPendingInteraction,
           );
           if (aiWithInteraction.isNotEmpty) {
-            await Future<void>.delayed(Duration(milliseconds: fastAi ? 80 : 240));
+            await Future<void>.delayed(Duration(milliseconds: fastAi ? 60 : 240));
             if (token != _sessionToken || _engine != engine) return;
             final ai = aiWithInteraction.first;
             final next = engine.dispatch(
@@ -404,7 +416,9 @@ class MatchController extends Notifier<GameState?> {
               state = engine.state.copyWith(activePointerSeatIndex: nextSeat);
             }
             // Beat 1: let the yellow needle rotate smoothly to the target seat
-            await Future<void>.delayed(Duration(milliseconds: fastAi ? 100 : 340));
+            await Future<void>.delayed(
+              MatchAnimationTimings.pointerTurnWaitDuration(speed),
+            );
             if (token != _sessionToken || _engine != engine) return;
 
             _hapticLight();
@@ -424,7 +438,9 @@ class MatchController extends Notifier<GameState?> {
             if (state?.activePointerSeatIndex != nextSeat) {
               state = engine.state.copyWith(activePointerSeatIndex: nextSeat);
             }
-            await Future<void>.delayed(Duration(milliseconds: fastAi ? 80 : 280));
+            await Future<void>.delayed(
+              MatchAnimationTimings.pointerTurnWaitDuration(speed),
+            );
             if (token != _sessionToken || _engine != engine) return;
 
             final next = engine.dispatch(const AdvanceSettlementStepAction());
@@ -433,14 +449,16 @@ class MatchController extends Notifier<GameState?> {
             // If this seat had no triggered settlement blessings, give a brief rhythmic beat.
             if (next.lastDispatchEvents.isEmpty) {
               await Future<void>.delayed(
-                Duration(milliseconds: fastAi ? 80 : 260),
+                MatchAnimationTimings.settlementEmptyBeatDuration(speed),
               );
               if (token != _sessionToken || _engine != engine) return;
             }
             continue;
           } else {
             // Final beat after last seat settled -> open ranking modal!
-            await Future<void>.delayed(Duration(milliseconds: fastAi ? 120 : 420));
+            await Future<void>.delayed(
+              MatchAnimationTimings.settlementFinalBeatDuration(speed),
+            );
             if (token != _sessionToken || _engine != engine) return;
             final next = engine.dispatch(const AdvanceSettlementStepAction());
             _commitEngineState(next);
@@ -471,7 +489,7 @@ class MatchController extends Notifier<GameState?> {
               human.stepDecision != StepDecision.none;
 
           final delayMs = fastAi
-              ? 80
+              ? 60
               : (humanAlreadyDoneForStep ? 240 : 420);
           await Future<void>.delayed(Duration(milliseconds: delayMs));
           if (token != _sessionToken || _engine != engine) return;
@@ -510,7 +528,7 @@ class MatchController extends Notifier<GameState?> {
             break;
           }
 
-          await Future<void>.delayed(Duration(milliseconds: fastAi ? 40 : 140));
+          await Future<void>.delayed(Duration(milliseconds: fastAi ? 30 : 140));
           if (token != _sessionToken || _engine != engine) return;
 
           if (engine.state.phase == GamePhase.shop) {

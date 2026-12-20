@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/models/player_model.dart';
+import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 
@@ -95,89 +96,165 @@ class RulesSettingsScreen extends ConsumerWidget {
                           color: Colors.white,
                           borderColor: EndfieldColors.ink,
                           accentStripeColor: EndfieldColors.yellow,
-                          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'AI 对手难度',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  color: EndfieldColors.ink,
+                          padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'AI 对手难度',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  for (final d in AiDifficulty.values) ...[
-                                    Expanded(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 3,
-                                        ),
-                                        child: GestureDetector(
-                                          onTap: () => notifier.setDifficulty(d),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 7,
-                                            ),
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: settings.aiDifficulty == d
-                                                  ? EndfieldColors.yellow
-                                                  : EndfieldColors.bgSubtle,
-                                              border: Border.all(
-                                                color: settings.aiDifficulty == d
-                                                    ? EndfieldColors.ink
-                                                    : EndfieldColors.border,
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    for (final d in AiDifficulty.values) ...[
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                          ),
+                                          child: GestureDetector(
+                                            onTap: () =>
+                                                notifier.setDifficulty(d),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 5.5,
                                               ),
-                                            ),
-                                            child: Text(
-                                              d.label,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w900,
-                                                color: EndfieldColors.ink,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    settings.aiDifficulty == d
+                                                        ? EndfieldColors.yellow
+                                                        : EndfieldColors
+                                                            .bgSubtle,
+                                                border: Border.all(
+                                                  color:
+                                                      settings.aiDifficulty == d
+                                                          ? EndfieldColors.ink
+                                                          : EndfieldColors
+                                                              .border,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                d.label,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: EndfieldColors.ink,
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ],
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                settings.aiDifficulty.description,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: EndfieldColors.textSecondary,
                                 ),
-                              ),
-                              const Divider(height: 22),
-                              _switchRow(
-                                title: '触觉反馈（震动）',
-                                subtitle: '抽牌、停牌、爆牌与购买触发触觉反馈',
-                                value: settings.hapticsEnabled,
-                                onChanged: notifier.setHaptics,
-                              ),
-                              const SizedBox(height: 10),
-                              _switchRow(
-                                title: 'AI 极速演算',
-                                subtitle: '缩短 AI 思考停顿，加快单局节奏',
-                                value: settings.fastAi,
-                                onChanged: notifier.setFastAi,
-                              ),
-                              const SizedBox(height: 10),
-                              _switchRow(
-                                title: '音效开关',
-                                subtitle: '发牌 / 翻牌 / 金币 / 锁扣 / 祝福触发 / 爆牌警示音效',
-                                value: settings.sfxEnabled,
-                                onChanged: notifier.setSfx,
-                              ),
-                            ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  settings.aiDifficulty.description,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: EndfieldColors.textSecondary,
+                                  ),
+                                ),
+                                const Divider(height: 14),
+                                const Text(
+                                  '动画速率',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    for (final speed
+                                        in AnimationSpeed.values) ...[
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                          ),
+                                          child: GestureDetector(
+                                            onTap: () => notifier
+                                                .setAnimationSpeed(speed),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 5.5,
+                                              ),
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    settings.animationSpeed ==
+                                                            speed
+                                                        ? EndfieldColors.yellow
+                                                        : EndfieldColors
+                                                            .bgSubtle,
+                                                border: Border.all(
+                                                  color:
+                                                      settings.animationSpeed ==
+                                                              speed
+                                                          ? EndfieldColors.ink
+                                                          : EndfieldColors
+                                                              .border,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                speed.label,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: EndfieldColors.ink,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: EndfieldColors.textSecondary,
+                                  ),
+                                ),
+                                const Divider(height: 14),
+                                _switchRow(
+                                  title: '触觉反馈（震动）',
+                                  subtitle: '抽牌、停牌、爆牌与购买触发触觉反馈',
+                                  value: settings.hapticsEnabled,
+                                  onChanged: notifier.setHaptics,
+                                ),
+                                const SizedBox(height: 4),
+                                _switchRow(
+                                  title: 'AI 极速演算',
+                                  subtitle: '仅缩短 AI 决策与商店思考停顿，不影响动画速率',
+                                  value: settings.fastAi,
+                                  onChanged: notifier.setFastAi,
+                                ),
+                                const SizedBox(height: 4),
+                                _switchRow(
+                                  title: '音效开关',
+                                  subtitle: '发牌 / 翻牌 / 金币 / 锁扣 / 祝福触发 / 爆牌警示音效',
+                                  value: settings.sfxEnabled,
+                                  onChanged: notifier.setSfx,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

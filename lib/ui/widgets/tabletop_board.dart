@@ -6,7 +6,9 @@ import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
+import '../../engine/models/trigger_event.dart';
 import '../../engine/rules/score_calculator.dart';
+import '../../state/animation_timings.dart';
 import '../theme/endfield_theme.dart';
 import 'blessing_badge.dart';
 import 'player_info_dialog.dart';
@@ -18,11 +20,11 @@ class TabletopBoard extends StatefulWidget {
   const TabletopBoard({
     super.key,
     required this.gameState,
-    this.fastMode = false,
+    this.animationSpeed = AnimationSpeed.normal,
   });
 
   final GameState gameState;
-  final bool fastMode;
+  final AnimationSpeed animationSpeed;
 
   static const List<(String code, Color color)> stationMeta = [
     ('00', EndfieldColors.yellow), // Seat 0: Human (Bottom)
@@ -99,7 +101,8 @@ class _TabletopBoardState extends State<TabletopBoard>
 
     _flightController = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: widget.fastMode ? 120 : 270),
+      duration:
+          MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           setState(() => _activeFlight = null);
@@ -108,7 +111,8 @@ class _TabletopBoardState extends State<TabletopBoard>
 
     _consumeController = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: widget.fastMode ? 420 : 980),
+      duration:
+          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           setState(() {
@@ -124,7 +128,10 @@ class _TabletopBoardState extends State<TabletopBoard>
 
     _destroyController = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: widget.fastMode ? 240 : 480),
+      duration: MatchAnimationTimings.destroyTotalAnimDuration(
+        1,
+        widget.animationSpeed,
+      ),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           setState(() {
@@ -167,7 +174,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeConsumeEnchantment = ev.enchantment;
       _preConsumeEnchantments[ev.subjectCardId!] = ev.enchantment!;
       _consumeController.duration =
-          Duration(milliseconds: widget.fastMode ? 420 : 980);
+          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
       _consumeController.forward(from: 0.0);
     }
 
@@ -176,9 +183,11 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeDestroyEventId = ev.id;
       _activeDestroyIds = List<String>.unmodifiable(ev.removedCardIds);
       final n = _activeDestroyIds.length;
-      final totalMs =
-          widget.fastMode ? (220 + (n - 1) * 85) : (440 + (n - 1) * 170);
-      _destroyController.duration = Duration(milliseconds: totalMs);
+      _destroyController.duration =
+          MatchAnimationTimings.destroyTotalAnimDuration(
+        n,
+        widget.animationSpeed,
+      );
       _destroyController.forward(from: 0.0);
     }
   }
@@ -201,9 +210,16 @@ class _TabletopBoardState extends State<TabletopBoard>
       _lastSeatIndex = nextSeat;
     }
 
-    if (widget.fastMode != oldWidget.fastMode) {
+    if (widget.animationSpeed != oldWidget.animationSpeed) {
       _flightController.duration =
-          Duration(milliseconds: widget.fastMode ? 120 : 270);
+          MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed);
+      _consumeController.duration =
+          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
+      _destroyController.duration =
+          MatchAnimationTimings.destroyTotalAnimDuration(
+        _activeDestroyIds.length,
+        widget.animationSpeed,
+      );
     }
 
     if (widget.gameState.roundNumber != _lastRoundNumber) {
@@ -255,9 +271,13 @@ class _TabletopBoardState extends State<TabletopBoard>
     final idx = _activeDestroyIds.indexOf(cardId);
     if (idx < 0) return -1.0;
     final n = _activeDestroyIds.length;
-    final stepMs = widget.fastMode ? 85.0 : 170.0;
-    final cardMs = widget.fastMode ? 220.0 : 440.0;
-    final totalMs = cardMs + (n - 1) * stepMs;
+    final stepMs =
+        MatchAnimationTimings.destroyStepMs(widget.animationSpeed).toDouble();
+    final cardMs =
+        MatchAnimationTimings.destroyCardMs(widget.animationSpeed).toDouble();
+    final totalMs =
+        MatchAnimationTimings.destroyTotalAnimMs(n, widget.animationSpeed)
+            .toDouble();
     final elapsedMs = _destroyController.value * totalMs;
     final startMs = idx * stepMs;
     if (elapsedMs < startMs) return 0.0;
@@ -334,7 +354,9 @@ class _TabletopBoardState extends State<TabletopBoard>
               height: tableH,
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(end: _clockwiseAngle),
-                duration: const Duration(milliseconds: 360),
+                duration: MatchAnimationTimings.pointerTurnAnimDuration(
+                  widget.animationSpeed,
+                ),
                 curve: Curves.easeOutCubic,
                 builder: (context, animatedAngle, _) {
                   return CustomPaint(
@@ -449,6 +471,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 count: topAi.drawPile.length,
                 alive: topAi.isAlive,
                 quarterTurns: 2,
+                animationSpeed: widget.animationSpeed,
                 topEnchantment: topAi.drawPile.isEmpty
                     ? null
                     : topAi.drawPile.first.enchantment,
@@ -462,6 +485,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 count: rightAi.drawPile.length,
                 alive: rightAi.isAlive,
                 quarterTurns: 3,
+                animationSpeed: widget.animationSpeed,
                 topEnchantment: rightAi.drawPile.isEmpty
                     ? null
                     : rightAi.drawPile.first.enchantment,
@@ -475,6 +499,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 count: leftAi.drawPile.length,
                 alive: leftAi.isAlive,
                 quarterTurns: 1,
+                animationSpeed: widget.animationSpeed,
                 topEnchantment: leftAi.drawPile.isEmpty
                     ? null
                     : leftAi.drawPile.first.enchantment,
@@ -489,6 +514,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alive: human.isAlive,
                 isHuman: true,
                 quarterTurns: 0,
+                animationSpeed: widget.animationSpeed,
                 topEnchantment: human.drawPile.isEmpty
                     ? null
                     : human.drawPile.first.enchantment,
@@ -508,6 +534,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   player: topAi,
                   cardWidth: topCardW,
                   cardHeight: topCardH,
+                  animationSpeed: widget.animationSpeed,
                   hiddenCardId: _hiddenCardIdFor(topAi.id),
                   visualEnchantmentOverrides: _preConsumeEnchantments,
                   destroyProgressForCard: _destroyProgressForCard,
@@ -526,6 +553,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cardWidth: humanCardW,
                   cardHeight: humanCardH,
                   isHuman: true,
+                  animationSpeed: widget.animationSpeed,
+                  hideEmptyPlaceholder: () {
+                    final s = resolveSeatStatus(human, gameState);
+                    return s != SeatStatusKind.none &&
+                        s != SeatStatusKind.eliminated;
+                  }(),
                   hiddenCardId: _hiddenCardIdFor(human.id),
                   visualEnchantmentOverrides: _preConsumeEnchantments,
                   destroyProgressForCard: _destroyProgressForCard,
@@ -546,6 +579,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
                     alignSingleRowToBottom: true,
+                    animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(leftAi.id),
                     visualEnchantmentOverrides: _preConsumeEnchantments,
                     destroyProgressForCard: _destroyProgressForCard,
@@ -567,6 +601,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
                     alignSingleRowToBottom: true,
+                    animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(rightAi.id),
                     visualEnchantmentOverrides: _preConsumeEnchantments,
                     destroyProgressForCard: _destroyProgressForCard,
@@ -584,6 +619,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 player: topAi,
                 gameState: gameState,
                 compact: true,
+                animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == topAi.seatIndex,
               ),
@@ -596,6 +632,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 player: human,
                 gameState: gameState,
                 isHuman: true,
+                animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == human.seatIndex,
               ),
@@ -608,6 +645,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 player: leftAi,
                 gameState: gameState,
                 compact: true,
+                animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == leftAi.seatIndex,
               ),
@@ -620,10 +658,68 @@ class _TabletopBoardState extends State<TabletopBoard>
                 player: rightAi,
                 gameState: gameState,
                 compact: true,
+                animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == rightAi.seatIndex,
               ),
             ),
+
+            // 5.5. Upright Horizontal Seat Status Badges (above hands, below flight/consume overlays)
+            for (final (seatPlayer, handRect) in [
+              (
+                topAi,
+                Rect.fromLTWH(
+                  tableLeft + 74,
+                  tableTop + topRimH,
+                  tableW - 148,
+                  topBandH,
+                ),
+              ),
+              (
+                human,
+                Rect.fromLTWH(
+                  tableLeft + 74,
+                  tableTop + tableH - bottomRimH - humanBandH,
+                  tableW - 148,
+                  humanBandH,
+                ),
+              ),
+              (
+                leftAi,
+                Rect.fromLTWH(
+                  tableLeft + 27,
+                  tableTop + 48,
+                  sideBandDepth,
+                  tableH - 108,
+                ),
+              ),
+              (
+                rightAi,
+                Rect.fromLTWH(
+                  tableLeft + tableW - 27 - sideBandDepth,
+                  tableTop + 48,
+                  sideBandDepth,
+                  tableH - 108,
+                ),
+              ),
+            ])
+              if (resolveSeatStatus(seatPlayer, gameState) !=
+                      SeatStatusKind.none &&
+                  resolveSeatStatus(seatPlayer, gameState) !=
+                      SeatStatusKind.eliminated)
+                Positioned(
+                  left: handRect.center.dx - 42,
+                  top: handRect.center.dy - 14,
+                  width: 84,
+                  height: 28,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _SeatStatusBadge(
+                        status: resolveSeatStatus(seatPlayer, gameState),
+                      ),
+                    ),
+                  ),
+                ),
 
             // 6. Active Card Deal Flight Overlay (parabolic arc + mid-air flip from right-hand deck!)
             if (_activeFlight != null)
@@ -1680,6 +1776,7 @@ class _CornerDeckStack extends StatefulWidget {
     required this.alive,
     required this.quarterTurns,
     this.isHuman = false,
+    this.animationSpeed = AnimationSpeed.normal,
     this.topEnchantment,
     this.onTap,
   });
@@ -1688,6 +1785,7 @@ class _CornerDeckStack extends StatefulWidget {
   final bool alive;
   final int quarterTurns;
   final bool isHuman;
+  final AnimationSpeed animationSpeed;
   final CardEnchantment? topEnchantment;
   final VoidCallback? onTap;
 
@@ -1704,13 +1802,17 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
     super.initState();
     _recoilController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 210),
+      duration: MatchAnimationTimings.deckRecoilDuration(widget.animationSpeed),
     );
   }
 
   @override
   void didUpdateWidget(covariant _CornerDeckStack oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.animationSpeed != oldWidget.animationSpeed) {
+      _recoilController.duration =
+          MatchAnimationTimings.deckRecoilDuration(widget.animationSpeed);
+    }
     // Physical draw recoil kick whenever a card leaves this deck!
     if (widget.count < oldWidget.count) {
       _recoilController.forward(from: 0.0);
@@ -1957,6 +2059,8 @@ class _AdaptiveStackedHand extends StatelessWidget {
     required this.cardWidth,
     required this.cardHeight,
     this.isHuman = false,
+    this.animationSpeed = AnimationSpeed.normal,
+    this.hideEmptyPlaceholder = false,
     this.alignSingleRowToBottom = false,
     this.hiddenCardId,
     this.visualEnchantmentOverrides = const {},
@@ -1967,12 +2071,12 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final double cardWidth;
   final double cardHeight;
   final bool isHuman;
+  final AnimationSpeed animationSpeed;
+  final bool hideEmptyPlaceholder;
   final bool alignSingleRowToBottom;
   final String? hiddenCardId;
   final Map<String, CardEnchantment> visualEnchantmentOverrides;
   final double Function(String cardId)? destroyProgressForCard;
-
-  static const int _maxPerRow = 8;
 
   @override
   Widget build(BuildContext context) {
@@ -1980,7 +2084,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
 
     final cards = player.hand;
     if (cards.isEmpty) {
-      if (!isHuman) return const SizedBox.shrink();
+      if (!isHuman || hideEmptyPlaceholder) return const SizedBox.shrink();
       return const Align(
         alignment: Alignment.bottomCenter,
         child: Padding(
@@ -2001,16 +2105,6 @@ class _AdaptiveStackedHand extends StatelessWidget {
       builder: (context, constraints) {
         final maxW = constraints.maxWidth;
         final maxH = constraints.maxHeight;
-
-        final row2Count = math.max(0, cards.length - _maxPerRow);
-        final hasTwoRows = row2Count > 0;
-        final effCardH = hasTwoRows ? cardHeight * 0.84 : cardHeight;
-        final rowOffset = effCardH * 0.28;
-        final double row1Top = hasTwoRows
-            ? ((maxH - (effCardH + rowOffset)) / 2).clamp(0.0, maxH)
-            : ((isHuman || alignSingleRowToBottom)
-                ? (maxH - effCardH).clamp(0.0, maxH)
-                : 0.0);
 
         final placements = [
           for (int i = 0; i < cards.length; i++)
@@ -2033,7 +2127,9 @@ class _AdaptiveStackedHand extends StatelessWidget {
             for (int i = 0; i < cards.length; i++)
               AnimatedPositioned(
                 key: ValueKey('pos_${player.id}_${cards[i].id}'),
-                duration: const Duration(milliseconds: 220),
+                duration: MatchAnimationTimings.handReorderDuration(
+                  animationSpeed,
+                ),
                 curve: Curves.easeOutCubic,
                 left: placements[i].left,
                 top: placements[i].top,
@@ -2148,52 +2244,152 @@ class _AdaptiveStackedHand extends StatelessWidget {
                   },
                 ),
               ),
-            if (player.stood || player.busted)
-              Positioned(
-                top: hasTwoRows
-                    ? row1Top + (effCardH + rowOffset) / 2 - 11
-                    : row1Top + effCardH / 2 - 11,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: player.busted ? EndfieldColors.magenta : EndfieldColors.ink,
-                    border: Border.all(
-                      color: player.busted
-                          ? EndfieldColors.ink
-                          : EndfieldColors.yellow,
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        player.busted
-                            ? Icons.warning_amber_rounded
-                            : Icons.pan_tool_alt,
-                        size: 10.5,
-                        color: player.busted
-                            ? Colors.white
-                            : EndfieldColors.yellow,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        player.busted ? '爆牌' : '停牌',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          color: player.busted
-                              ? Colors.white
-                              : EndfieldColors.yellow,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+            ],
         );
       },
+    );
+  }
+}
+
+/// Shared seat status taxonomy across TabletopBoard, center dial, and right roster.
+enum SeatStatusKind { none, eliminated, bust, stand, decided, draw }
+
+/// Visual style definition for a [SeatStatusKind] badge/chip.
+class SeatStatusStyle {
+  const SeatStatusStyle({
+    required this.label,
+    required this.bg,
+    required this.border,
+    required this.fg,
+    this.icon,
+    this.showBorder = true,
+  });
+
+  final String label;
+  final Color bg;
+  final Color border;
+  final Color fg;
+  final IconData? icon;
+  final bool showBorder;
+}
+
+/// Resolves a player's visible seat status without spoiling pending busts or
+/// 15-card auto-stands during active event playback.
+SeatStatusKind resolveSeatStatus(PlayerState player, GameState gameState) {
+  if (!player.isAlive) return SeatStatusKind.eliminated;
+
+  final snap = gameState.playbackSeatSnapshots[player.id];
+  final effectiveBusted = snap?.busted ?? player.busted;
+  final isPendingSelfBust = player.busted && !effectiveBusted;
+  final isPlayingSelfDrawBatch = gameState.activePlaybackEvent != null &&
+      gameState.lastDispatchEvents.any(
+        (e) =>
+            e.seatIndex == player.seatIndex &&
+            e.timing == TriggerTiming.cardDraw,
+      );
+  final effectiveStood =
+      player.stood && !isPendingSelfBust && !isPlayingSelfDrawBatch;
+
+  if (effectiveBusted) return SeatStatusKind.bust;
+  if (effectiveStood) return SeatStatusKind.stand;
+  if (gameState.phase == GamePhase.stepDecision &&
+      player.stepDecision != StepDecision.none) {
+    return SeatStatusKind.decided;
+  }
+  if (gameState.phase == GamePhase.resolvingStep &&
+      gameState.stepNumber > 1 &&
+      gameState.revealDrawQueue.contains(player.seatIndex)) {
+    return SeatStatusKind.draw;
+  }
+  return SeatStatusKind.none;
+}
+
+/// Returns the shared label and YHMX colors for [status].
+SeatStatusStyle seatStatusStyle(SeatStatusKind status) {
+  return switch (status) {
+    SeatStatusKind.bust => const SeatStatusStyle(
+        label: '爆牌',
+        bg: EndfieldColors.magenta,
+        border: EndfieldColors.ink,
+        fg: Colors.white,
+        icon: Icons.warning_amber_rounded,
+      ),
+    SeatStatusKind.stand => const SeatStatusStyle(
+        label: '停牌',
+        bg: EndfieldColors.ink,
+        border: EndfieldColors.yellow,
+        fg: EndfieldColors.yellow,
+        icon: Icons.pan_tool_alt,
+      ),
+    SeatStatusKind.draw => const SeatStatusStyle(
+        label: '抽牌',
+        bg: EndfieldColors.yellow,
+        border: EndfieldColors.ink,
+        fg: EndfieldColors.ink,
+        icon: Icons.style,
+      ),
+    SeatStatusKind.decided => const SeatStatusStyle(
+        label: '已决策',
+        bg: EndfieldColors.emerald,
+        border: EndfieldColors.ink,
+        fg: Colors.white,
+        icon: Icons.check_circle_outline,
+      ),
+    SeatStatusKind.eliminated => const SeatStatusStyle(
+        label: '已淘汰',
+        bg: Color(0xFF232930),
+        border: EndfieldColors.dialRule,
+        fg: EndfieldColors.dialMuted,
+      ),
+    SeatStatusKind.none => const SeatStatusStyle(
+        label: '决策中',
+        bg: EndfieldColors.bgSubtle,
+        border: Colors.transparent,
+        fg: EndfieldColors.textSecondary,
+        showBorder: false,
+      ),
+  };
+}
+
+class _SeatStatusBadge extends StatelessWidget {
+  const _SeatStatusBadge({required this.status});
+
+  final SeatStatusKind status;
+
+  @override
+  Widget build(BuildContext context) {
+    if (status == SeatStatusKind.none || status == SeatStatusKind.eliminated) {
+      return const SizedBox.shrink();
+    }
+
+    final s = seatStatusStyle(status);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: s.bg,
+        border: Border.all(color: s.border, width: 1.2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (s.icon != null) ...[
+            Icon(s.icon, size: 10.5, color: s.fg),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            s.label,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              color: s.fg,
+              height: 1.0,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2205,6 +2401,7 @@ class _CenterScoreNode extends StatelessWidget {
     this.compact = false,
     this.isHuman = false,
     this.isHighlighted = false,
+    this.animationSpeed = AnimationSpeed.normal,
   });
 
   final PlayerState player;
@@ -2212,23 +2409,25 @@ class _CenterScoreNode extends StatelessWidget {
   final bool compact;
   final bool isHuman;
   final bool isHighlighted;
+  final AnimationSpeed animationSpeed;
 
   @override
   Widget build(BuildContext context) {
     if (!player.isAlive) {
+      final elim = seatStatusStyle(SeatStatusKind.eliminated);
       return Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
           decoration: BoxDecoration(
-            color: const Color(0xFF232930),
-            border: Border.all(color: EndfieldColors.dialRule),
+            color: elim.bg,
+            border: Border.all(color: elim.border),
           ),
-          child: const Text(
-            '已淘汰',
+          child: Text(
+            elim.label,
             style: TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
-              color: EndfieldColors.dialMuted,
+              color: elim.fg,
             ),
           ),
         ),
@@ -2284,13 +2483,17 @@ class _CenterScoreNode extends StatelessWidget {
           children: [
             TweenAnimationBuilder<double>(
               tween: Tween<double>(end: targetRatio),
-              duration: const Duration(milliseconds: 280),
+              duration: MatchAnimationTimings.dialLiquidDuration(
+                animationSpeed,
+              ),
               curve: Curves.easeOutCubic,
               builder: (context, ratio, _) {
                 final isFull = ratio >= 0.999 && !busted;
                 return AnimatedScale(
                   scale: isHighlighted ? 1.12 : 1.0,
-                  duration: const Duration(milliseconds: 180),
+                  duration: MatchAnimationTimings.highlightScaleDuration(
+                    animationSpeed,
+                  ),
                   curve: Curves.easeOutBack,
                   child: Container(
                     width: boxW,
@@ -2400,6 +2603,7 @@ class _CenterScoreNode extends StatelessWidget {
                   key: ValueKey('${activeEvent.id}_sc_${player.id}'),
                   text: scoreBadge,
                   isNegative: scoreDeltaIsNegative,
+                  animationSpeed: animationSpeed,
                 ),
               ),
             // Floating Extra-Score Delta Pill (e.g. "+3")
@@ -2412,6 +2616,7 @@ class _CenterScoreNode extends StatelessWidget {
                   text: '额外$extraBadge',
                   isNegative: false,
                   accentColor: EndfieldColors.cyan,
+                  animationSpeed: animationSpeed,
                 ),
               ),
           ],
@@ -2422,7 +2627,7 @@ class _CenterScoreNode extends StatelessWidget {
           alignment: Alignment.center,
           children: [
             AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
+              duration: MatchAnimationTimings.limitBoxDuration(animationSpeed),
               padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1),
               decoration: BoxDecoration(
                 color: const Color(0xEB181C21),
@@ -2461,6 +2666,7 @@ class _CenterScoreNode extends StatelessWidget {
                   key: ValueKey('${activeEvent.id}_lm_${player.id}'),
                   text: limitBadge,
                   isNegative: limitDeltaIsNegative,
+                  animationSpeed: animationSpeed,
                 ),
               ),
           ],
@@ -2476,11 +2682,13 @@ class _DialDeltaBadge extends StatelessWidget {
     required this.text,
     required this.isNegative,
     this.accentColor,
+    this.animationSpeed = AnimationSpeed.normal,
   });
 
   final String text;
   final bool isNegative;
   final Color? accentColor;
+  final AnimationSpeed animationSpeed;
 
   @override
   Widget build(BuildContext context) {
@@ -2491,7 +2699,7 @@ class _DialDeltaBadge extends StatelessWidget {
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 220),
+      duration: MatchAnimationTimings.deltaPopupDuration(animationSpeed),
       curve: Curves.easeOutBack,
       builder: (context, t, child) {
         return Transform.translate(

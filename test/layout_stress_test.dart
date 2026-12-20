@@ -16,6 +16,7 @@ import 'package:wushu_brawl/engine/models/trigger_event.dart';
 import 'package:wushu_brawl/state/match_controller.dart';
 import 'package:wushu_brawl/ui/screens/home_screen.dart';
 import 'package:wushu_brawl/ui/screens/match_screen.dart';
+import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
 import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
 import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
 import 'package:wushu_brawl/ui/widgets/playing_card_widget.dart';
@@ -319,6 +320,103 @@ void main() {
         size: const Size(915, 412),
         state: _buildStressState(handCount: 8),
         outputFileName: 'stress_8cards_915x412.png',
+      );
+    });
+
+    testWidgets('0-card extreme + upright seat status badges on 800x360',
+        (tester) async {
+      final base = _buildStressState(handCount: 0);
+      final players = [...base.players];
+      players[0] = players[0].copyWith(stepDecision: StepDecision.draw);
+      players[1] = players[1].copyWith(stood: true, drawPile: const []);
+      players[2] = players[2].copyWith(stepDecision: StepDecision.stand);
+      players[3] = players[3].copyWith(busted: true, stood: true);
+      final state = base.copyWith(
+        stepNumber: 3,
+        phase: GamePhase.stepDecision,
+        players: players,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: state,
+        outputFileName: 'stress_0cards_badges_800x360.png',
+      );
+    });
+
+    testWidgets('0-card extreme + upright seat status badges on 915x412',
+        (tester) async {
+      final base = _buildStressState(handCount: 0);
+      final players = [...base.players];
+      players[0] = players[0].copyWith(stepDecision: StepDecision.draw);
+      players[1] = players[1].copyWith(stood: true, drawPile: const []);
+      players[2] = players[2].copyWith(stepDecision: StepDecision.stand);
+      players[3] = players[3].copyWith(busted: true, stood: true);
+      final state = base.copyWith(
+        stepNumber: 3,
+        phase: GamePhase.stepDecision,
+        players: players,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'stress_0cards_badges_915x412.png',
+      );
+    });
+
+    testWidgets('15-card resolvingStep draw/stand/bust badges on 800x360',
+        (tester) async {
+      final base = _buildStressState(handCount: 15);
+      final state = base.copyWith(
+        stepNumber: 3,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0, 2],
+        activePointerSeatIndex: 0,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: state,
+        outputFileName: 'stress_15cards_resolving_800x360.png',
+      );
+    });
+
+    testWidgets('15-card resolvingStep draw/stand/bust badges on 915x412',
+        (tester) async {
+      final base = _buildStressState(handCount: 15);
+      final state = base.copyWith(
+        stepNumber: 3,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0, 2],
+        activePointerSeatIndex: 0,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'stress_15cards_resolving_915x412.png',
+      );
+    });
+
+    testWidgets('Roster sync: deciding, decided, stand, eliminated on 800x360',
+        (tester) async {
+      final base = _buildStressState(handCount: 4);
+      final players = [...base.players];
+      players[0] = players[0].copyWith(stepDecision: StepDecision.none);
+      players[1] = players[1].copyWith(stood: true);
+      players[2] = players[2].copyWith(stepDecision: StepDecision.draw);
+      players[3] = players[3].copyWith(hp: 0);
+      final state = base.copyWith(
+        stepNumber: 3,
+        phase: GamePhase.stepDecision,
+        players: players,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: state,
+        outputFileName: 'stress_roster_sync_800x360.png',
       );
     });
 
@@ -1198,6 +1296,74 @@ void main() {
         expect(tester.takeException(), isNull);
       } finally {
         tester.view.resetPhysicalSize();
+      }
+    });
+
+    testWidgets('RulesSettingsScreen layout & scroll screenshots on 800x360 and 915x412',
+        (tester) async {
+      await tester.runAsync(() => _loadPreviewFonts());
+
+      for (final size in [const Size(915, 412), const Size(800, 360)]) {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+
+        try {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: const RulesSettingsScreen(),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          final w = size.width.toInt();
+          final h = size.height.toInt();
+          await tester.runAsync(() async {
+            final boundary = boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 2.0);
+            final byteData =
+                await image.toByteData(format: ui.ImageByteFormat.png);
+            final dir = Directory('test_screenshots');
+            if (!dir.existsSync()) dir.createSync(recursive: true);
+            await File('${dir.path}/preview_settings_${w}x$h.png')
+                .writeAsBytes(byteData!.buffer.asUint8List());
+          });
+
+          // On compact 800x360, verify the right settings scroll view reaches bottom cleanly
+          if (w == 800) {
+            final scrollable = find.byType(SingleChildScrollView);
+            expect(scrollable, findsOneWidget);
+            await tester.drag(scrollable, const Offset(0, -300));
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await tester.runAsync(() async {
+              final boundary = boundaryKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+              final image = await boundary.toImage(pixelRatio: 2.0);
+              final byteData =
+                  await image.toByteData(format: ui.ImageByteFormat.png);
+              final dir = Directory('test_screenshots');
+              await File('${dir.path}/preview_settings_800x360_scrolled.png')
+                  .writeAsBytes(byteData!.buffer.asUint8List());
+            });
+          }
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
       }
     });
   });
