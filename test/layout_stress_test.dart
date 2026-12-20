@@ -610,6 +610,66 @@ void main() {
       );
     });
 
+    testWidgets('Separated Trigger Card (“簇拥” 2 effects) unclipped on compact 800x360',
+        (tester) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_cuyong_compact',
+        seatIndex: 2,
+        playerId: 'ai_2',
+        playerName: '卡兹戴尔巫师',
+        timing: TriggerTiming.settlement,
+        sourceName: '簇拥',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.cuYong,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +2',
+          ),
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.gold,
+            label: '巫术金块 +2',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 2,
+            playerId: 'ai_2',
+            extraDelta: 2,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 25,
+              pointLimit: 28,
+              extraPoints: 4,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+
+      final base = _buildStressState(
+        handCount: 5,
+        phase: GamePhase.settlingEffects,
+      );
+      final state = base.copyWith(
+        activePointerSeatIndex: 2,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'ai_2': VisualSeatSnapshot(
+            currentPoints: 25,
+            pointLimit: 28,
+            extraPoints: 4,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: state,
+        outputFileName: 'preview_trigger_cuyong_800x360.png',
+      );
+    });
+
     test('All 68 local icon assets exist on disk (55 blessings + 9 packs + 4 enchantments)', () {
       for (final b in BlessingId.values) {
         expect(

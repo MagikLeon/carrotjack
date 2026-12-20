@@ -311,23 +311,19 @@ class MatchScreen extends ConsumerWidget {
                                   ),
                                 ),
 
-                                // Lower-Right: Bust Probability -> HIT -> STAND
-                                if (state.phase != GamePhase.shop &&
-                                    state.phase != GamePhase.matchOver &&
-                                    human.isAlive) ...[
-                                  if (canAct) ...[
-                                    _BustProbabilityBanner(
-                                      percent: rawBust.percent,
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ],
+                                // Lower-Right: Bust Probability -> HIT -> STAND (shown only while actionable so playback cards get full vertical space)
+                                if (canAct) ...[
+                                  _BustProbabilityBanner(
+                                    percent: rawBust.percent,
+                                  ),
+                                  const SizedBox(height: 6),
                                   EndfieldButton(
                                     label: '抽牌  HIT',
                                     icon: Icons.style,
                                     backgroundColor: EndfieldColors.yellow,
                                     foregroundColor: EndfieldColors.ink,
                                     borderColor: EndfieldColors.ink,
-                                    onPressed: canAct ? controller.draw : null,
+                                    onPressed: controller.draw,
                                   ),
                                   const SizedBox(height: 7),
                                   EndfieldButton(
@@ -336,7 +332,7 @@ class MatchScreen extends ConsumerWidget {
                                     backgroundColor: EndfieldColors.dialDark,
                                     foregroundColor: Colors.white,
                                     borderColor: EndfieldColors.ink,
-                                    onPressed: canAct ? controller.stand : null,
+                                    onPressed: controller.stand,
                                   ),
                                 ],
                               ],

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wushu_brawl/engine/config/game_balance_config.dart';
+import 'package:wushu_brawl/engine/models/blessing_model.dart';
 import 'package:wushu_brawl/engine/models/card_model.dart';
 import 'package:wushu_brawl/engine/models/game_state.dart';
 import 'package:wushu_brawl/engine/models/player_model.dart';
@@ -1212,5 +1213,126 @@ void main() {
       expect(find.byKey(const ValueKey('human_c4')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets(
+      'Right rail hides action buttons when !canAct so multi-effect trigger cards are never clipped on 800x360',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const cuYongEvent = TriggerEvent(
+      id: 'ev_cuyong_compact',
+      seatIndex: 2,
+      playerId: 'ai_2',
+      playerName: '卡兹戴尔巫师',
+      timing: TriggerTiming.settlement,
+      sourceName: '簇拥',
+      sourceSubtitle: '结算祝福效果触发',
+      blessingId: BlessingId.cuYong,
+      effects: [
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.extraUp,
+          label: '本轮额外点数 +2',
+        ),
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.gold,
+          label: '巫术金块 +2',
+        ),
+      ],
+    );
+
+    const players = [
+      PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 7,
+        gold: 5,
+        permanentDeck: [],
+        blessings: [],
+        stood: true,
+      ),
+      PlayerState(
+        id: 'ai_1',
+        name: '塞什卡信使',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 5,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [],
+        stood: true,
+      ),
+      PlayerState(
+        id: 'ai_2',
+        name: '卡兹戴尔巫师',
+        seatIndex: 2,
+        seatType: SeatType.ai,
+        hp: 8,
+        gold: 5,
+        permanentDeck: [],
+        blessings: [],
+        stood: true,
+      ),
+      PlayerState(
+        id: 'ai_3',
+        name: '佩丽卡助手',
+        seatIndex: 3,
+        seatType: SeatType.ai,
+        hp: 5,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [],
+        busted: true,
+      ),
+    ];
+
+    const fixedState = GameState(
+      config: GameBalanceConfig.standard,
+      aiDifficulty: AiDifficulty.normal,
+      roundNumber: 4,
+      stepNumber: 7,
+      startingPlayerIndex: 2,
+      activePointerSeatIndex: 2,
+      phase: GamePhase.settlingEffects,
+      activePlaybackEvent: cuYongEvent,
+      players: players,
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        matchControllerProvider
+            .overrideWith(() => _FixedMatchController(fixedState)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildEndfieldTheme(),
+          home: const MatchScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('抽牌  HIT'), findsNothing);
+    expect(find.text('停牌 STAND'), findsNothing);
+    expect(find.text('爆牌概率'), findsNothing);
+
+    final effect1 = find.text('本轮额外点数 +2');
+    final effect2 = find.text('巫术金块 +2');
+    expect(effect1, findsOneWidget);
+    expect(effect2, findsOneWidget);
+
+    final scrollRect = tester.getRect(find.byType(SingleChildScrollView));
+    final effect2Rect = tester.getRect(effect2);
+    expect(effect2Rect.bottom, lessThanOrEqualTo(scrollRect.bottom));
+    expect(tester.takeException(), isNull);
   });
 }
