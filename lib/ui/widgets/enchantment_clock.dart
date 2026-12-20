@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Shared demand-driven ambient clock for all enchanted card faces.
-/// Only runs its single 4-second repeating Ticker while at least one enchanted
-/// card is mounted, so screens with only plain cards incur zero frame overhead.
+/// Only runs its single 12-second repeating Ticker (supporting seamless integer
+/// harmonics such as 4-second card effects) while at least one enchanted card
+/// is mounted, so screens with only plain cards incur zero frame overhead.
 class EnchantmentClockController {
   EnchantmentClockController(this._controller, {this.pinnedPhase});
 

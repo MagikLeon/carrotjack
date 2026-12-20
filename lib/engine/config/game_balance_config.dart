@@ -19,7 +19,6 @@ class GameBalanceConfig {
     this.refreshCosts = const [0, 1, 2, 3],
     this.guaranteedDiscountRounds = 3,
     this.laterRoundDiscountChance = 0.40,
-    this.extraBlessingAppearChance = 0.14,
     this.goldByRank = const [6, 5, 4, 4],
     this.bustedGold = 3,
     this.packChoiceCount = 3,
@@ -56,9 +55,6 @@ class GameBalanceConfig {
 
   /// Chance on later rounds for shop to start with 1st-blessing discount active.
   final double laterRoundDiscountChance;
-
-  /// Probability that a blessing slot rolls one of the 4 slotless extra blessings.
-  final double extraBlessingAppearChance;
 
   /// Gold awarded by rank (0-based: 1st=6, 2nd=5, 3rd=4, 4th=4).
   final List<int> goldByRank;
