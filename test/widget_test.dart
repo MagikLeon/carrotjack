@@ -12,6 +12,8 @@ import 'package:wushu_brawl/state/match_controller.dart';
 import 'package:wushu_brawl/ui/screens/match_screen.dart';
 import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
 import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
+import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
+import 'package:wushu_brawl/ui/widgets/playing_card_widget.dart';
 import 'package:wushu_brawl/ui/widgets/tabletop_board.dart';
 
 class _FixedMatchController extends MatchController {
@@ -268,6 +270,18 @@ void main() {
       expect(find.text('停牌'), findsNothing);
       expect(find.text('爆牌'), findsNothing);
       expect(find.text('已淘汰'), findsOneWidget); // shown inside center dial
+
+      // Verify tabletop status badge uses translucent fill so cards underneath remain legible
+      final badgeContainer = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.text('已决策').first,
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final badgeDecoration = badgeContainer.decoration! as BoxDecoration;
+      expect(badgeDecoration.color!.a, closeTo(0.58, 0.01));
 
       // Verify shared status style labels for roster & tabletop sync
       expect(seatStatusStyle(SeatStatusKind.bust).label, '爆牌');
@@ -750,6 +764,452 @@ void main() {
       // Advance to 400ms (progress ~0.45 >= 0.36) -> '删' appears!
       await tester.pump(const Duration(milliseconds: 280));
       expect(find.text('删'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '黄金/王国 drawn cards keep enchanted face during deal flight and turn plain after consume flip',
+        (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      for (final enchantment in const [
+        CardEnchantment.gold,
+        CardEnchantment.kingdom,
+      ]) {
+        final cardId = 'ench_${enchantment.name}';
+        final deckCard = PlayingCard(
+          id: cardId,
+          suit: CardSuit.heart,
+          rank: CardRank.king,
+          enchantment: enchantment,
+        );
+        final strippedHandCard = deckCard.copyWith(clearEnchantment: true);
+        // For 王国, place a plain card on top of drawPile to also verify non-top draws (入伍检查).
+        final initialDrawPile = enchantment == CardEnchantment.kingdom
+            ? [
+                const PlayingCard(
+                  id: 'plain_top',
+                  suit: CardSuit.club,
+                  rank: CardRank.two,
+                ),
+                deckCard,
+              ]
+            : [deckCard];
+        final afterDrawPile = enchantment == CardEnchantment.kingdom
+            ? [
+                const PlayingCard(
+                  id: 'plain_top',
+                  suit: CardSuit.club,
+                  rank: CardRank.two,
+                ),
+              ]
+            : const <PlayingCard>[];
+
+        List<PlayerState> buildPlayers({
+          required List<PlayingCard> hand,
+          required List<PlayingCard> drawPile,
+        }) =>
+            [
+              PlayerState(
+                id: 'human',
+                name: '管理员',
+                seatIndex: 0,
+                seatType: SeatType.human,
+                hp: 10,
+                gold: 0,
+                permanentDeck: initialDrawPile,
+                drawPile: drawPile,
+                hand: hand,
+                blessings: const [],
+              ),
+              const PlayerState(
+                id: 'ai_1',
+                name: '塞什卡信使',
+                seatIndex: 1,
+                seatType: SeatType.ai,
+                hp: 10,
+                gold: 0,
+                permanentDeck: [],
+                blessings: [],
+              ),
+              const PlayerState(
+                id: 'ai_2',
+                name: '卡兹戴尔巫师',
+                seatIndex: 2,
+                seatType: SeatType.ai,
+                hp: 10,
+                gold: 0,
+                permanentDeck: [],
+                blessings: [],
+              ),
+              const PlayerState(
+                id: 'ai_3',
+                name: '佩丽卡助手',
+                seatIndex: 3,
+                seatType: SeatType.ai,
+                hp: 10,
+                gold: 0,
+                permanentDeck: [],
+                blessings: [],
+              ),
+            ];
+
+        final drawEvent = TriggerEvent(
+          id: 'ev_draw_${enchantment.name}',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.cardDraw,
+          sourceName: '抽牌 ♥K',
+          sourceSubtitle: '新抽手牌',
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreUp,
+              label: '当前点数 +10',
+            ),
+          ],
+        );
+        final consumeEvent = TriggerEvent(
+          id: 'ev_consume_${enchantment.name}',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: enchantment == CardEnchantment.gold ? '附术·黄金' : '附术·王国',
+          sourceSubtitle: '附术效果触发',
+          enchantment: enchantment,
+          subjectCardId: cardId,
+          effects: const [],
+        );
+
+        final beforeDraw = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 1,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          players: buildPlayers(hand: const [], drawPile: initialDrawPile),
+        );
+        final afterDraw = beforeDraw.copyWith(
+          players: buildPlayers(
+            hand: [strippedHandCard],
+            drawPile: afterDrawPile,
+          ),
+          lastDispatchEvents: [drawEvent, consumeEvent],
+          activePlaybackEvent: drawEvent,
+        );
+        final duringConsume = afterDraw.copyWith(
+          activePlaybackEvent: consumeEvent,
+        );
+
+        Widget wrapBoard(GameState s) => MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: Scaffold(
+                  body: SizedBox(
+                    width: 720,
+                    height: 360,
+                    child: TabletopBoard(gameState: s),
+                  ),
+                ),
+              ),
+            );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(wrapBoard(beforeDraw));
+        await tester.pump();
+
+        // Dispatch card draw (engine already cleared enchantment on hand card)
+        await tester.pumpWidget(wrapBoard(afterDraw));
+        // Early flight (rawT < 0.26): card back must show the enchantment back
+        await tester.pump(const Duration(milliseconds: 50));
+        final earlyFlightCard = tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .firstWhere((w) => w.key == null);
+        expect(earlyFlightCard.faceUp, isFalse);
+        expect(earlyFlightCard.backEnchantment, enchantment);
+        expect(earlyFlightCard.card?.enchantment, enchantment);
+
+        // Mid-flight after flip (rawT >= 0.26): card face must stay enchanted!
+        await tester.pump(const Duration(milliseconds: 180));
+        final faceUpFlightCard = tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .firstWhere((w) => w.key == null);
+        expect(faceUpFlightCard.faceUp, isTrue);
+        expect(faceUpFlightCard.card?.enchantment, enchantment);
+
+        // Flight finishes before consume playback starts: hand card stays enchanted
+        await tester.pump(const Duration(milliseconds: 300));
+        final landedHandCard = tester.widget<PlayingCardWidget>(
+          find.byKey(ValueKey('human_$cardId')),
+        );
+        expect(landedHandCard.card?.enchantment, enchantment);
+
+        // Advance to consume event & complete flip: card turns plain!
+        await tester.pumpWidget(wrapBoard(duringConsume));
+        await tester.pump(
+          Duration(
+            milliseconds:
+                MatchAnimationTimings.consumeFlipAnimMs(AnimationSpeed.normal) +
+                    50,
+          ),
+        );
+        final consumedHandCard = tester.widget<PlayingCardWidget>(
+          find.byKey(ValueKey('human_$cardId')),
+        );
+        expect(consumedHandCard.card?.enchantment, isNull);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        '回溯 card flies into staged hand slot, discards with 回溯 flip animation, and 裁军 plays generic 弃 discard animation',
+        (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const baseCard = PlayingCard(
+        id: 'h0',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
+      const retroCard = PlayingCard(
+        id: 'r1',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+        enchantment: CardEnchantment.retrospect,
+      );
+
+      List<PlayerState> makePlayers({
+        required List<PlayingCard> hand,
+        List<PendingInteraction> interactions = const [],
+        List<PlayingCard> discarded = const [],
+      }) =>
+          [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [baseCard, retroCard],
+              hand: hand,
+              discardedThisRound: discarded,
+              pendingInteractions: interactions,
+              blessings: const [],
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ];
+
+      final beforeRetro = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        players: makePlayers(hand: const [baseCard]),
+      );
+
+      const retroPreviewEv = TriggerEvent(
+        id: 'ev_retro_preview',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.cardDraw,
+        sourceName: '抽牌 ♥10',
+        sourceSubtitle: '附术·回溯待决',
+        enchantment: CardEnchantment.retrospect,
+        effects: [],
+      );
+      final retroInteraction = const PendingInteraction(
+        id: 'int_retro',
+        kind: PendingInteractionKind.retrospectDiscard,
+        title: '附术·回溯',
+        subtitle: '是否丢弃？',
+        cardCandidates: [retroCard],
+      );
+      final afterRetroDraw = beforeRetro.copyWith(
+        players: makePlayers(
+          hand: const [baseCard],
+          interactions: [retroInteraction],
+        ),
+        lastDispatchEvents: const [retroPreviewEv],
+        activePlaybackEvent: retroPreviewEv,
+      );
+
+      const retroDiscardEv = TriggerEvent(
+        id: 'ev_retro_discard',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '附术·回溯',
+        sourceSubtitle: '附术效果触发',
+        enchantment: CardEnchantment.retrospect,
+        discardedCard: retroCard,
+        effects: [],
+      );
+      final duringRetroDiscard = beforeRetro.copyWith(
+        players: makePlayers(
+          hand: const [baseCard],
+          discarded: const [retroCard],
+        ),
+        lastDispatchEvents: const [retroDiscardEv],
+        activePlaybackEvent: retroDiscardEv,
+      );
+
+      Widget wrapBoard(GameState s) => MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.25,
+              child: Scaffold(
+                body: SizedBox(
+                  width: 720,
+                  height: 360,
+                  child: TabletopBoard(gameState: s),
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(wrapBoard(beforeRetro));
+      await tester.pump();
+
+      // 1. Draw 回溯 card: flies onto tabletop hand slot before decision
+      await tester.pumpWidget(wrapBoard(afterRetroDraw));
+      await tester.pump(const Duration(milliseconds: 160));
+      final flyingRetro = tester
+          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+          .firstWhere((w) => w.key == null);
+      expect(flyingRetro.card?.id, 'r1');
+      expect(flyingRetro.card?.enchantment, CardEnchantment.retrospect);
+
+      // Flight lands in staged hand slot
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(find.byKey(const ValueKey('human_r1')), findsOneWidget);
+
+      // 2. Choose discard: 回溯 discard overlay shows '回溯' badge & flips to retrospect back
+      await tester.pumpWidget(wrapBoard(duringRetroDiscard));
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(find.text('回溯'), findsOneWidget);
+      final discardingRetro = tester
+          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+          .firstWhere((w) => w.key == null);
+      expect(discardingRetro.faceUp, isFalse);
+      expect(discardingRetro.backEnchantment, CardEnchantment.retrospect);
+
+      // After discard completes, r1 leaves the hand cleanly
+      await tester.pump(
+        Duration(
+          milliseconds:
+              MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
+        ),
+      );
+      expect(find.byKey(const ValueKey('human_r1')), findsNothing);
+      expect(find.byKey(const ValueKey('human_h0')), findsOneWidget);
+
+      // 3. 裁军 generic discard animation keeps 1st card during draw, then plays '弃' overlay
+      const cj1 = PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.nine);
+      const cj2 = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.five);
+      const cj3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.six);
+      const cj4 = PlayingCard(id: 'c4', suit: CardSuit.diamond, rank: CardRank.ten);
+      const cjDrawEv = TriggerEvent(
+        id: 'ev_cj_draw',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.cardDraw,
+        sourceName: '抽牌 ♦10',
+        sourceSubtitle: '新抽手牌',
+        effects: [],
+      );
+      const cjDiscardEv = TriggerEvent(
+        id: 'ev_cj_discard',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '裁军',
+        sourceSubtitle: '附加祝福效果触发',
+        discardedCard: cj1,
+        discardedHandIndex: 0,
+        effects: [],
+      );
+      final beforeCaiJun = beforeRetro.copyWith(
+        roundNumber: 2,
+        players: makePlayers(hand: const [cj1, cj2, cj3]),
+      );
+      final duringCaiJunDraw = beforeCaiJun.copyWith(
+        players: makePlayers(
+          hand: const [cj2, cj3, cj4],
+          discarded: const [cj1],
+        ),
+        lastDispatchEvents: const [cjDrawEv, cjDiscardEv],
+        activePlaybackEvent: cjDrawEv,
+      );
+      final duringCaiJunDiscard = duringCaiJunDraw.copyWith(
+        activePlaybackEvent: cjDiscardEv,
+      );
+
+      await tester.pumpWidget(wrapBoard(beforeCaiJun));
+      await tester.pump();
+      await tester.pumpWidget(wrapBoard(duringCaiJunDraw));
+      await tester.pump(const Duration(milliseconds: 160));
+      // c1 stays visible while c4 flies in
+      expect(find.byKey(const ValueKey('human_c1')), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpWidget(wrapBoard(duringCaiJunDiscard));
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(find.text('弃'), findsOneWidget);
+      expect(find.text('删'), findsNothing);
+
+      await tester.pump(
+        Duration(
+          milliseconds:
+              MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
+        ),
+      );
+      expect(find.byKey(const ValueKey('human_c1')), findsNothing);
+      expect(find.byKey(const ValueKey('human_c4')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

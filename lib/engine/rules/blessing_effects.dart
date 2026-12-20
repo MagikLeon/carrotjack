@@ -97,6 +97,8 @@ class BlessingEffects {
     CardEnchantment? enchantment,
     String? subjectCardId,
     List<String> removedCardIds = const [],
+    PlayingCard? discardedCard,
+    int? discardedHandIndex,
     int? scoreDelta,
     String? scoreBadgeText,
     int? limitDelta,
@@ -118,6 +120,8 @@ class BlessingEffects {
         enchantment: enchantment,
         subjectCardId: subjectCardId,
         removedCardIds: removedCardIds,
+        discardedCard: discardedCard,
+        discardedHandIndex: discardedHandIndex,
         seatDeltas: [
           TriggerSeatDelta(
             seatIndex: player.seatIndex,
@@ -634,6 +638,54 @@ class BlessingEffects {
     return result;
   }
 
+  /// Emits the initial draw-flight preview event when a 回溯 card is drawn
+  /// before the player decides whether to keep or discard it.
+  static void emitRetrospectDrawPreview(
+    PlayerState player,
+    PlayingCard card,
+    BlessingRuntime rt,
+  ) {
+    _emitPlayerEvent(
+      rt: rt,
+      player: player,
+      timing: TriggerTiming.cardDraw,
+      sourceName: '抽牌 ${card.suit.symbol}${card.displayLabel}',
+      sourceSubtitle: '附术·回溯待决',
+      enchantment: CardEnchantment.retrospect,
+      effects: const [
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.enchant,
+          label: '可选择保留入手或本轮丢弃',
+        ),
+      ],
+      overrideBusted: false,
+    );
+  }
+
+  /// Emits the round-discard event when a player chooses to discard a 回溯 card.
+  static void emitRetrospectDiscard(
+    PlayerState player,
+    PlayingCard card,
+    BlessingRuntime rt,
+  ) {
+    _emitPlayerEvent(
+      rt: rt,
+      player: player,
+      timing: TriggerTiming.drawEffect,
+      sourceName: '附术·回溯',
+      sourceSubtitle: '附术效果触发',
+      enchantment: CardEnchantment.retrospect,
+      discardedCard: card,
+      effects: [
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.card,
+          label: '本轮丢弃 ${card.suit.symbol}${card.displayLabel}',
+        ),
+      ],
+      overrideBusted: false,
+    );
+  }
+
   // =========================================================================
   // HOOK 3: ON CARD KEPT IN HAND (after 回溯 decision, if any)
   // Returns updated players list because 「忌惮」 raises ALL players' round limit.
@@ -705,6 +757,8 @@ class BlessingEffects {
         sourceName: '裁军',
         sourceSubtitle: '附加祝福效果触发',
         blessingId: BlessingId.caiJun,
+        discardedCard: caiJunDropped,
+        discardedHandIndex: 0,
         effects: [
           TriggerEffectItem(
             icon: TriggerEffectIcon.card,

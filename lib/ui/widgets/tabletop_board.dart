@@ -51,13 +51,30 @@ class _FlyingDealCard {
   final CardEnchantment? backEnchantment;
 }
 
+class _PendingDiscardCard {
+  const _PendingDiscardCard({
+    required this.eventId,
+    required this.seatIndex,
+    required this.playerId,
+    required this.card,
+    this.handIndex,
+    required this.isRetrospect,
+  });
+
+  final String eventId;
+  final int seatIndex;
+  final String playerId;
+  final PlayingCard card;
+  final int? handIndex;
+  final bool isRetrospect;
+}
+
 class _TabletopBoardState extends State<TabletopBoard>
     with TickerProviderStateMixin {
   late int _lastSeatIndex;
   late double _clockwiseAngle;
   late int _lastRoundNumber;
   final Map<String, Set<String>> _seenHandCardIds = {};
-  final Map<String, CardEnchantment?> _lastTopEnchantments = {};
   final Map<String, CardEnchantment> _preConsumeEnchantments = {};
 
   late final AnimationController _flightController;
@@ -68,6 +85,12 @@ class _TabletopBoardState extends State<TabletopBoard>
   String? _activeConsumeCardId;
   int? _activeConsumeSeatIndex;
   CardEnchantment? _activeConsumeEnchantment;
+
+  late final AnimationController _discardController;
+  String? _activeDiscardEventId;
+  _PendingDiscardCard? _activeDiscard;
+  final Map<String, _PendingDiscardCard> _pendingDiscardsByEventId = {};
+  final Set<String> _completedDiscardEventIds = {};
 
   late final AnimationController _destroyController;
   String? _activeDestroyEventId;
@@ -83,11 +106,43 @@ class _TabletopBoardState extends State<TabletopBoard>
     };
   }
 
+  PlayingCard? _pendingRetrospectCardFor(PlayerState p) {
+    final inter = p.currentInteraction;
+    if (inter != null &&
+        inter.kind == PendingInteractionKind.retrospectDiscard &&
+        inter.cardCandidates.isNotEmpty) {
+      return inter.cardCandidates.first;
+    }
+    return null;
+  }
+
+  List<PlayingCard> _visualHandFor(PlayerState p) {
+    final cards = [...p.hand];
+    final existingIds = cards.map((c) => c.id).toSet();
+
+    for (final entry in _pendingDiscardsByEventId.values) {
+      if (entry.playerId != p.id) continue;
+      if (existingIds.contains(entry.card.id)) continue;
+      if (entry.handIndex != null) {
+        final insertAt = entry.handIndex!.clamp(0, cards.length);
+        cards.insert(insertAt, entry.card);
+      } else {
+        cards.add(entry.card);
+      }
+      existingIds.add(entry.card.id);
+    }
+
+    final staged = _pendingRetrospectCardFor(p);
+    if (staged != null && !existingIds.contains(staged.id)) {
+      cards.add(staged);
+    }
+
+    return cards;
+  }
+
   void _syncSeenCards(GameState s) {
     for (final p in s.players) {
-      _seenHandCardIds[p.id] = p.hand.map((c) => c.id).toSet();
-      _lastTopEnchantments[p.id] =
-          p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
+      _seenHandCardIds[p.id] = _visualHandFor(p).map((c) => c.id).toSet();
     }
   }
 
@@ -97,7 +152,6 @@ class _TabletopBoardState extends State<TabletopBoard>
     _lastSeatIndex = widget.gameState.activePointerSeatIndex;
     _clockwiseAngle = _baseAngleForSeat(_lastSeatIndex);
     _lastRoundNumber = widget.gameState.roundNumber;
-    _syncSeenCards(widget.gameState);
 
     _flightController = AnimationController(
       vsync: this,
@@ -126,6 +180,22 @@ class _TabletopBoardState extends State<TabletopBoard>
         }
       });
 
+    _discardController = AnimationController(
+      vsync: this,
+      duration:
+          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            if (_activeDiscard != null) {
+              _completedDiscardEventIds.add(_activeDiscard!.eventId);
+              _pendingDiscardsByEventId.remove(_activeDiscard!.eventId);
+            }
+            _activeDiscard = null;
+          });
+        }
+      });
+
     _destroyController = AnimationController(
       vsync: this,
       duration: MatchAnimationTimings.destroyTotalAnimDuration(
@@ -141,10 +211,13 @@ class _TabletopBoardState extends State<TabletopBoard>
         }
       });
 
+    _recordPreConsumeEnchantments(widget.gameState);
+    _recordPendingDiscards(widget.gameState);
+    _syncSeenCards(widget.gameState);
     _inspectActivePlaybackEvent(widget.gameState);
   }
 
-  void _inspectActivePlaybackEvent(GameState s) {
+  void _recordPreConsumeEnchantments(GameState s) {
     // Track any upcoming one-shot enchantment consume so cards stay enchanted until their flip!
     for (final ev in s.lastDispatchEvents) {
       if (ev.subjectCardId != null &&
@@ -157,6 +230,54 @@ class _TabletopBoardState extends State<TabletopBoard>
         );
       }
     }
+  }
+
+  void _recordPendingDiscards(GameState s) {
+    final liveIds = <String>{
+      for (final ev in s.lastDispatchEvents) ev.id,
+      if (s.activePlaybackEvent != null) s.activePlaybackEvent!.id,
+      if (_activeDiscard != null) _activeDiscard!.eventId,
+    };
+    _pendingDiscardsByEventId.removeWhere((id, _) => !liveIds.contains(id));
+
+    for (final ev in s.lastDispatchEvents) {
+      final card = ev.discardedCard;
+      if (card != null && !_completedDiscardEventIds.contains(ev.id)) {
+        _pendingDiscardsByEventId.putIfAbsent(
+          ev.id,
+          () => _PendingDiscardCard(
+            eventId: ev.id,
+            seatIndex: ev.seatIndex,
+            playerId: ev.playerId,
+            card: card,
+            handIndex: ev.discardedHandIndex,
+            isRetrospect: ev.enchantment == CardEnchantment.retrospect,
+          ),
+        );
+      }
+    }
+
+    final active = s.activePlaybackEvent;
+    if (active != null &&
+        active.discardedCard != null &&
+        !_completedDiscardEventIds.contains(active.id)) {
+      _pendingDiscardsByEventId.putIfAbsent(
+        active.id,
+        () => _PendingDiscardCard(
+          eventId: active.id,
+          seatIndex: active.seatIndex,
+          playerId: active.playerId,
+          card: active.discardedCard!,
+          handIndex: active.discardedHandIndex,
+          isRetrospect: active.enchantment == CardEnchantment.retrospect,
+        ),
+      );
+    }
+  }
+
+  void _inspectActivePlaybackEvent(GameState s) {
+    _recordPreConsumeEnchantments(s);
+    _recordPendingDiscards(s);
 
     final ev = s.activePlaybackEvent;
     if (ev == null) {
@@ -178,6 +299,25 @@ class _TabletopBoardState extends State<TabletopBoard>
       _consumeController.forward(from: 0.0);
     }
 
+    // Trigger single-card round discard (附术·回溯 / 裁军)
+    if (ev.discardedCard != null && ev.id != _activeDiscardEventId) {
+      _activeDiscardEventId = ev.id;
+      final entry = _pendingDiscardsByEventId[ev.id] ??
+          _PendingDiscardCard(
+            eventId: ev.id,
+            seatIndex: ev.seatIndex,
+            playerId: ev.playerId,
+            card: ev.discardedCard!,
+            handIndex: ev.discardedHandIndex,
+            isRetrospect: ev.enchantment == CardEnchantment.retrospect,
+          );
+      _pendingDiscardsByEventId[ev.id] = entry;
+      _activeDiscard = entry;
+      _discardController.duration =
+          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed);
+      _discardController.forward(from: 0.0);
+    }
+
     // Trigger sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
     if (ev.removedCardIds.isNotEmpty && ev.id != _activeDestroyEventId) {
       _activeDestroyEventId = ev.id;
@@ -196,6 +336,7 @@ class _TabletopBoardState extends State<TabletopBoard>
   void dispose() {
     _flightController.dispose();
     _consumeController.dispose();
+    _discardController.dispose();
     _destroyController.dispose();
     super.dispose();
   }
@@ -215,6 +356,8 @@ class _TabletopBoardState extends State<TabletopBoard>
           MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed);
       _consumeController.duration =
           MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
+      _discardController.duration =
+          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed);
       _destroyController.duration =
           MatchAnimationTimings.destroyTotalAnimDuration(
         _activeDestroyIds.length,
@@ -226,11 +369,15 @@ class _TabletopBoardState extends State<TabletopBoard>
       _lastRoundNumber = widget.gameState.roundNumber;
       _flightController.stop();
       _consumeController.stop();
+      _discardController.stop();
       _destroyController.stop();
       _activeFlight = null;
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
       _activeConsumeEnchantment = null;
+      _activeDiscard = null;
+      _pendingDiscardsByEventId.clear();
+      _completedDiscardEventIds.clear();
       _activeDestroyIds = const [];
       _preConsumeEnchantments.clear();
       _destroyedCardIds.clear();
@@ -238,24 +385,32 @@ class _TabletopBoardState extends State<TabletopBoard>
       return;
     }
 
-    // Detect newly dealt card(s) entering any player's hand during active round play.
+    _recordPreConsumeEnchantments(widget.gameState);
+    _recordPendingDiscards(widget.gameState);
+
+    // Detect newly dealt card(s) entering any player's visual hand during active round play.
     _FlyingDealCard? newlyDealt;
     for (final p in widget.gameState.players) {
       final prevIds = _seenHandCardIds[p.id] ?? const <String>{};
-      final added = p.hand.where((c) => !prevIds.contains(c.id)).toList();
+      final visualHand = _visualHandFor(p);
+      final added = visualHand.where((c) => !prevIds.contains(c.id)).toList();
       if (added.length == 1) {
         final drawn = added.last;
+        // Preserve one-shot enchantment (黄金 / 王国) on both back and face during deal flight!
+        final flightEnchantment =
+            _preConsumeEnchantments[drawn.id] ?? drawn.enchantment;
+        final flightCard = (flightEnchantment != null &&
+                drawn.enchantment != flightEnchantment)
+            ? drawn.copyWith(enchantment: flightEnchantment)
+            : drawn;
         newlyDealt = _FlyingDealCard(
           seatIndex: p.seatIndex,
           playerId: p.id,
-          card: drawn,
-          // Preserve one-shot enchantment (黄金 / 王国) card back during flight flip!
-          backEnchantment: drawn.enchantment ?? _lastTopEnchantments[p.id],
+          card: flightCard,
+          backEnchantment: flightEnchantment,
         );
       }
-      _seenHandCardIds[p.id] = p.hand.map((c) => c.id).toSet();
-      _lastTopEnchantments[p.id] =
-          p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
+      _seenHandCardIds[p.id] = visualHand.map((c) => c.id).toSet();
     }
 
     if (newlyDealt != null) {
@@ -318,10 +473,16 @@ class _TabletopBoardState extends State<TabletopBoard>
         final sideCardW = isTall ? 34.0 : 28.0;
         final sideCardH = isTall ? 46.0 : 38.0;
 
+        final visualTopHand = _visualHandFor(topAi);
+        final visualHumanHand = _visualHandFor(human);
+        final visualLeftHand = _visualHandFor(leftAi);
+        final visualRightHand = _visualHandFor(rightAi);
+
         // Compact 2-row depth: when a player holds >8 cards, cards scale slightly so
         // 2 rows fit cleanly inside ~1.12x single-row height without touching the dial.
-        final topBandH = topAi.hand.length > 8 ? topCardH * 1.12 : topCardH;
-        final humanBandH = human.hand.length > 8 ? humanCardH * 1.12 : humanCardH;
+        final topBandH = visualTopHand.length > 8 ? topCardH * 1.12 : topCardH;
+        final humanBandH =
+            visualHumanHand.length > 8 ? humanCardH * 1.12 : humanCardH;
         final sideBandDepth = sideCardH * 1.12;
 
         final topZoneBottom = tableTop + topRimH + topBandH;
@@ -532,10 +693,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                 animation: _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
                   player: topAi,
+                  cards: visualTopHand,
                   cardWidth: topCardW,
                   cardHeight: topCardH,
                   animationSpeed: widget.animationSpeed,
                   hiddenCardId: _hiddenCardIdFor(topAi.id),
+                  stagedCardId: _pendingRetrospectCardFor(topAi)?.id,
                   visualEnchantmentOverrides: _preConsumeEnchantments,
                   destroyProgressForCard: _destroyProgressForCard,
                 ),
@@ -550,6 +713,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 animation: _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
                   player: human,
+                  cards: visualHumanHand,
                   cardWidth: humanCardW,
                   cardHeight: humanCardH,
                   isHuman: true,
@@ -560,6 +724,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                         s != SeatStatusKind.eliminated;
                   }(),
                   hiddenCardId: _hiddenCardIdFor(human.id),
+                  stagedCardId: _pendingRetrospectCardFor(human)?.id,
                   visualEnchantmentOverrides: _preConsumeEnchantments,
                   destroyProgressForCard: _destroyProgressForCard,
                 ),
@@ -576,11 +741,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                   animation: _destroyController,
                   builder: (_, _) => _AdaptiveStackedHand(
                     player: leftAi,
+                    cards: visualLeftHand,
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(leftAi.id),
+                    stagedCardId: _pendingRetrospectCardFor(leftAi)?.id,
                     visualEnchantmentOverrides: _preConsumeEnchantments,
                     destroyProgressForCard: _destroyProgressForCard,
                   ),
@@ -598,11 +765,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                   animation: _destroyController,
                   builder: (_, _) => _AdaptiveStackedHand(
                     player: rightAi,
+                    cards: visualRightHand,
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(rightAi.id),
+                    stagedCardId: _pendingRetrospectCardFor(rightAi)?.id,
                     visualEnchantmentOverrides: _preConsumeEnchantments,
                     destroyProgressForCard: _destroyProgressForCard,
                   ),
@@ -769,6 +938,28 @@ class _TabletopBoardState extends State<TabletopBoard>
                 humanBandH: humanBandH,
                 sideBandDepth: sideBandDepth,
               ),
+
+            // 8. Round Discard Overlay (通用本轮弃置如裁军 + 回溯专属翻面退场变体)
+            if (_activeDiscard != null)
+              _buildDiscardLayer(
+                discard: _activeDiscard!,
+                gameState: gameState,
+                tableLeft: tableLeft,
+                tableTop: tableTop,
+                tableW: tableW,
+                tableH: tableH,
+                topRimH: topRimH,
+                bottomRimH: bottomRimH,
+                topCardW: topCardW,
+                topCardH: topCardH,
+                humanCardW: humanCardW,
+                humanCardH: humanCardH,
+                sideCardW: sideCardW,
+                sideCardH: sideCardH,
+                topBandH: topBandH,
+                humanBandH: humanBandH,
+                sideBandDepth: sideBandDepth,
+              ),
           ],
         );
       },
@@ -777,12 +968,288 @@ class _TabletopBoardState extends State<TabletopBoard>
 
   String? _hiddenCardIdFor(String playerId) {
     if (_activeFlight?.playerId == playerId) return _activeFlight!.card.id;
+    if (_activeDiscard?.playerId == playerId) return _activeDiscard!.card.id;
     if (_activeConsumeCardId != null &&
         _activeConsumeSeatIndex != null &&
         widget.gameState.players[_activeConsumeSeatIndex!].id == playerId) {
       return _activeConsumeCardId;
     }
     return null;
+  }
+
+  Widget _buildDiscardLayer({
+    required _PendingDiscardCard discard,
+    required GameState gameState,
+    required double tableLeft,
+    required double tableTop,
+    required double tableW,
+    required double tableH,
+    required double topRimH,
+    required double bottomRimH,
+    required double topCardW,
+    required double topCardH,
+    required double humanCardW,
+    required double humanCardH,
+    required double sideCardW,
+    required double sideCardH,
+    required double topBandH,
+    required double humanBandH,
+    required double sideBandDepth,
+  }) {
+    final player = gameState.players[discard.seatIndex];
+    final visualHand = _visualHandFor(player);
+    final cardIdx = visualHand.indexWhere((c) => c.id == discard.card.id);
+    if (cardIdx < 0) return const SizedBox.shrink();
+
+    final total = visualHand.length;
+    late final Offset slotCenter;
+    late final Offset deckCenter;
+    late final Offset inwardDir;
+    late final double targetW;
+    late final double targetH;
+    late final double angle;
+
+    switch (discard.seatIndex) {
+      case 0: // Human bottom
+        deckCenter = Offset(tableLeft + tableW - 49.5, tableTop + tableH - 30);
+        inwardDir = const Offset(0, -1);
+        final handLeft = tableLeft + 74;
+        final handTop = tableTop + tableH - bottomRimH - humanBandH;
+        final p = _computeHandCardPlacement(
+          index: cardIdx,
+          totalCount: total,
+          maxW: tableW - 148,
+          maxH: humanBandH,
+          cardWidth: humanCardW,
+          cardHeight: humanCardH,
+          isHuman: true,
+          alignSingleRowToBottom: false,
+        );
+        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
+        targetW = p.width;
+        targetH = p.height;
+        angle = 0.0;
+        break;
+      case 1: // Left AI
+        deckCenter = Offset(tableLeft + 48, tableTop + tableH - 28.5);
+        inwardDir = const Offset(1, 0);
+        final handLeft = tableLeft + 27;
+        final handTop = tableTop + 48;
+        final handW = sideBandDepth;
+        final handH = tableH - 108;
+        final p = _computeHandCardPlacement(
+          index: cardIdx,
+          totalCount: total,
+          maxW: handH,
+          maxH: handW,
+          cardWidth: sideCardW,
+          cardHeight: sideCardH,
+          isHuman: false,
+          alignSingleRowToBottom: true,
+        );
+        slotCenter =
+            Offset(handLeft + (handW - p.center.dy), handTop + p.center.dx);
+        targetW = p.width;
+        targetH = p.height;
+        angle = math.pi / 2;
+        break;
+      case 2: // Top AI
+        deckCenter = Offset(tableLeft + 49, tableTop + 22);
+        inwardDir = const Offset(0, 1);
+        final handLeft = tableLeft + 74;
+        final handTop = tableTop + topRimH;
+        final p = _computeHandCardPlacement(
+          index: cardIdx,
+          totalCount: total,
+          maxW: tableW - 148,
+          maxH: topBandH,
+          cardWidth: topCardW,
+          cardHeight: topCardH,
+          isHuman: false,
+          alignSingleRowToBottom: false,
+        );
+        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
+        targetW = p.width;
+        targetH = p.height;
+        angle = 0.0;
+        break;
+      default: // Right AI
+        deckCenter = Offset(tableLeft + tableW - 50, tableTop + 23.5);
+        inwardDir = const Offset(-1, 0);
+        final handLeft = tableLeft + tableW - 27 - sideBandDepth;
+        final handTop = tableTop + 48;
+        final handW = sideBandDepth;
+        final handH = tableH - 108;
+        final p = _computeHandCardPlacement(
+          index: cardIdx,
+          totalCount: total,
+          maxW: handH,
+          maxH: handW,
+          cardWidth: sideCardW,
+          cardHeight: sideCardH,
+          isHuman: false,
+          alignSingleRowToBottom: true,
+        );
+        slotCenter =
+            Offset(handLeft + p.center.dy, handTop + (handH - p.center.dx));
+        targetW = p.width;
+        targetH = p.height;
+        angle = -math.pi / 2;
+        break;
+    }
+
+    final isRetrospect = discard.isRetrospect;
+    final accent = isRetrospect
+        ? EndfieldColors.enchantmentColor(CardEnchantment.retrospect)
+        : EndfieldColors.dialDark;
+
+    return AnimatedBuilder(
+      animation: _discardController,
+      builder: (context, _) {
+        final t = _discardController.value;
+
+        late final Offset pos;
+        late final double scale;
+        late final double flipScaleX;
+        late final double rot;
+        late final double opacity;
+        late final bool faceUp;
+        double ringProgress = 0.0;
+
+        if (isRetrospect) {
+          // 附术·回溯: 0.00..0.28 lift + slate halo | 0.28..0.58 flip to retrospect back + inward ring | 0.58..1.00 retract & fade
+          final liftT =
+              t < 0.28 ? Curves.easeOutCubic.transform(t / 0.28) : 1.0;
+          final liftedPos = slotCenter + inwardDir * (14.0 * liftT);
+          final retractT = t >= 0.58
+              ? Curves.easeInCubic.transform((t - 0.58) / 0.42)
+              : 0.0;
+
+          pos = Offset.lerp(liftedPos, deckCenter, 0.42 * retractT)!;
+          scale = (1.0 + 0.12 * liftT) * (1.0 - 0.44 * retractT);
+          rot = angle;
+          opacity = (1.0 - retractT).clamp(0.0, 1.0);
+
+          if (t < 0.28) {
+            faceUp = true;
+            flipScaleX = 1.0;
+          } else if (t < 0.58) {
+            final u = (t - 0.28) / 0.30;
+            ringProgress = u;
+            if (u < 0.5) {
+              faceUp = true;
+              flipScaleX = (1.0 - u * 2.0).clamp(0.06, 1.0);
+            } else {
+              faceUp = false;
+              flipScaleX = ((u - 0.5) * 2.0).clamp(0.06, 1.0);
+            }
+          } else {
+            faceUp = false;
+            flipScaleX = 1.0;
+          }
+        } else {
+          // Generic round discard (e.g. 裁军): 0.00..0.30 micro-lift + charcoal '弃' | 0.30..1.00 gentle slide & fade
+          final liftT =
+              t < 0.30 ? Curves.easeOutCubic.transform(t / 0.30) : 1.0;
+          final slideT = t >= 0.30
+              ? Curves.easeInCubic.transform((t - 0.30) / 0.70)
+              : 0.0;
+          final tangentDir = Offset(-inwardDir.dy, inwardDir.dx);
+          pos = slotCenter +
+              inwardDir * (10.0 * liftT + 14.0 * slideT) -
+              tangentDir * (14.0 * slideT);
+          scale = (1.0 + 0.08 * liftT) * (1.0 - 0.34 * slideT);
+          flipScaleX = 1.0;
+          rot = angle - 0.16 * slideT;
+          opacity = (1.0 - slideT).clamp(0.0, 1.0);
+          faceUp = true;
+        }
+
+        final showBadge = t >= 0.08 && t <= 0.85;
+
+        return Positioned(
+          left: pos.dx - targetW / 2,
+          top: pos.dy - targetH / 2,
+          width: targetW,
+          height: targetH,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: opacity,
+              child: Transform.rotate(
+                angle: rot,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    if (isRetrospect && ringProgress > 0.0)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _RetrospectDiscardRingPainter(
+                            progress: ringProgress,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    Transform.scale(
+                      scaleX: scale * flipScaleX,
+                      scaleY: scale,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(3.0),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(
+                                alpha: isRetrospect ? 0.55 : 0.30,
+                              ),
+                              blurRadius: isRetrospect ? 12 : 8,
+                              spreadRadius: isRetrospect ? 1.2 : 0.4,
+                            ),
+                          ],
+                        ),
+                        child: PlayingCardWidget(
+                          card: discard.card,
+                          faceUp: faceUp,
+                          backEnchantment: isRetrospect
+                              ? CardEnchantment.retrospect
+                              : discard.card.enchantment,
+                          width: targetW,
+                          height: targetH,
+                        ),
+                      ),
+                    ),
+                    if (showBadge)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EndfieldColors.dialDark.withValues(alpha: 0.92),
+                          border: Border.all(
+                            color: isRetrospect
+                                ? const Color(0xFFB5C4D4)
+                                : EndfieldColors.borderBright,
+                            width: 0.9,
+                          ),
+                        ),
+                        child: Text(
+                          isRetrospect ? '回溯' : '弃',
+                          style: const TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildConsumeFlipLayer({
@@ -807,15 +1274,16 @@ class _TabletopBoardState extends State<TabletopBoard>
     required double sideBandDepth,
   }) {
     final player = gameState.players[seatIndex];
-    final cardIdx = player.hand.indexWhere((c) => c.id == cardId);
+    final visualHand = _visualHandFor(player);
+    final cardIdx = visualHand.indexWhere((c) => c.id == cardId);
     if (cardIdx < 0) return const SizedBox.shrink();
 
-    final rawCard = player.hand[cardIdx];
+    final rawCard = visualHand[cardIdx];
     final enchantedCard = rawCard.copyWith(enchantment: enchantment);
     final plainCard = rawCard.copyWith(clearEnchantment: true);
     final accent = EndfieldColors.enchantmentColor(enchantment);
 
-    final total = player.hand.length;
+    final total = visualHand.length;
     late final Offset slotCenter;
     late final Offset showcaseCenter;
     late final double targetW;
@@ -1005,10 +1473,11 @@ class _TabletopBoardState extends State<TabletopBoard>
     required Offset tableCenter,
   }) {
     final player = gameState.players[flight.seatIndex];
-    final cardIdx = player.hand.indexWhere((c) => c.id == flight.card.id);
+    final visualHand = _visualHandFor(player);
+    final cardIdx = visualHand.indexWhere((c) => c.id == flight.card.id);
     if (cardIdx < 0) return const SizedBox.shrink();
 
-    final int total = player.hand.length;
+    final int total = visualHand.length;
     late final Offset startCenter;
     late final Offset endCenter;
     late final double targetW;
@@ -2056,6 +2525,7 @@ _HandCardPlacement _computeHandCardPlacement({
 class _AdaptiveStackedHand extends StatelessWidget {
   const _AdaptiveStackedHand({
     required this.player,
+    required this.cards,
     required this.cardWidth,
     required this.cardHeight,
     this.isHuman = false,
@@ -2063,11 +2533,13 @@ class _AdaptiveStackedHand extends StatelessWidget {
     this.hideEmptyPlaceholder = false,
     this.alignSingleRowToBottom = false,
     this.hiddenCardId,
+    this.stagedCardId,
     this.visualEnchantmentOverrides = const {},
     this.destroyProgressForCard,
   });
 
   final PlayerState player;
+  final List<PlayingCard> cards;
   final double cardWidth;
   final double cardHeight;
   final bool isHuman;
@@ -2075,6 +2547,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final bool hideEmptyPlaceholder;
   final bool alignSingleRowToBottom;
   final String? hiddenCardId;
+  final String? stagedCardId;
   final Map<String, CardEnchantment> visualEnchantmentOverrides;
   final double Function(String cardId)? destroyProgressForCard;
 
@@ -2082,7 +2555,6 @@ class _AdaptiveStackedHand extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!player.isAlive) return const SizedBox.shrink();
 
-    final cards = player.hand;
     if (cards.isEmpty) {
       if (!isHuman || hideEmptyPlaceholder) return const SizedBox.shrink();
       return const Align(
@@ -2137,10 +2609,9 @@ class _AdaptiveStackedHand extends StatelessWidget {
                   builder: (_) {
                     final raw = cards[i];
                     final overrideEnch = visualEnchantmentOverrides[raw.id];
-                    final displayCard =
-                        (raw.enchantment == null && overrideEnch != null)
-                            ? raw.copyWith(enchantment: overrideEnch)
-                            : raw;
+                    final displayCard = overrideEnch != null
+                        ? raw.copyWith(enchantment: overrideEnch)
+                        : raw;
                     final dProg = destroyProgressForCard?.call(raw.id) ?? -1.0;
 
                     if (raw.id == hiddenCardId) {
@@ -2158,12 +2629,32 @@ class _AdaptiveStackedHand extends StatelessWidget {
 
                     // Normal card (not being destroyed)
                     if (dProg < 0.0) {
-                      return PlayingCardWidget(
+                      final isStaged = raw.id == stagedCardId;
+                      final cardWidget = PlayingCardWidget(
                         key: ValueKey('${player.id}_${raw.id}'),
                         card: displayCard,
                         faceUp: true,
                         width: placements[i].width,
                         height: placements[i].height,
+                      );
+                      if (!isStaged) return cardWidget;
+                      return Transform.translate(
+                        offset: const Offset(0, -4),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(3.0),
+                            boxShadow: [
+                              BoxShadow(
+                                color: EndfieldColors.enchantmentColor(
+                                  CardEnchantment.retrospect,
+                                ).withValues(alpha: 0.45),
+                                blurRadius: 8,
+                                spreadRadius: 1.0,
+                              ),
+                            ],
+                          ),
+                          child: cardWidget,
+                        ),
                       );
                     }
 
@@ -2354,6 +2845,10 @@ SeatStatusStyle seatStatusStyle(SeatStatusKind status) {
 class _SeatStatusBadge extends StatelessWidget {
   const _SeatStatusBadge({required this.status});
 
+  static const double _bgAlpha = 0.58;
+  static const double _borderAlpha = 0.72;
+  static const double _fgAlpha = 0.92;
+
   final SeatStatusKind status;
 
   @override
@@ -2363,18 +2858,31 @@ class _SeatStatusBadge extends StatelessWidget {
     }
 
     final s = seatStatusStyle(status);
+    final fgColor = s.fg.withValues(alpha: _fgAlpha);
+    final isLightFg = s.fg.computeLuminance() > 0.5;
+    final fgShadows = isLightFg
+        ? [
+            Shadow(
+              color: EndfieldColors.ink.withValues(alpha: 0.45),
+              blurRadius: 1.5,
+            ),
+          ]
+        : null;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
       decoration: BoxDecoration(
-        color: s.bg,
-        border: Border.all(color: s.border, width: 1.2),
+        color: s.bg.withValues(alpha: _bgAlpha),
+        border: Border.all(
+          color: s.border.withValues(alpha: _borderAlpha),
+          width: 1.2,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (s.icon != null) ...[
-            Icon(s.icon, size: 10.5, color: s.fg),
+            Icon(s.icon, size: 10.5, color: fgColor, shadows: fgShadows),
             const SizedBox(width: 3),
           ],
           Text(
@@ -2384,7 +2892,8 @@ class _SeatStatusBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w900,
-              color: s.fg,
+              color: fgColor,
+              shadows: fgShadows,
               height: 1.0,
             ),
           ),
@@ -2787,6 +3296,49 @@ class _DestroyOverlayPainter extends CustomPainter {
   bool shouldRepaint(covariant _DestroyOverlayPainter oldDelegate) =>
       oldDelegate.slashProgress != slashProgress ||
       oldDelegate.showWarningBorder != showWarningBorder;
+}
+
+class _RetrospectDiscardRingPainter extends CustomPainter {
+  const _RetrospectDiscardRingPainter({
+    required this.progress,
+    required this.color,
+  });
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = progress.clamp(0.0, 1.0);
+    if (p <= 0.0 || p >= 1.0) return;
+
+    final center = Offset(size.width / 2, size.height / 2);
+    final baseR = math.max(size.width, size.height) * 0.72;
+    final outerR = baseR * (1.12 - 0.52 * p);
+    final innerR = baseR * (0.86 - 0.42 * p);
+    final alpha = math.sin(p * math.pi).clamp(0.0, 1.0);
+
+    canvas.drawCircle(
+      center,
+      outerR,
+      Paint()
+        ..color = color.withValues(alpha: 0.55 * alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    canvas.drawCircle(
+      center,
+      innerR,
+      Paint()
+        ..color = const Color(0xFFB5C4D4).withValues(alpha: 0.65 * alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RetrospectDiscardRingPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
 class HumanBlessingStrip extends StatelessWidget {

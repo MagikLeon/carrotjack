@@ -105,6 +105,8 @@ class TriggerEvent {
     this.enchantment,
     this.subjectCardId,
     this.removedCardIds = const [],
+    this.discardedCard,
+    this.discardedHandIndex,
     this.seatDeltas = const [],
   });
 
@@ -124,6 +126,13 @@ class TriggerEvent {
 
   /// Optional ordered card ids being destroyed/removed on the tabletop (e.g. 7的膨胀).
   final List<String> removedCardIds;
+
+  /// Optional card being discarded for this round (e.g. 附术·回溯 / 裁军).
+  final PlayingCard? discardedCard;
+
+  /// Optional hand slot index where [discardedCard] lived prior to discard
+  /// (e.g. `0` for 裁军; `null` places it at the tail of the hand, e.g. 附术·回溯).
+  final int? discardedHandIndex;
 
   final List<TriggerSeatDelta> seatDeltas;
 

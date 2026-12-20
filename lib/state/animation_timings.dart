@@ -24,12 +24,14 @@ abstract final class MatchAnimationTimings {
   // Fixed safety margins (ms) — never scaled by AnimationSpeed.
   static const int flightWaitMarginMs = 30;
   static const int consumeFlipWaitMarginMs = 30;
+  static const int discardWaitMarginMs = 30;
   static const int destroyWaitMarginMs = 30;
   static const int pointerTurnWaitMarginMs = 20;
 
   // Core UI animation base durations at 1x (ms).
   static const int dealFlightBaseMs = 270;
   static const int consumeFlipBaseMs = 960;
+  static const int discardCardBaseMs = 520;
   static const int destroyCardBaseMs = 440;
   static const int destroyStepBaseMs = 170;
   static const int pointerTurnBaseMs = 280;
@@ -67,6 +69,12 @@ abstract final class MatchAnimationTimings {
   static Duration consumeFlipAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: consumeFlipAnimMs(speed));
 
+  static int discardAnimMs(AnimationSpeed speed) =>
+      scaleMs(discardCardBaseMs, speed);
+
+  static Duration discardAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: discardAnimMs(speed));
+
   static int destroyCardMs(AnimationSpeed speed) =>
       scaleMs(destroyCardBaseMs, speed);
 
@@ -99,6 +107,12 @@ abstract final class MatchAnimationTimings {
 
   static Duration consumeFlipWaitDuration(AnimationSpeed speed) =>
       Duration(milliseconds: consumeFlipWaitMs(speed));
+
+  static int discardWaitMs(AnimationSpeed speed) =>
+      discardAnimMs(speed) + discardWaitMarginMs;
+
+  static Duration discardWaitDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: discardWaitMs(speed));
 
   static int destroyTotalWaitMs(int count, AnimationSpeed speed) =>
       destroyTotalAnimMs(count, speed) + destroyWaitMarginMs;

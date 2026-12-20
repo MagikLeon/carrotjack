@@ -127,7 +127,7 @@ class MatchController extends Notifier<GameState?> {
 
   void resolveRetrospect({required bool discard}) {
     _hapticLight();
-    _playSfx(GameSfx.cardFlip);
+    _playSfx(GameSfx.uiClick);
     _dispatchHuman(
       ResolveRetrospectAction(playerId: 'human', discard: discard),
     );
@@ -290,6 +290,10 @@ class MatchController extends Notifier<GameState?> {
             ev.enchantment == CardEnchantment.kingdom)) {
       return MatchAnimationTimings.consumeFlipWaitMs(speed);
     }
+    // Single-card round discard (附术·回溯 / 裁军)
+    if (ev.discardedCard != null) {
+      return MatchAnimationTimings.discardWaitMs(speed);
+    }
     // Sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
     if (ev.removedCardIds.isNotEmpty) {
       return MatchAnimationTimings.destroyTotalWaitMs(
@@ -337,6 +341,10 @@ class MatchController extends Notifier<GameState?> {
       if (ev.timing == TriggerTiming.bust) {
         if (ev.seatIndex == 0) _hapticBust();
         _playSfx(GameSfx.bustAlarm, volumeScale: ev.seatIndex == 0 ? 1.0 : 0.65);
+      } else if (ev.discardedCard != null) {
+        // Round discard animation (附术·回溯 / 裁军)
+        _hapticLight();
+        _playSfx(GameSfx.cardFlip, volumeScale: ev.seatIndex == 0 ? 0.95 : 0.68);
       } else if (ev.subjectCardId != null) {
         // One-shot enchantment consume flip (黄金 / 王国)
         _hapticLight();

@@ -392,7 +392,7 @@ class GameEngine {
     final all = [...players];
     final p = all[idx];
 
-    // 回溯：抽到时可选择丢弃
+    // 回溯：抽到时可选择丢弃（先发抽牌预览事件让卡牌飞至手牌位，再进入决策）
     if (drawn.enchantment == CardEnchantment.retrospect) {
       final interaction = PendingInteraction(
         id: _nextInteractionId(),
@@ -404,6 +404,7 @@ class GameEngine {
       all[idx] = p.copyWith(
         pendingInteractions: [...p.pendingInteractions, interaction],
       );
+      BlessingEffects.emitRetrospectDrawPreview(all[idx], drawn, _runtime);
       return all;
     }
 
@@ -465,6 +466,7 @@ class GameEngine {
         discardedThisRound: [...all[idx].discardedThisRound, card],
         roundLogs: [...all[idx].roundLogs, '回溯：丢弃了 ${card.suit.symbol}${card.displayLabel}'],
       );
+      BlessingEffects.emitRetrospectDiscard(all[idx], card, _runtime);
     } else {
       all = BlessingEffects.onCardEnteredHand(
         players: all,

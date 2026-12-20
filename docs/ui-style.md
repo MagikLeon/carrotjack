@@ -23,7 +23,7 @@
   - 触发祝福时，用右侧独立卡片展示触发源与效果明细，配合表盘数值飘字逐条呈现。
 - **桌面反馈**：四角牌堆按座位朝外径向摆放（`0°/90°/180°/270°`），牌数角标始终水平正读；中心双环表圈的扇区高亮弧随指针联动（待机青色，活跃/触发黄色）。
 - **牌桌与右侧成员栏统一状态规范**：牌桌浮层徽章、中心表盘 `已淘汰` 标签与右侧成员栏芯片共用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`（同帧同步防剧透），全部复用 `EndfieldColors` 原生令牌。
-  - **牌桌浮层（实底 + `1.2px` 边框）**：`爆牌`（`magenta` 底 / `ink` 框 / 白字）；`停牌`（`ink` 底 / `yellow` 框与字）；`抽牌`（`yellow` 底 / `ink` 框与字）；`已决策`（`emerald` 底 / `ink` 框 / 白字，与右栏绿色语义一致）；`已淘汰` 仅在中心表盘显示（`#232930` 底 / `dialRule` 框 / `dialMuted` 字）。
+  - **牌桌浮层（分层半透明：底 `58%` + `1.2px` 边框 `72%` + 前景 `92%`，浅色字带微阴影以透出下方牌面）**：`爆牌`（`magenta` 底 / `ink` 框 / 白字）；`停牌`（`ink` 底 / `yellow` 框与字）；`抽牌`（`yellow` 底 / `ink` 框与字）；`已决策`（`emerald` 底 / `ink` 框 / 白字，与右栏绿色语义一致）；`已淘汰` 仅在中心表盘显示（`#232930` 底 / `dialRule` 框 / `dialMuted` 字）。
   - **右侧成员栏（`16%` 淡色无框底，色相向牌桌靠拢）**：`爆牌`（`magenta` / `magenta`）；`停牌`（`ink` / `ink`）；`抽牌`（`yellowDark` / `ink`）；`已决策`（`emerald` / `emerald`）；`已淘汰`（`#232930` / `#232930`，随行透明度 `0.45`）；`决策中`（`textSecondary` / `textSecondary`）。
 - **图标资源**：祝福、卡包、附术图标一律通过 `lib/ui/widgets/wushu_icon.dart` 加载本地打包 `.webp`，不引入外网图床。
 - **触控与音效**：高频操作配轻量震动与 `SoundService` 音效（详见 `lib/state/match_controller.dart`），对局顶栏保留一键静音图标。

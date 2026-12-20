@@ -1081,6 +1081,109 @@ void main() {
       expect(sevenEvents.single.sourceName, '7的膨胀');
       expect(sevenEvents.single.removedCardIds, ['b1', 'b2']);
     });
+
+    test('回溯 emits cardDraw preview on draw & discard event on discard; 裁军 emits discardedCard at index 0', () {
+      const retroCard = PlayingCard(
+        id: 'rc1',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const otherCard = PlayingCard(
+        id: 'oc1',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      final baseState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0],
+        players: [
+          const PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [retroCard, otherCard],
+            drawPile: [retroCard, otherCard],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [otherCard],
+            drawPile: [otherCard],
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(baseState, seed: 7);
+      final afterDraw = engine.dispatch(const AdvanceStepRevealAction());
+      expect(afterDraw.humanPlayer.hand, isEmpty);
+      expect(
+        afterDraw.humanPlayer.currentInteraction?.kind,
+        PendingInteractionKind.retrospectDiscard,
+      );
+      expect(afterDraw.lastDispatchEvents.length, 1);
+      expect(afterDraw.lastDispatchEvents.first.timing, TriggerTiming.cardDraw);
+      expect(
+        afterDraw.lastDispatchEvents.first.enchantment,
+        CardEnchantment.retrospect,
+      );
+
+      final afterDiscard = engine.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: true),
+      );
+      expect(afterDiscard.humanPlayer.hand, isEmpty);
+      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), ['rc1']);
+      expect(afterDiscard.lastDispatchEvents.length, 1);
+      final discardEv = afterDiscard.lastDispatchEvents.first;
+      expect(discardEv.sourceName, '附术·回溯');
+      expect(discardEv.enchantment, CardEnchantment.retrospect);
+      expect(discardEv.discardedCard?.id, 'rc1');
+      expect(discardEv.discardedHandIndex, isNull);
+
+      // 裁军 dropping 1st card emits discardedCard + discardedHandIndex == 0
+      final rt = makeRt();
+      const c1 = PlayingCard(id: 'cj1', suit: CardSuit.spade, rank: CardRank.nine);
+      const c2 = PlayingCard(id: 'cj2', suit: CardSuit.heart, rank: CardRank.five);
+      const c3 = PlayingCard(id: 'cj3', suit: CardSuit.club, rank: CardRank.six);
+      const c4 = PlayingCard(id: 'cj4', suit: CardSuit.diamond, rank: CardRank.ten);
+      const pCaiJun = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [c1, c2, c3, c4],
+        hand: [c1, c2, c3],
+        blessings: [OwnedBlessing(id: BlessingId.caiJun)],
+      );
+      BlessingEffects.onCardEnteredHand(
+        players: const [pCaiJun],
+        playerIndex: 0,
+        drawnCard: c4,
+        rt: rt,
+      );
+      final cjEvents = rt.drainEvents();
+      expect(cjEvents.length, greaterThanOrEqualTo(2));
+      final cjDiscardEv = cjEvents.firstWhere((e) => e.sourceName == '裁军');
+      expect(cjDiscardEv.discardedCard?.id, 'cj1');
+      expect(cjDiscardEv.discardedHandIndex, 0);
+    });
   });
 
   group('Full 4-Player AI Match Simulations', () {

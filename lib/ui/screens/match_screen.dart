@@ -376,8 +376,11 @@ class MatchScreen extends ConsumerWidget {
                   ),
                 ),
 
-              // 4. Interactive Modals
-              if (human.hasPendingInteraction)
+              // 4. Interactive Modals (for 回溯, wait until the drawn card finishes flying onto the tabletop)
+              if (human.hasPendingInteraction &&
+                  !(human.currentInteraction!.kind ==
+                          PendingInteractionKind.retrospectDiscard &&
+                      state.activePlaybackEvent != null))
                 Positioned.fill(
                   child: InteractionOverlay(
                     interaction: human.currentInteraction!,
