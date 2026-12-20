@@ -42,6 +42,7 @@ flutter build apk --debug
 
 ## `docs/` 触发式索引
 
+- **修改页面、组件或样式前** → 先读 [docs/ui-style.md](docs/ui-style.md)
 - **修改回合流程、商店状态、事件回放、AI 调度、音效或动画时钟** → 先读 [docs/architecture.md](docs/architecture.md)
 - **修改核心规则、商店刷新/锁定逻辑、卡背比例/填充方式、附术牌面/肖像牌视觉或体系命名** → 先读 [docs/decisions.md](docs/decisions.md)
 - **新增依赖、写 Widget 测试、改 `Stack`/飞牌布局、改 Android 构建或处理 `暴君` 等触发顺序** → 先读 [docs/gotchas.md](docs/gotchas.md)

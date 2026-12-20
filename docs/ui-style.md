@@ -1,0 +1,50 @@
+# UI 风格约定（YHMX 白底工业图纸）
+
+## 1. 视觉基调与色板入口
+
+- **规范来源与命名**：`YHMX` 指外部视觉参考站点 **YHMX Art Library**（`https://yhmx6.github.io/YHMX/art-library/#guide`，亦记录于 `lib/ui/theme/endfield_theme.dart` 文件头注释）；具体色值、字号与组件实现一律以本地代码为准。仓库内 `Endfield*` 与 `Yh*` 为既有并存前缀，勿为统一命名而重构。
+- **整体定位**：白底纸面 + 深炭黑仪表块 + 高对比信号黄/青/朱红语义点缀；仅横屏沉浸运行（`lib/main.dart` 锁定 `landscapeLeft` / `landscapeRight`）。
+- **数值唯一来源**（不要在业务页面另抄色表或散落魔法色值）：
+  - 主题色板、字号与基础容器：`lib/ui/theme/endfield_theme.dart`（`EndfieldColors`、`buildEndfieldTheme()`）。
+  - 卡牌印刷色板、附术底色与 `3px` 微圆角常量：`lib/ui/widgets/playing_card_widget.dart`（`_CardBack.cardRadius` 与 `_EnchantmentSurfacePainter` 内置低饱和印刷色板）。
+
+## 2. 组件与交互统一习惯
+
+- **基础容器与按钮**：复用 `endfield_theme.dart` 的 `EndfieldGridBackground`、`ChamferPanel`（主面板直边 `cut: 0` 或仅右下切角）、`EndfieldButton`、`YhDiagonalStripes`。
+- **装饰与文字留距**：斜杠装饰纹 `YhDiagonalStripes` 必须与文字并排留间距。
+- **扑克牌与卡背**：
+  - 牌面与卡背统一使用 `3px` 微圆角；四家手牌共用同一套 `PlayingCardWidget`（多牌自动收紧堆叠，超过 8 张自动折为双排）。
+  - 所有卡背渲染统一 `BoxFit.fill`；首页展示牌高宽比固定为 `1.44`，其余页面不强行统一该比例。
+  - `J/Q/K` 肖像牌使用 `saveLayer` + `BlendMode.clear` 真镂空萝卜兔剪影透出底色/附术箔片，花色主标移至左下角，右上角保留微缩王庭角标。
+- **附术牌面**：保持低饱和印刷质感，共用 `EnchantmentClockScope`（12s 无缝循环时钟）。
+- **商店与信息区**：
+  - 常规祝福、附加祝福（深色底 + 黄强调）、卡牌包（青色顶条）、变化包（朱红顶条）必须一眼区分。
+  - 锁定开关位于卡片顶部色条右侧（`锁定` / 黄底 `已锁` + 黄色外框），顶栏「刷新」旁显示 `已锁 N` 角标。
+  - 触发祝福时，用右侧独立卡片展示触发源与效果明细，配合表盘数值飘字逐条呈现。
+- **桌面反馈**：四角牌堆按座位朝外径向摆放（`0°/90°/180°/270°`），牌数角标始终水平正读；中心双环表圈的扇区高亮弧随指针联动（待机青色，活跃/触发黄色）。
+- **图标资源**：祝福、卡包、附术图标一律通过 `lib/ui/widgets/wushu_icon.dart` 加载本地打包 `.webp`，不引入外网图床。
+- **触控与音效**：高频操作配轻量震动与 `SoundService` 音效（详见 `lib/state/match_controller.dart`），对局顶栏保留一键静音图标。
+
+## 3. 明确否决的设计禁区
+
+- **禁止**把白底工业图纸改成深黑全屏底色或高饱和霓虹风格。
+- **禁止**在「多彩」附术牌面上加菱形交叉细网格（易产生纱窗感）。
+- **禁止**给附术牌面底部重新加回厚重名称横条。
+- **禁止**对 2D 牌桌做透视扭曲变换（保持清晰 2D 平面 + 图纸点阵/托盘/虚线槽）。
+- **禁止**把玩家/牌堆等信息做成纯文本按钮替代可视化槽位（商店底栏应保留 4 格祝福方槽 + 附加槽 + 缩略卡背牌库）。
+- **禁止**在首页展示柜等纯陈列场景复用 `PlayingCardWidget(selected: true)`（自带粗黑框与额外缩放）；改用外部柔和阴影与细黄导轨。
+- **禁止**给首页右侧轮盘加入自动轮播。
+- **禁止**让斜杠标签与正文重叠，或让中心指针箭头被圆盘色块覆盖。
+
+## 4. 参考样板页面
+
+- **首页主视觉与交互陈列**：`lib/ui/screens/home_screen.dart`（左侧排版命令栏 + 右侧无粗框旋转轮盘与 3D 翻牌说明条）。
+- **对局牌桌、商店与触发播报**：`lib/ui/screens/match_screen.dart`（搭配 `lib/ui/widgets/tabletop_board.dart`）。
+
+## 5. 视觉验收与屏幕基准
+
+- 所有改到页面、卡牌、商店、牌桌样式的改动，必须运行以下命令（无需额外参数，会自动生成并覆盖 `test_screenshots/*.png`）并核对截图：
+  ```powershell
+  flutter test test/layout_stress_test.dart
+  ```
+- 布局须同时兼容常规横屏 **`915×412`** 与紧凑横屏 **`800×360`**，确保 15 张满牌下零溢出、四角牌堆无遮挡。
