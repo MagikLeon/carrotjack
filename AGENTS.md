@@ -46,3 +46,8 @@ flutter build apk --debug
 - **修改回合流程、商店状态、事件回放、AI 调度、音效或动画时钟** → 先读 [docs/architecture.md](docs/architecture.md)
 - **修改核心规则、商店刷新/锁定逻辑、卡背比例/填充方式、附术牌面/肖像牌视觉或体系命名** → 先读 [docs/decisions.md](docs/decisions.md)
 - **新增依赖、写 Widget 测试、改 `Stack`/飞牌布局、改 Android 构建或处理 `暴君` 等触发顺序** → 先读 [docs/gotchas.md](docs/gotchas.md)
+
+## 后续优化沉淀（本地 Backlog）
+
+- 任务收尾时，若本次确实存在**被延后的更优方案**或**高价值潜在优化点**，可在回复末尾列出 1～3 条简要建议（无则不列，不硬凑）。
+- **仅经用户明确确认后**，才写入 `.plans/backlog.md`（若文件尚不存在则自动创建，每条 3～4 行写清「现状 / 优化方向 / 关联入口」；`.plans/` 在 `.gitignore` 中，仅作本地待办不入库）。
