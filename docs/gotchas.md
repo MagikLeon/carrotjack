@@ -23,8 +23,9 @@
 ## 布局与动画
 
 10. **`Stack` 中排序的 `AnimatedPositioned` 必须保持为直接子节点且带稳定 `ValueKey`**：例如 `HomeScreen` 的旋转轮盘若在 `AnimatedPositioned` 外再包 `Builder`，会触发 `ParentDataWidget` 断言；若缺少稳定 `ValueKey`，改变 Z 轴顺序时 Flutter 会把动画错配给其他卡片导致乱飞。
-11. **四角牌堆与 15 张满牌极限留白**：在紧凑 `800×360` 屏幕下，侧边手牌区（`tableTop + 48, height: tableH - 108`）与四角牌堆尺寸及发牌飞行起点坐标是耦合计算的。调整任一尺寸后，必须重跑 `test/layout_stress_test.dart` 并查看 `stress_15cards_800x360.png` 与 `stress_15cards_915x412.png`。
+11. **四角牌堆与 15 张满牌极限留白**：四席手牌区、1:1 四角牌堆以及发牌飞行/翻面/弃置动画统一由 `TabletopBoard.build` 内的单源 `Rect` 与 `_resolveSeatCardGeometry` 驱动（`sidePad / sideVertPad` 动态分配留白）。调整卡宽、边距或牌堆尺寸后，必须重跑 `test/layout_stress_test.dart` 并查看 `stress_15cards_800x360.png` 与 `stress_15cards_915x412.png`。
 12. **卡背统一 `BoxFit.fill`**：全项目卡背出现于 3 处——`_CardBack`（`playing_card_widget.dart`）、四角牌堆（`tabletop_board.dart`）、商店底栏牌库缩略卡（`match_screen.dart`）。若改回 `BoxFit.cover`，两套不同比例卡背会再次出现裁切问题（另 `wushu_icon.dart` 的 `EnchantmentIconWidget` 将附术图用作小缩略图标，采用 `BoxFit.cover`，不要混淆）。
 13. **不要在 `PlayingCardWidget` 上依赖 `selected: true` 做纯展示高亮**：该属性自带粗黑框与额外 1.05 倍缩放，在首页等展示场景会显得厚重，应像 `_HeroCardStage` 一样使用外部阴影与导轨指示。
 14. **席位状态防剧透必须统一走 `resolveSeatStatus`**：引擎在 15 牌上限自动停牌或爆牌时会同步改写 `PlayerState.stood`，而 `VisualSeatSnapshot` 仅含 `busted` 不含 `stood`，且 `_executeStepReveal()` 会重置 `stepDecision`。因此 UI 推导 `effectiveStood` 时必须同时抑制 `isPendingSelfBust` 与 `isPlayingSelfDrawBatch`（牌桌浮层、中心表盘与右栏统一复用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`），避免爆牌/15 牌落地前提前闪现「停牌」或已停牌席位触发反应时闪烁。
 15. **局中切倍速必须在 `didUpdateWidget` 刷新持久 `AnimationController.duration`**：`TabletopBoard` 内的 `_flightController`、`_consumeController`、`_destroyController`（需带当前 `_activeDestroyIds.length`）以及 `_CornerDeckStack` 的 `_recoilController` 都需在 `widget.animationSpeed != oldWidget.animationSpeed` 时同步更新 `duration`，否则局中进设置页改倍速返回后不会即时生效。
+16. **大号花色与牌桌铭牌的跨机型排版坑**：安卓各机型大号 `Text('♠/♥/♦/♣')` 自带较宽右侧 side-bearing（尤以 `♦/♠` 为甚），会导致贴边留白漂移，大号主花色应复用纯矢量 `_SuitPipPainter`；此外牌桌席位锚点（`_SeatCornerAnchor`）不可做成单行横排塞在角落（在高度刚过 `isTall` 阈值的真机上，领队旗会触发 `FittedBox` 单独缩水，且右下角沉底易与下方主玩家牌堆产生归属误读），须保持固定尺寸两行铭牌并紧贴各自手牌托盘边缘。

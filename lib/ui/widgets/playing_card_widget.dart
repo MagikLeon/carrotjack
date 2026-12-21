@@ -190,6 +190,10 @@ class _CardFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = width < 52;
     final ench = card.enchantment;
+    final isTwoChar = card.displayLabel.length > 1;
+    final rankFontSize = (width * (isTwoChar ? 0.29 : 0.34)).clamp(9.0, 32.0);
+    final cornerSuitFontSize = (width * 0.28).clamp(8.5, 26.0);
+    final mainSuitSize = (width * 0.52).clamp(14.0, 52.0);
 
     // Restrained YHMX print inks tuned for crisp readability on muted cardstocks
     final suitColor = card.suit.isRed
@@ -247,10 +251,10 @@ class _CardFace extends StatelessWidget {
               ),
             ),
 
-          // Top-left rank & suit index (always crisp & unobstructed even when stacked!)
+          // Top-left rank & suit index (bold proportional scale, unobstructed even in tight stacks!)
           Positioned(
-            left: compact ? 3 : 5,
-            top: compact ? 2 : 4,
+            left: (width * 0.065).clamp(2.0, 6.0),
+            top: (height * 0.035).clamp(1.5, 4.5),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -259,16 +263,17 @@ class _CardFace extends StatelessWidget {
                   style: TextStyle(
                     color: suitColor,
                     fontWeight: FontWeight.w900,
-                    fontSize: compact ? 11 : 14.5,
-                    height: 1.0,
+                    fontSize: rankFontSize,
+                    letterSpacing: isTwoChar ? -0.6 : 0.0,
+                    height: 0.95,
                   ),
                 ),
                 Text(
                   card.suit.symbol,
                   style: TextStyle(
                     color: suitColor,
-                    fontSize: compact ? 10 : 12.5,
-                    height: 1.0,
+                    fontSize: cornerSuitFontSize,
+                    height: 0.96,
                   ),
                 ),
               ],
@@ -289,15 +294,17 @@ class _CardFace extends StatelessWidget {
               ),
             ),
 
-          // Center suit mark for number/Ace cards; lower-left anchor suit for J/Q/K
+          // Bold pure-vector bottom-right suit mark (tight-bounded flush to right edge across all platforms);
+          // lower-left anchor suit for J/Q/K face cards.
           if (!isFaceCard)
-            Center(
-              child: Text(
-                card.suit.symbol,
-                style: TextStyle(
-                  color: suitColor.withValues(alpha: compact ? 0.9 : 0.95),
-                  fontSize: compact ? 16 : 25,
-                  fontWeight: FontWeight.w700,
+            Positioned(
+              right: (width * 0.03).clamp(1.0, 2.5),
+              bottom: (height * 0.03).clamp(1.0, 3.0),
+              child: CustomPaint(
+                size: Size.square(mainSuitSize),
+                painter: _SuitPipPainter(
+                  suit: card.suit,
+                  color: suitColor.withValues(alpha: compact ? 0.92 : 0.96),
                 ),
               ),
             )
@@ -337,6 +344,92 @@ class _CardFace extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Pure-vector tight-bounded suit pip (♠ ♥ ♦ ♣) aligned flush to the right edge
+/// with zero font side-bearing drift across Android/desktop platforms.
+class _SuitPipPainter extends CustomPainter {
+  const _SuitPipPainter({
+    required this.suit,
+    required this.color,
+  });
+
+  final CardSuit suit;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    switch (suit) {
+      case CardSuit.heart:
+        final path = Path()
+          ..moveTo(w * 0.50, h * 0.98)
+          ..cubicTo(w * 0.14, h * 0.72, 0.0, h * 0.48, 0.0, h * 0.30)
+          ..cubicTo(0.0, h * 0.10, w * 0.16, 0.0, w * 0.30, 0.0)
+          ..cubicTo(w * 0.41, 0.0, w * 0.48, h * 0.08, w * 0.50, h * 0.18)
+          ..cubicTo(w * 0.52, h * 0.08, w * 0.59, 0.0, w * 0.70, 0.0)
+          ..cubicTo(w * 0.84, 0.0, w, h * 0.10, w, h * 0.30)
+          ..cubicTo(w, h * 0.48, w * 0.86, h * 0.72, w * 0.50, h * 0.98)
+          ..close();
+        canvas.drawPath(path, paint);
+
+      case CardSuit.spade:
+        final leaf = Path()
+          ..moveTo(w * 0.50, 0.0)
+          ..cubicTo(w * 0.86, h * 0.28, w, h * 0.48, w, h * 0.64)
+          ..cubicTo(w, h * 0.80, w * 0.86, h * 0.87, w * 0.72, h * 0.85)
+          ..cubicTo(w * 0.61, h * 0.84, w * 0.54, h * 0.78, w * 0.50, h * 0.71)
+          ..cubicTo(w * 0.46, h * 0.78, w * 0.39, h * 0.84, w * 0.28, h * 0.85)
+          ..cubicTo(w * 0.14, h * 0.87, 0.0, h * 0.80, 0.0, h * 0.64)
+          ..cubicTo(0.0, h * 0.48, w * 0.14, h * 0.28, w * 0.50, 0.0)
+          ..close();
+        final stem = Path()
+          ..moveTo(w * 0.46, h * 0.66)
+          ..quadraticBezierTo(w * 0.44, h * 0.88, w * 0.28, h)
+          ..lineTo(w * 0.72, h)
+          ..quadraticBezierTo(w * 0.56, h * 0.88, w * 0.54, h * 0.66)
+          ..close();
+        canvas.drawPath(leaf, paint);
+        canvas.drawPath(stem, paint);
+
+      case CardSuit.diamond:
+        // Architectural diamond right-aligned flush to x = w so it never looks inset
+        final cx = w * 0.58;
+        final rx = w * 0.42;
+        final path = Path()
+          ..moveTo(cx, 0.0)
+          ..quadraticBezierTo(cx + rx * 0.36, h * 0.32, cx + rx, h * 0.50)
+          ..quadraticBezierTo(cx + rx * 0.36, h * 0.68, cx, h)
+          ..quadraticBezierTo(cx - rx * 0.36, h * 0.68, cx - rx, h * 0.50)
+          ..quadraticBezierTo(cx - rx * 0.36, h * 0.32, cx, 0.0)
+          ..close();
+        canvas.drawPath(path, paint);
+
+      case CardSuit.club:
+        final r = w * 0.255;
+        canvas.drawCircle(Offset(w * 0.50, h * 0.26), r, paint);
+        canvas.drawCircle(Offset(w * 0.255, h * 0.56), r, paint);
+        canvas.drawCircle(Offset(w * 0.745, h * 0.56), r, paint);
+        canvas.drawCircle(Offset(w * 0.50, h * 0.48), r * 0.55, paint);
+        final stem = Path()
+          ..moveTo(w * 0.46, h * 0.54)
+          ..quadraticBezierTo(w * 0.44, h * 0.86, w * 0.28, h)
+          ..lineTo(w * 0.72, h)
+          ..quadraticBezierTo(w * 0.56, h * 0.86, w * 0.54, h * 0.54)
+          ..close();
+        canvas.drawPath(stem, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SuitPipPainter oldDelegate) =>
+      oldDelegate.suit != suit || oldDelegate.color != color;
 }
 
 /// Tiny top-right geometric pip distinguishing J (diamond), Q (petal crown), and K (3-peak crown).
