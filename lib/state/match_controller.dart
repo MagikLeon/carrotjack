@@ -115,7 +115,7 @@ class MatchController extends Notifier<GameState?> {
 
   void draw() {
     _hapticMedium();
-    _playSfx(GameSfx.cardDeal);
+    _playSfx(GameSfx.uiClick);
     _dispatchHuman(const DrawCardAction(playerId: 'human'));
   }
 
