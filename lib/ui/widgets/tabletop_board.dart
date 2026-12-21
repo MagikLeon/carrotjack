@@ -461,39 +461,120 @@ class _TabletopBoardState extends State<TabletopBoard>
         final tableLeft = (w - tableW) / 2;
         final tableTop = (h - tableH) / 2;
 
-        // Strict vertical clearance budget so hands NEVER collide with the dial or 点数上限!
+        // Strict clearance budget: rim strips moved into symmetric corner pockets,
+        // freeing vertical & horizontal space for full-size side cards + 1:1 corner decks.
         final isTall = tableH >= 320;
-        const topRimH = 24.0;
-        const bottomRimH = 26.0;
+        final topPad = isTall ? 9.0 : 8.0;
+        final bottomPad = isTall ? 11.0 : 9.0;
+        const sidePad = 10.0;
+        final sideVertPad = isTall ? 59.0 : 52.0;
+        final cardGap = isTall ? 4.0 : 3.0;
+        const rowOffsetRatio = 0.26;
+        const twoRowFactor = 1.0 + rowOffsetRatio;
 
         final topCardW = isTall ? 34.0 : 28.0;
         final topCardH = isTall ? 46.0 : 38.0;
         final humanCardW = isTall ? 44.0 : 38.0;
         final humanCardH = isTall ? 58.0 : 48.0;
-        final sideCardW = isTall ? 34.0 : 28.0;
-        final sideCardH = isTall ? 46.0 : 38.0;
+        final sideCardW = humanCardW;
+        final sideCardH = humanCardH;
 
         final visualTopHand = _visualHandFor(topAi);
         final visualHumanHand = _visualHandFor(human);
         final visualLeftHand = _visualHandFor(leftAi);
         final visualRightHand = _visualHandFor(rightAi);
 
-        // Compact 2-row depth: when a player holds >8 cards, cards scale slightly so
-        // 2 rows fit cleanly inside ~1.12x single-row height without touching the dial.
-        final topBandH = visualTopHand.length > 8 ? topCardH * 1.12 : topCardH;
+        // No card shrinking on 2 rows: band depth expands cleanly by rowOffsetRatio when >8 cards.
+        final topBandH =
+            visualTopHand.length > 8 ? topCardH * twoRowFactor : topCardH;
         final humanBandH =
-            visualHumanHand.length > 8 ? humanCardH * 1.12 : humanCardH;
-        final sideBandDepth = sideCardH * 1.12;
+            visualHumanHand.length > 8 ? humanCardH * twoRowFactor : humanCardH;
+        final leftBandDepth =
+            visualLeftHand.length > 8 ? sideCardH * twoRowFactor : sideCardH;
+        final rightBandDepth =
+            visualRightHand.length > 8 ? sideCardH * twoRowFactor : sideCardH;
+        final maxSideDepth = sideCardH * twoRowFactor;
 
-        final topZoneBottom = tableTop + topRimH + topBandH;
-        final bottomZoneTop = tableTop + tableH - bottomRimH - humanBandH;
-        final freeCenterH = (bottomZoneTop - topZoneBottom - 12.0).clamp(124.0, 220.0);
+        final topSpanW = math.min(tableW - 180.0, 5 * topCardW + 4 * cardGap);
+        final humanSpanW =
+            math.min(tableW - 180.0, 5 * humanCardW + 4 * cardGap);
+        final sideSpanH = (tableH - sideVertPad * 2).clamp(140.0, tableH);
 
-        final ringDiameter = math.min(tableW * 0.41, freeCenterH).clamp(124.0, 208.0);
-        final ringRadius = ringDiameter / 2;
+        // Single-source local hand zone rects (0..tableW, 0..tableH)
+        final topHandRect = Rect.fromLTWH(
+          (tableW - topSpanW) / 2,
+          topPad,
+          topSpanW,
+          topBandH,
+        );
+        final humanHandRect = Rect.fromLTWH(
+          (tableW - humanSpanW) / 2,
+          tableH - bottomPad - humanBandH,
+          humanSpanW,
+          humanBandH,
+        );
+        final leftHandRect = Rect.fromLTWH(
+          sidePad,
+          sideVertPad,
+          leftBandDepth,
+          sideSpanH,
+        );
+        final rightHandRect = Rect.fromLTWH(
+          tableW - sidePad - rightBandDepth,
+          sideVertPad,
+          rightBandDepth,
+          sideSpanH,
+        );
+
+        // Single-source 1:1 corner deck rects (each on player's RIGHT hand, matching card size)
+        final leftMaxRight = sidePad + maxSideDepth + 4.0;
+        final rightMaxLeft = tableW - leftMaxRight;
+        final topDeckLeft = math.max(
+          leftMaxRight + 6.0,
+          topHandRect.left - (isTall ? 16.0 : 14.0) - topCardW,
+        );
+        final humanDeckLeft = (humanHandRect.right + 4.0 + rightMaxLeft - humanCardW) / 2;
+
+        final topDeckRect = Rect.fromLTWH(
+          topDeckLeft,
+          topPad,
+          topCardW,
+          topCardH,
+        );
+        final rightDeckRect = Rect.fromLTWH(
+          tableW - sidePad - sideCardH,
+          isTall ? 8.0 : 7.5,
+          sideCardH,
+          sideCardW,
+        );
+        final leftDeckRect = Rect.fromLTWH(
+          sidePad,
+          tableH - (isTall ? 8.0 : 7.5) - sideCardW,
+          sideCardH,
+          sideCardW,
+        );
+        final humanDeckRect = Rect.fromLTWH(
+          humanDeckLeft,
+          tableH - bottomPad - humanCardH,
+          humanCardW,
+          humanCardH,
+        );
+
+        final topZoneBottom = topPad + topBandH;
+        final bottomZoneTop = tableH - bottomPad - humanBandH;
+        final freeCenterH =
+            (bottomZoneTop - topZoneBottom - 12.0).clamp(124.0, 232.0);
+        final freeCenterW =
+            (tableW - 2 * sidePad - leftBandDepth - rightBandDepth - 32.0)
+                .clamp(160.0, tableW);
+
+        // Scheme A: gentle horizontal elliptical dial (w:h ≈ 1.24) with true-circle center needle pod
+        final dialRy = (freeCenterH / 2).clamp(64.0, isTall ? 104.0 : 90.0);
+        final dialRx = math
+            .min(freeCenterW / 2, dialRy * 1.24)
+            .clamp(dialRy * 1.10, isTall ? 132.0 : 114.0);
         final centerX = tableLeft + tableW / 2;
-        // Visually center the dial in the free vertical gap between top hand and taller bottom hand!
-        final centerY = topZoneBottom + 6.0 + freeCenterH / 2;
+        final centerY = tableTop + topZoneBottom + 6.0 + freeCenterH / 2;
 
         void openInfo(PlayerState target, PlayerInfoTab tab) {
           showPlayerInfoDialog(
@@ -507,7 +588,7 @@ class _TabletopBoardState extends State<TabletopBoard>
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            // 1. White-Model Architectural Table Plate + Blueprint Floor + Mats + Smoothly Rotating Bezel Dial
+            // 1. White-Model Architectural Table Plate + Blueprint Floor + Mats + Smoothly Rotating Elliptical Bezel Dial
             Positioned(
               left: tableLeft,
               top: tableTop,
@@ -522,39 +603,22 @@ class _TabletopBoardState extends State<TabletopBoard>
                 builder: (context, animatedAngle, _) {
                   return CustomPaint(
                     painter: _TabletopPainter(
-                      ringDiameter: ringDiameter,
+                      dialRx: dialRx,
+                      dialRy: dialRy,
                       dialCenterYOffset: centerY - (tableTop + tableH / 2),
                       pointerAngle: animatedAngle,
                       isActivePhase: isPointerActive,
                       handMats: [
-                        // Top AI
-                        Rect.fromLTWH(74, topRimH, tableW - 148, topBandH),
-                        // Human (Bottom)
-                        Rect.fromLTWH(
-                          74,
-                          tableH - bottomRimH - humanBandH,
-                          tableW - 148,
-                          humanBandH,
-                        ),
-                        // Left AI
-                        Rect.fromLTWH(27, 48, sideBandDepth, tableH - 108),
-                        // Right AI
-                        Rect.fromLTWH(
-                          tableW - 27 - sideBandDepth,
-                          48,
-                          sideBandDepth,
-                          tableH - 108,
-                        ),
+                        topHandRect,
+                        humanHandRect,
+                        leftHandRect,
+                        rightHandRect,
                       ],
                       deckSlots: [
-                        // Top AI (Seat 2, portrait)
-                        const Rect.fromLTWH(36, 4, 26, 36),
-                        // Right AI (Seat 3, landscape)
-                        Rect.fromLTWH(tableW - 70, 10, 40, 27),
-                        // Left AI (Seat 1, landscape)
-                        Rect.fromLTWH(28, tableH - 42, 40, 27),
-                        // Human (Seat 0, portrait)
-                        Rect.fromLTWH(tableW - 67, tableH - 54, 35, 48),
+                        topDeckRect,
+                        rightDeckRect,
+                        leftDeckRect,
+                        humanDeckRect,
                       ],
                     ),
                   );
@@ -562,76 +626,103 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
 
-            // 2. Rim Status Strips (Station Number Badge + Blessing Button + 10-pip Carrot HP + Starter Flag)
+            // 2. Fixed-Size Two-Row Station Plates hugging each seat's own hand tray (never shrink on starter flag!)
+            // Seat 0 (Human): hugs LEFT edge of Human hand tray
             Positioned(
-              left: tableLeft + tableW * 0.16,
-              top: tableTop + 4,
-              width: tableW * 0.68,
-              child: Center(
-                child: _HorizontalRimStatus(
-                  player: topAi,
-                  stationCode: TabletopBoard.stationMeta[2].$1,
-                  stationColor: TabletopBoard.stationMeta[2].$2,
-                  maxHp: gameState.config.maxHp,
-                  isStarter: gameState.startingPlayerIndex == topAi.seatIndex,
-                  onTapBlessings: () => openInfo(topAi, PlayerInfoTab.blessings),
-                ),
-              ),
-            ),
-            Positioned(
-              left: tableLeft + tableW * 0.14,
-              top: tableTop + tableH - 24,
-              width: tableW * 0.72,
-              child: Center(
-                child: _HorizontalRimStatus(
+              left: tableLeft + leftDeckRect.right + 4,
+              width: (humanHandRect.left - 6 - (leftDeckRect.right + 4))
+                  .clamp(46.0, 120.0),
+              top: tableTop + tableH - bottomPad - humanCardH,
+              height: humanCardH,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _SeatCornerAnchor(
                   player: human,
                   stationCode: TabletopBoard.stationMeta[0].$1,
                   stationColor: TabletopBoard.stationMeta[0].$2,
-                  maxHp: gameState.config.maxHp,
                   isStarter: gameState.startingPlayerIndex == human.seatIndex,
+                  attachSide: _AnchorAttachSide.right,
                   highlight: true,
+                  compact: !isTall,
                   onTapBlessings: () => openInfo(human, PlayerInfoTab.blessings),
                 ),
               ),
             ),
+            // Seat 1 (Left AI): hugs TOP edge of Left AI hand tray
             Positioned(
-              left: tableLeft + 6,
-              top: tableTop + tableH * 0.13,
-              height: tableH * 0.74,
-              child: _VerticalRimStatus(
-                player: leftAi,
-                stationCode: TabletopBoard.stationMeta[1].$1,
-                stationColor: TabletopBoard.stationMeta[1].$2,
-                maxHp: gameState.config.maxHp,
-                isStarter: gameState.startingPlayerIndex == leftAi.seatIndex,
-                onTapBlessings: () => openInfo(leftAi, PlayerInfoTab.blessings),
+              left: tableLeft + sidePad,
+              width: sideCardH,
+              top: tableTop + 7.0,
+              height: (leftHandRect.top - 12.5).clamp(32.0, 60.0),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: _SeatCornerAnchor(
+                  player: leftAi,
+                  stationCode: TabletopBoard.stationMeta[1].$1,
+                  stationColor: TabletopBoard.stationMeta[1].$2,
+                  isStarter: gameState.startingPlayerIndex == leftAi.seatIndex,
+                  attachSide: _AnchorAttachSide.bottom,
+                  compact: !isTall,
+                  onTapBlessings: () =>
+                      openInfo(leftAi, PlayerInfoTab.blessings),
+                ),
               ),
             ),
+            // Seat 2 (Top AI): hugs RIGHT edge of Top AI hand tray
             Positioned(
-              left: tableLeft + tableW - 26,
-              top: tableTop + tableH * 0.13,
-              height: tableH * 0.74,
-              child: _VerticalRimStatus(
-                player: rightAi,
-                stationCode: TabletopBoard.stationMeta[3].$1,
-                stationColor: TabletopBoard.stationMeta[3].$2,
-                maxHp: gameState.config.maxHp,
-                isStarter: gameState.startingPlayerIndex == rightAi.seatIndex,
-                onTapBlessings: () => openInfo(rightAi, PlayerInfoTab.blessings),
+              left: tableLeft + topHandRect.right + 6,
+              width: (rightDeckRect.left - 4 - (topHandRect.right + 6))
+                  .clamp(46.0, 120.0),
+              top: tableTop + topPad,
+              height: topCardH,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _SeatCornerAnchor(
+                  player: topAi,
+                  stationCode: TabletopBoard.stationMeta[2].$1,
+                  stationColor: TabletopBoard.stationMeta[2].$2,
+                  isStarter: gameState.startingPlayerIndex == topAi.seatIndex,
+                  attachSide: _AnchorAttachSide.left,
+                  compact: !isTall,
+                  onTapBlessings: () => openInfo(topAi, PlayerInfoTab.blessings),
+                ),
+              ),
+            ),
+            // Seat 3 (Right AI): hugs BOTTOM edge of Right AI hand tray (lifted off bottom baseline!)
+            Positioned(
+              left: tableLeft + tableW - sidePad - sideCardH,
+              width: sideCardH,
+              top: tableTop + rightHandRect.bottom + 5.5,
+              height:
+                  (tableH - 7.0 - (rightHandRect.bottom + 5.5)).clamp(32.0, 60.0),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: _SeatCornerAnchor(
+                  player: rightAi,
+                  stationCode: TabletopBoard.stationMeta[3].$1,
+                  stationColor: TabletopBoard.stationMeta[3].$2,
+                  isStarter: gameState.startingPlayerIndex == rightAi.seatIndex,
+                  attachSide: _AnchorAttachSide.top,
+                  compact: !isTall,
+                  onTapBlessings: () =>
+                      openInfo(rightAi, PlayerInfoTab.blessings),
+                ),
               ),
             ),
 
-            // 3. Four Corner Deck Stacks — each on the player's RIGHT hand,
+            // 3. Four 1:1 Card-Matched Corner Deck Stacks — each on the player's RIGHT hand,
             // rotated radially outward so card back bottoms face each player:
             // Seat 0 (Bottom/Human): 0°, Seat 1 (Left): 90° CW, Seat 2 (Top): 180°, Seat 3 (Right): 270° CW.
             // If drawPile.first is enchanted, display that enchantment's official card back on top!
             Positioned(
-              left: tableLeft + 36,
-              top: tableTop + 4,
+              left: tableLeft + topDeckRect.left,
+              top: tableTop + topDeckRect.top,
               child: _CornerDeckStack(
                 count: topAi.drawPile.length,
                 alive: topAi.isAlive,
                 quarterTurns: 2,
+                deckWidth: topDeckRect.width,
+                deckHeight: topDeckRect.height,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: topAi.drawPile.isEmpty
                     ? null
@@ -640,12 +731,14 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + tableW - 70,
-              top: tableTop + 10,
+              left: tableLeft + rightDeckRect.left,
+              top: tableTop + rightDeckRect.top,
               child: _CornerDeckStack(
                 count: rightAi.drawPile.length,
                 alive: rightAi.isAlive,
                 quarterTurns: 3,
+                deckWidth: rightDeckRect.width,
+                deckHeight: rightDeckRect.height,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: rightAi.drawPile.isEmpty
                     ? null
@@ -654,12 +747,14 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + 28,
-              top: tableTop + tableH - 42,
+              left: tableLeft + leftDeckRect.left,
+              top: tableTop + leftDeckRect.top,
               child: _CornerDeckStack(
                 count: leftAi.drawPile.length,
                 alive: leftAi.isAlive,
                 quarterTurns: 1,
+                deckWidth: leftDeckRect.width,
+                deckHeight: leftDeckRect.height,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: leftAi.drawPile.isEmpty
                     ? null
@@ -668,13 +763,15 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + tableW - 67,
-              top: tableTop + tableH - 54,
+              left: tableLeft + humanDeckRect.left,
+              top: tableTop + humanDeckRect.top,
               child: _CornerDeckStack(
                 count: human.drawPile.length,
                 alive: human.isAlive,
                 isHuman: true,
                 quarterTurns: 0,
+                deckWidth: humanDeckRect.width,
+                deckHeight: humanDeckRect.height,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: human.drawPile.isEmpty
                     ? null
@@ -683,12 +780,12 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
 
-            // 4. Four Unified Adaptive Stacked Hand Zones (up to 15 cards -> smooth 2-row fan!)
+            // 4. Four Unified Adaptive Stacked Hand Zones (5 flat -> 6..8 overlap -> 9..15 2-row, zero shrink!)
             Positioned(
-              left: tableLeft + 74,
-              top: tableTop + topRimH,
-              width: tableW - 148,
-              height: topBandH,
+              left: tableLeft + topHandRect.left,
+              top: tableTop + topHandRect.top,
+              width: topHandRect.width,
+              height: topHandRect.height,
               child: AnimatedBuilder(
                 animation: _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
@@ -696,6 +793,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cards: visualTopHand,
                   cardWidth: topCardW,
                   cardHeight: topCardH,
+                  cardGap: cardGap,
                   animationSpeed: widget.animationSpeed,
                   hiddenCardId: _hiddenCardIdFor(topAi.id),
                   stagedCardId: _pendingRetrospectCardFor(topAi)?.id,
@@ -705,10 +803,10 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + 74,
-              top: tableTop + tableH - bottomRimH - humanBandH,
-              width: tableW - 148,
-              height: humanBandH,
+              left: tableLeft + humanHandRect.left,
+              top: tableTop + humanHandRect.top,
+              width: humanHandRect.width,
+              height: humanHandRect.height,
               child: AnimatedBuilder(
                 animation: _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
@@ -716,6 +814,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cards: visualHumanHand,
                   cardWidth: humanCardW,
                   cardHeight: humanCardH,
+                  cardGap: cardGap,
                   isHuman: true,
                   animationSpeed: widget.animationSpeed,
                   hideEmptyPlaceholder: () {
@@ -731,10 +830,10 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + 27,
-              top: tableTop + 48,
-              width: sideBandDepth,
-              height: tableH - 108,
+              left: tableLeft + leftHandRect.left,
+              top: tableTop + leftHandRect.top,
+              width: leftHandRect.width,
+              height: leftHandRect.height,
               child: RotatedBox(
                 quarterTurns: 1,
                 child: AnimatedBuilder(
@@ -744,6 +843,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cards: visualLeftHand,
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
+                    cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(leftAi.id),
@@ -755,10 +855,10 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: tableLeft + tableW - 27 - sideBandDepth,
-              top: tableTop + 48,
-              width: sideBandDepth,
-              height: tableH - 108,
+              left: tableLeft + rightHandRect.left,
+              top: tableTop + rightHandRect.top,
+              width: rightHandRect.width,
+              height: rightHandRect.height,
               child: RotatedBox(
                 quarterTurns: 3,
                 child: AnimatedBuilder(
@@ -768,6 +868,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cards: visualRightHand,
                     cardWidth: sideCardW,
                     cardHeight: sideCardH,
+                    cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
                     hiddenCardId: _hiddenCardIdFor(rightAi.id),
@@ -779,10 +880,10 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
 
-            // 5. Central Graphite Dial Liquid-Fill Progress Score Meters
+            // 5. Central Graphite Elliptical Dial Liquid-Fill Progress Score Meters
             Positioned(
               left: centerX - 35,
-              top: centerY - ringRadius * 0.61 - 21,
+              top: centerY - dialRy * 0.60 - 21,
               width: 70,
               child: _CenterScoreNode(
                 player: topAi,
@@ -795,7 +896,7 @@ class _TabletopBoardState extends State<TabletopBoard>
             ),
             Positioned(
               left: centerX - 38,
-              top: centerY + ringRadius * 0.59 - 23,
+              top: centerY + dialRy * 0.58 - 23,
               width: 76,
               child: _CenterScoreNode(
                 player: human,
@@ -807,7 +908,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: centerX - ringRadius * 0.59 - 31,
+              left: centerX - dialRx * 0.60 - 31,
               top: centerY - 21,
               width: 62,
               child: _CenterScoreNode(
@@ -820,7 +921,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               ),
             ),
             Positioned(
-              left: centerX + ringRadius * 0.59 - 31,
+              left: centerX + dialRx * 0.60 - 31,
               top: centerY - 21,
               width: 62,
               child: _CenterScoreNode(
@@ -835,42 +936,10 @@ class _TabletopBoardState extends State<TabletopBoard>
 
             // 5.5. Upright Horizontal Seat Status Badges (above hands, below flight/consume overlays)
             for (final (seatPlayer, handRect) in [
-              (
-                topAi,
-                Rect.fromLTWH(
-                  tableLeft + 74,
-                  tableTop + topRimH,
-                  tableW - 148,
-                  topBandH,
-                ),
-              ),
-              (
-                human,
-                Rect.fromLTWH(
-                  tableLeft + 74,
-                  tableTop + tableH - bottomRimH - humanBandH,
-                  tableW - 148,
-                  humanBandH,
-                ),
-              ),
-              (
-                leftAi,
-                Rect.fromLTWH(
-                  tableLeft + 27,
-                  tableTop + 48,
-                  sideBandDepth,
-                  tableH - 108,
-                ),
-              ),
-              (
-                rightAi,
-                Rect.fromLTWH(
-                  tableLeft + tableW - 27 - sideBandDepth,
-                  tableTop + 48,
-                  sideBandDepth,
-                  tableH - 108,
-                ),
-              ),
+              (topAi, topHandRect.shift(Offset(tableLeft, tableTop))),
+              (human, humanHandRect.shift(Offset(tableLeft, tableTop))),
+              (leftAi, leftHandRect.shift(Offset(tableLeft, tableTop))),
+              (rightAi, rightHandRect.shift(Offset(tableLeft, tableTop))),
             ])
               if (resolveSeatStatus(seatPlayer, gameState) !=
                       SeatStatusKind.none &&
@@ -895,21 +964,26 @@ class _TabletopBoardState extends State<TabletopBoard>
               _buildFlyingCardLayer(
                 flight: _activeFlight!,
                 gameState: gameState,
-                tableLeft: tableLeft,
-                tableTop: tableTop,
-                tableW: tableW,
-                tableH: tableH,
-                topRimH: topRimH,
-                bottomRimH: bottomRimH,
-                topCardW: topCardW,
-                topCardH: topCardH,
-                humanCardW: humanCardW,
-                humanCardH: humanCardH,
-                sideCardW: sideCardW,
-                sideCardH: sideCardH,
-                topBandH: topBandH,
-                humanBandH: humanBandH,
-                sideBandDepth: sideBandDepth,
+                tableOffset: Offset(tableLeft, tableTop),
+                handRects: [
+                  humanHandRect,
+                  leftHandRect,
+                  topHandRect,
+                  rightHandRect,
+                ],
+                deckRects: [
+                  humanDeckRect,
+                  leftDeckRect,
+                  topDeckRect,
+                  rightDeckRect,
+                ],
+                cardSizes: [
+                  Size(humanCardW, humanCardH),
+                  Size(sideCardW, sideCardH),
+                  Size(topCardW, topCardH),
+                  Size(sideCardW, sideCardH),
+                ],
+                cardGap: cardGap,
                 tableCenter: Offset(centerX, centerY),
               ),
 
@@ -922,21 +996,22 @@ class _TabletopBoardState extends State<TabletopBoard>
                 seatIndex: _activeConsumeSeatIndex!,
                 enchantment: _activeConsumeEnchantment!,
                 gameState: gameState,
-                tableLeft: tableLeft,
-                tableTop: tableTop,
+                tableOffset: Offset(tableLeft, tableTop),
                 tableW: tableW,
                 tableH: tableH,
-                topRimH: topRimH,
-                bottomRimH: bottomRimH,
-                topCardW: topCardW,
-                topCardH: topCardH,
-                humanCardW: humanCardW,
-                humanCardH: humanCardH,
-                sideCardW: sideCardW,
-                sideCardH: sideCardH,
-                topBandH: topBandH,
-                humanBandH: humanBandH,
-                sideBandDepth: sideBandDepth,
+                handRects: [
+                  humanHandRect,
+                  leftHandRect,
+                  topHandRect,
+                  rightHandRect,
+                ],
+                cardSizes: [
+                  Size(humanCardW, humanCardH),
+                  Size(sideCardW, sideCardH),
+                  Size(topCardW, topCardH),
+                  Size(sideCardW, sideCardH),
+                ],
+                cardGap: cardGap,
               ),
 
             // 8. Round Discard Overlay (通用本轮弃置如裁军 + 回溯专属翻面退场变体)
@@ -944,21 +1019,26 @@ class _TabletopBoardState extends State<TabletopBoard>
               _buildDiscardLayer(
                 discard: _activeDiscard!,
                 gameState: gameState,
-                tableLeft: tableLeft,
-                tableTop: tableTop,
-                tableW: tableW,
-                tableH: tableH,
-                topRimH: topRimH,
-                bottomRimH: bottomRimH,
-                topCardW: topCardW,
-                topCardH: topCardH,
-                humanCardW: humanCardW,
-                humanCardH: humanCardH,
-                sideCardW: sideCardW,
-                sideCardH: sideCardH,
-                topBandH: topBandH,
-                humanBandH: humanBandH,
-                sideBandDepth: sideBandDepth,
+                tableOffset: Offset(tableLeft, tableTop),
+                handRects: [
+                  humanHandRect,
+                  leftHandRect,
+                  topHandRect,
+                  rightHandRect,
+                ],
+                deckRects: [
+                  humanDeckRect,
+                  leftDeckRect,
+                  topDeckRect,
+                  rightDeckRect,
+                ],
+                cardSizes: [
+                  Size(humanCardW, humanCardH),
+                  Size(sideCardW, sideCardH),
+                  Size(topCardW, topCardH),
+                  Size(sideCardW, sideCardH),
+                ],
+                cardGap: cardGap,
               ),
           ],
         );
@@ -977,126 +1057,144 @@ class _TabletopBoardState extends State<TabletopBoard>
     return null;
   }
 
+  ({
+    Offset center,
+    double width,
+    double height,
+    double angle,
+  }) _resolveSeatCardGeometry({
+    required int seatIndex,
+    required int cardIndex,
+    required int totalCount,
+    required Offset tableOffset,
+    required Rect handRect,
+    required Size cardSize,
+    required double cardGap,
+  }) {
+    final screenHand = handRect.shift(tableOffset);
+    switch (seatIndex) {
+      case 0: // Human bottom
+        final p = _computeHandCardPlacement(
+          index: cardIndex,
+          totalCount: totalCount,
+          maxW: screenHand.width,
+          maxH: screenHand.height,
+          cardWidth: cardSize.width,
+          cardHeight: cardSize.height,
+          cardGap: cardGap,
+          isHuman: true,
+          alignSingleRowToBottom: false,
+        );
+        return (
+          center: Offset(
+            screenHand.left + p.center.dx,
+            screenHand.top + p.center.dy,
+          ),
+          width: p.width,
+          height: p.height,
+          angle: 0.0,
+        );
+      case 1: // Left AI (90° CW)
+        final p = _computeHandCardPlacement(
+          index: cardIndex,
+          totalCount: totalCount,
+          maxW: screenHand.height,
+          maxH: screenHand.width,
+          cardWidth: cardSize.width,
+          cardHeight: cardSize.height,
+          cardGap: cardGap,
+          isHuman: false,
+          alignSingleRowToBottom: true,
+        );
+        return (
+          center: Offset(
+            screenHand.left + (screenHand.width - p.center.dy),
+            screenHand.top + p.center.dx,
+          ),
+          width: p.width,
+          height: p.height,
+          angle: math.pi / 2,
+        );
+      case 2: // Top AI
+        final p = _computeHandCardPlacement(
+          index: cardIndex,
+          totalCount: totalCount,
+          maxW: screenHand.width,
+          maxH: screenHand.height,
+          cardWidth: cardSize.width,
+          cardHeight: cardSize.height,
+          cardGap: cardGap,
+          isHuman: false,
+          alignSingleRowToBottom: false,
+        );
+        return (
+          center: Offset(
+            screenHand.left + p.center.dx,
+            screenHand.top + p.center.dy,
+          ),
+          width: p.width,
+          height: p.height,
+          angle: 0.0,
+        );
+      default: // Right AI (270° CW)
+        final p = _computeHandCardPlacement(
+          index: cardIndex,
+          totalCount: totalCount,
+          maxW: screenHand.height,
+          maxH: screenHand.width,
+          cardWidth: cardSize.width,
+          cardHeight: cardSize.height,
+          cardGap: cardGap,
+          isHuman: false,
+          alignSingleRowToBottom: true,
+        );
+        return (
+          center: Offset(
+            screenHand.left + p.center.dy,
+            screenHand.top + (screenHand.height - p.center.dx),
+          ),
+          width: p.width,
+          height: p.height,
+          angle: -math.pi / 2,
+        );
+    }
+  }
+
   Widget _buildDiscardLayer({
     required _PendingDiscardCard discard,
     required GameState gameState,
-    required double tableLeft,
-    required double tableTop,
-    required double tableW,
-    required double tableH,
-    required double topRimH,
-    required double bottomRimH,
-    required double topCardW,
-    required double topCardH,
-    required double humanCardW,
-    required double humanCardH,
-    required double sideCardW,
-    required double sideCardH,
-    required double topBandH,
-    required double humanBandH,
-    required double sideBandDepth,
+    required Offset tableOffset,
+    required List<Rect> handRects,
+    required List<Rect> deckRects,
+    required List<Size> cardSizes,
+    required double cardGap,
   }) {
-    final player = gameState.players[discard.seatIndex];
+    final seat = discard.seatIndex;
+    final player = gameState.players[seat];
     final visualHand = _visualHandFor(player);
     final cardIdx = visualHand.indexWhere((c) => c.id == discard.card.id);
     if (cardIdx < 0) return const SizedBox.shrink();
 
-    final total = visualHand.length;
-    late final Offset slotCenter;
-    late final Offset deckCenter;
-    late final Offset inwardDir;
-    late final double targetW;
-    late final double targetH;
-    late final double angle;
-
-    switch (discard.seatIndex) {
-      case 0: // Human bottom
-        deckCenter = Offset(tableLeft + tableW - 49.5, tableTop + tableH - 30);
-        inwardDir = const Offset(0, -1);
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + tableH - bottomRimH - humanBandH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: humanBandH,
-          cardWidth: humanCardW,
-          cardHeight: humanCardH,
-          isHuman: true,
-          alignSingleRowToBottom: false,
-        );
-        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        targetW = p.width;
-        targetH = p.height;
-        angle = 0.0;
-        break;
-      case 1: // Left AI
-        deckCenter = Offset(tableLeft + 48, tableTop + tableH - 28.5);
-        inwardDir = const Offset(1, 0);
-        final handLeft = tableLeft + 27;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        slotCenter =
-            Offset(handLeft + (handW - p.center.dy), handTop + p.center.dx);
-        targetW = p.width;
-        targetH = p.height;
-        angle = math.pi / 2;
-        break;
-      case 2: // Top AI
-        deckCenter = Offset(tableLeft + 49, tableTop + 22);
-        inwardDir = const Offset(0, 1);
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + topRimH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: topBandH,
-          cardWidth: topCardW,
-          cardHeight: topCardH,
-          isHuman: false,
-          alignSingleRowToBottom: false,
-        );
-        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        targetW = p.width;
-        targetH = p.height;
-        angle = 0.0;
-        break;
-      default: // Right AI
-        deckCenter = Offset(tableLeft + tableW - 50, tableTop + 23.5);
-        inwardDir = const Offset(-1, 0);
-        final handLeft = tableLeft + tableW - 27 - sideBandDepth;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        slotCenter =
-            Offset(handLeft + p.center.dy, handTop + (handH - p.center.dx));
-        targetW = p.width;
-        targetH = p.height;
-        angle = -math.pi / 2;
-        break;
-    }
+    final geom = _resolveSeatCardGeometry(
+      seatIndex: seat,
+      cardIndex: cardIdx,
+      totalCount: visualHand.length,
+      tableOffset: tableOffset,
+      handRect: handRects[seat],
+      cardSize: cardSizes[seat],
+      cardGap: cardGap,
+    );
+    final slotCenter = geom.center;
+    final deckCenter = deckRects[seat].shift(tableOffset).center;
+    final targetW = geom.width;
+    final targetH = geom.height;
+    final angle = geom.angle;
+    final inwardDir = switch (seat) {
+      0 => const Offset(0, -1),
+      1 => const Offset(1, 0),
+      2 => const Offset(0, 1),
+      _ => const Offset(-1, 0),
+    };
 
     final isRetrospect = discard.isRetrospect;
     final accent = isRetrospect
@@ -1257,21 +1355,12 @@ class _TabletopBoardState extends State<TabletopBoard>
     required int seatIndex,
     required CardEnchantment enchantment,
     required GameState gameState,
-    required double tableLeft,
-    required double tableTop,
+    required Offset tableOffset,
     required double tableW,
     required double tableH,
-    required double topRimH,
-    required double bottomRimH,
-    required double topCardW,
-    required double topCardH,
-    required double humanCardW,
-    required double humanCardH,
-    required double sideCardW,
-    required double sideCardH,
-    required double topBandH,
-    required double humanBandH,
-    required double sideBandDepth,
+    required List<Rect> handRects,
+    required List<Size> cardSizes,
+    required double cardGap,
   }) {
     final player = gameState.players[seatIndex];
     final visualHand = _visualHandFor(player);
@@ -1283,95 +1372,26 @@ class _TabletopBoardState extends State<TabletopBoard>
     final plainCard = rawCard.copyWith(clearEnchantment: true);
     final accent = EndfieldColors.enchantmentColor(enchantment);
 
-    final total = visualHand.length;
-    late final Offset slotCenter;
-    late final Offset showcaseCenter;
-    late final double targetW;
-    late final double targetH;
-    late final double angle;
-
-    switch (seatIndex) {
-      case 0: // Human bottom
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + tableH - bottomRimH - humanBandH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: humanBandH,
-          cardWidth: humanCardW,
-          cardHeight: humanCardH,
-          isHuman: true,
-          alignSingleRowToBottom: false,
-        );
-        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        showcaseCenter = Offset(tableLeft + tableW / 2, handTop + humanBandH / 2 - 20);
-        targetW = p.width;
-        targetH = p.height;
-        angle = 0.0;
-        break;
-      case 1: // Left AI
-        final handLeft = tableLeft + 27;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        slotCenter = Offset(handLeft + (handW - p.center.dy), handTop + p.center.dx);
-        showcaseCenter = Offset(handLeft + handW / 2 + 22, tableTop + tableH / 2);
-        targetW = p.width;
-        targetH = p.height;
-        angle = math.pi / 2;
-        break;
-      case 2: // Top AI
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + topRimH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: topBandH,
-          cardWidth: topCardW,
-          cardHeight: topCardH,
-          isHuman: false,
-          alignSingleRowToBottom: false,
-        );
-        slotCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        showcaseCenter = Offset(tableLeft + tableW / 2, handTop + topBandH / 2 + 20);
-        targetW = p.width;
-        targetH = p.height;
-        angle = 0.0;
-        break;
-      default: // Right AI
-        final handLeft = tableLeft + tableW - 27 - sideBandDepth;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        slotCenter = Offset(handLeft + p.center.dy, handTop + (handH - p.center.dx));
-        showcaseCenter = Offset(handLeft + handW / 2 - 22, tableTop + tableH / 2);
-        targetW = p.width;
-        targetH = p.height;
-        angle = -math.pi / 2;
-        break;
-    }
+    final geom = _resolveSeatCardGeometry(
+      seatIndex: seatIndex,
+      cardIndex: cardIdx,
+      totalCount: visualHand.length,
+      tableOffset: tableOffset,
+      handRect: handRects[seatIndex],
+      cardSize: cardSizes[seatIndex],
+      cardGap: cardGap,
+    );
+    final slotCenter = geom.center;
+    final targetW = geom.width;
+    final targetH = geom.height;
+    final angle = geom.angle;
+    final screenHand = handRects[seatIndex].shift(tableOffset);
+    final showcaseCenter = switch (seatIndex) {
+      0 => Offset(tableOffset.dx + tableW / 2, screenHand.center.dy - 20),
+      1 => Offset(screenHand.center.dx + 22, tableOffset.dy + tableH / 2),
+      2 => Offset(tableOffset.dx + tableW / 2, screenHand.center.dy + 20),
+      _ => Offset(screenHand.center.dx - 22, tableOffset.dy + tableH / 2),
+    };
 
     return AnimatedBuilder(
       animation: _consumeController,
@@ -1455,125 +1475,33 @@ class _TabletopBoardState extends State<TabletopBoard>
   Widget _buildFlyingCardLayer({
     required _FlyingDealCard flight,
     required GameState gameState,
-    required double tableLeft,
-    required double tableTop,
-    required double tableW,
-    required double tableH,
-    required double topRimH,
-    required double bottomRimH,
-    required double topCardW,
-    required double topCardH,
-    required double humanCardW,
-    required double humanCardH,
-    required double sideCardW,
-    required double sideCardH,
-    required double topBandH,
-    required double humanBandH,
-    required double sideBandDepth,
+    required Offset tableOffset,
+    required List<Rect> handRects,
+    required List<Rect> deckRects,
+    required List<Size> cardSizes,
+    required double cardGap,
     required Offset tableCenter,
   }) {
-    final player = gameState.players[flight.seatIndex];
+    final seat = flight.seatIndex;
+    final player = gameState.players[seat];
     final visualHand = _visualHandFor(player);
     final cardIdx = visualHand.indexWhere((c) => c.id == flight.card.id);
     if (cardIdx < 0) return const SizedBox.shrink();
 
-    final int total = visualHand.length;
-    late final Offset startCenter;
-    late final Offset endCenter;
-    late final double targetW;
-    late final double targetH;
-    late final double targetAngle;
-
-    switch (flight.seatIndex) {
-      case 0: // Human (Bottom) — portrait deck at bottom-right
-        startCenter = Offset(tableLeft + tableW - 49.5, tableTop + tableH - 30);
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + tableH - bottomRimH - humanBandH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: humanBandH,
-          cardWidth: humanCardW,
-          cardHeight: humanCardH,
-          isHuman: true,
-          alignSingleRowToBottom: false,
-        );
-        endCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        targetW = p.width;
-        targetH = p.height;
-        targetAngle = 0.0;
-        break;
-      case 1: // Left AI — landscape deck at bottom-left, hand rotated 90° CW
-        startCenter = Offset(tableLeft + 48, tableTop + tableH - 28.5);
-        final handLeft = tableLeft + 27;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        // 90° CW map: (cx, cy) -> (handW - cy, cx)
-        endCenter = Offset(
-          handLeft + (handW - p.center.dy),
-          handTop + p.center.dx,
-        );
-        targetW = p.width;
-        targetH = p.height;
-        targetAngle = math.pi / 2;
-        break;
-      case 2: // Top AI — portrait deck at top-left (180° rotated)
-        startCenter = Offset(tableLeft + 49, tableTop + 22);
-        final handLeft = tableLeft + 74;
-        final handTop = tableTop + topRimH;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: tableW - 148,
-          maxH: topBandH,
-          cardWidth: topCardW,
-          cardHeight: topCardH,
-          isHuman: false,
-          alignSingleRowToBottom: false,
-        );
-        endCenter = Offset(handLeft + p.center.dx, handTop + p.center.dy);
-        targetW = p.width;
-        targetH = p.height;
-        targetAngle = 0.0;
-        break;
-      default: // Right AI (seat 3) — landscape deck at top-right, hand rotated 270° CW
-        startCenter = Offset(tableLeft + tableW - 50, tableTop + 23.5);
-        final handLeft = tableLeft + tableW - 27 - sideBandDepth;
-        final handTop = tableTop + 48;
-        final handW = sideBandDepth;
-        final handH = tableH - 108;
-        final p = _computeHandCardPlacement(
-          index: cardIdx,
-          totalCount: total,
-          maxW: handH,
-          maxH: handW,
-          cardWidth: sideCardW,
-          cardHeight: sideCardH,
-          isHuman: false,
-          alignSingleRowToBottom: true,
-        );
-        // 270° CW map: (cx, cy) -> (cy, handH - cx)
-        endCenter = Offset(
-          handLeft + p.center.dy,
-          handTop + (handH - p.center.dx),
-        );
-        targetW = p.width;
-        targetH = p.height;
-        targetAngle = -math.pi / 2;
-        break;
-    }
+    final geom = _resolveSeatCardGeometry(
+      seatIndex: seat,
+      cardIndex: cardIdx,
+      totalCount: visualHand.length,
+      tableOffset: tableOffset,
+      handRect: handRects[seat],
+      cardSize: cardSizes[seat],
+      cardGap: cardGap,
+    );
+    final startCenter = deckRects[seat].shift(tableOffset).center;
+    final endCenter = geom.center;
+    final targetW = geom.width;
+    final targetH = geom.height;
+    final targetAngle = geom.angle;
 
     // Pull Bezier midpoint gently toward table center for a natural table-skim curve.
     final mid = Offset.lerp(startCenter, endCenter, 0.5)!;
@@ -1654,7 +1582,8 @@ class _TabletopBoardState extends State<TabletopBoard>
 
 class _TabletopPainter extends CustomPainter {
   const _TabletopPainter({
-    required this.ringDiameter,
+    required this.dialRx,
+    required this.dialRy,
     required this.dialCenterYOffset,
     required this.pointerAngle,
     required this.isActivePhase,
@@ -1662,7 +1591,8 @@ class _TabletopPainter extends CustomPainter {
     required this.deckSlots,
   });
 
-  final double ringDiameter;
+  final double dialRx;
+  final double dialRy;
   final double dialCenterYOffset;
   final double pointerAngle;
   final bool isActivePhase;
@@ -1712,7 +1642,9 @@ class _TabletopPainter extends CustomPainter {
     final outerRect = Offset.zero & size;
     final innerRect = Rect.fromLTWH(5, 5, size.width - 10, size.height - 10);
     final center = Offset(size.width / 2, size.height / 2 + dialCenterYOffset);
-    final radius = ringDiameter / 2;
+    final rx = dialRx;
+    final ry = dialRy;
+    final minR = math.min(rx, ry);
 
     // 1. Soft architectural elevation shadow & outer chassis plate
     canvas.drawRect(
@@ -1738,13 +1670,19 @@ class _TabletopPainter extends CustomPainter {
       }
     }
 
-    // 2b. Subtle concentric blueprint locator rings radiating from dial center
+    // 2b. Subtle concentric blueprint locator ellipses radiating from dial center
     final locatorRingPaint = Paint()
       ..color = const Color(0xFF152331).withValues(alpha: 0.055)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.85;
-    canvas.drawCircle(center, radius + 28, locatorRingPaint);
-    canvas.drawCircle(center, radius + 68, locatorRingPaint);
+    canvas.drawOval(
+      Rect.fromCenter(center: center, width: (rx + 28) * 2, height: (ry + 24) * 2),
+      locatorRingPaint,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: center, width: (rx + 68) * 2, height: (ry + 58) * 2),
+      locatorRingPaint,
+    );
 
     // 2c. Four 45° diagonal dashed sightlines connecting dial to corners
     final sightlinePaint = Paint()
@@ -1755,9 +1693,13 @@ class _TabletopPainter extends CustomPainter {
     for (int i = 0; i < 4; i++) {
       final a = math.pi / 4 + i * (math.pi / 2);
       final dir = Offset(math.cos(a), math.sin(a));
+      final start = Offset(
+        center.dx + math.cos(a) * (rx + 11),
+        center.dy + math.sin(a) * (ry + 11),
+      );
       _drawDashedLine(
         canvas,
-        center + dir * (radius + 11),
+        start,
         center + dir * outerSightLen,
         sightlinePaint,
         dash: 5.0,
@@ -1864,47 +1806,62 @@ class _TabletopPainter extends CustomPainter {
       Paint()..color = EndfieldColors.yellow,
     );
 
-    // 4. Upgraded Center Dial: dual-ring precision bezel + quadrant ticks + dynamic active-seat arc
-    canvas.drawCircle(
-      center,
-      radius + 7,
+    // 4. Upgraded Center Elliptical Dial (Scheme A): dual-ring precision bezel + elliptical ticks + true-circle needle pod
+    final shadowOval = Rect.fromCenter(
+      center: center,
+      width: (rx + 7) * 2,
+      height: (ry + 7) * 2,
+    );
+    final collarOval = Rect.fromCenter(
+      center: center,
+      width: (rx + 5.5) * 2,
+      height: (ry + 5.5) * 2,
+    );
+    final coreOval = Rect.fromCenter(
+      center: center,
+      width: rx * 2,
+      height: ry * 2,
+    );
+    final innerOval = Rect.fromCenter(
+      center: center,
+      width: rx * 0.84 * 2,
+      height: ry * 0.84 * 2,
+    );
+
+    canvas.drawOval(
+      shadowOval,
       Paint()
         ..color = const Color(0x20152331)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
     // Outer metallic-drafting bezel collar
-    canvas.drawCircle(
-      center,
-      radius + 5.5,
+    canvas.drawOval(
+      collarOval,
       Paint()..color = const Color(0xFFDFE3E6),
     );
-    canvas.drawCircle(
-      center,
-      radius + 5.5,
+    canvas.drawOval(
+      collarOval,
       Paint()
         ..color = const Color(0xFF8C97A3)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9,
     );
     // Main graphite dial core
-    canvas.drawCircle(
-      center,
-      radius,
+    canvas.drawOval(
+      coreOval,
       Paint()..color = EndfieldColors.dialDark,
     );
-    canvas.drawCircle(
-      center,
-      radius,
+    canvas.drawOval(
+      coreOval,
       Paint()
         ..color = EndfieldColors.ink
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
 
-    // Faint inner compass ring & 4 diagonal quadrant dividers separating the 4 score nodes
-    canvas.drawCircle(
-      center,
-      radius * 0.84,
+    // Faint inner compass ellipse & 4 diagonal quadrant dividers separating the 4 score nodes
+    canvas.drawOval(
+      innerOval,
       Paint()
         ..color = EndfieldColors.dialRule.withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
@@ -1916,39 +1873,55 @@ class _TabletopPainter extends CustomPainter {
     for (int i = 0; i < 4; i++) {
       final a = math.pi / 4 + i * (math.pi / 2);
       canvas.drawLine(
-        center + Offset(math.cos(a), math.sin(a)) * (radius * 0.25),
-        center + Offset(math.cos(a), math.sin(a)) * (radius * 0.84),
+        center + Offset(math.cos(a), math.sin(a)) * (minR * 0.25),
+        Offset(
+          center.dx + math.cos(a) * rx * 0.84,
+          center.dy + math.sin(a) * ry * 0.84,
+        ),
         quadPaint,
       );
     }
 
-    // 36 fine perimeter instrument ticks with 4 major cardinal yellow ticks
+    // 36 fine perimeter instrument ticks pointing inward along the exact ellipse normal
     final tickPaint = Paint()
       ..color = EndfieldColors.dialRule
       ..strokeWidth = 1.0;
+    final majorTickPaint = Paint()
+      ..color = EndfieldColors.yellow
+      ..strokeWidth = 1.4;
     for (int i = 0; i < 36; i++) {
       final a = (i / 36) * 2 * math.pi;
       final isMajor = i % 9 == 0;
-      final r1 = radius - (isMajor ? 8 : 4.5);
-      final r2 = radius - 2;
+      final cosA = math.cos(a);
+      final sinA = math.sin(a);
+      final px = center.dx + cosA * rx;
+      final py = center.dy + sinA * ry;
+      // Outward normal of ellipse (x/rx)^2 + (y/ry)^2 = 1 is proportional to (cosA/rx, sinA/ry)
+      var nx = cosA / rx;
+      var ny = sinA / ry;
+      final nLen = math.sqrt(nx * nx + ny * ny);
+      nx /= nLen;
+      ny /= nLen;
+      final tickLen = isMajor ? 6.5 : 3.5;
       canvas.drawLine(
-        Offset(center.dx + math.cos(a) * r1, center.dy + math.sin(a) * r1),
-        Offset(center.dx + math.cos(a) * r2, center.dy + math.sin(a) * r2),
-        isMajor
-            ? (Paint()
-              ..color = EndfieldColors.yellow
-              ..strokeWidth = 1.4)
-            : tickPaint,
+        Offset(px - nx * 2.0, py - ny * 2.0),
+        Offset(px - nx * (2.0 + tickLen), py - ny * (2.0 + tickLen)),
+        isMajor ? majorTickPaint : tickPaint,
       );
     }
 
-    // Dynamic highlighted bezel arc smoothly tracking pointerAngle!
+    // Dynamic highlighted bezel arc smoothly tracking pointerAngle along the elliptical rim!
     const arcSweep = 1.18; // ~68° sector highlight
     final arcColor = isActivePhase
         ? EndfieldColors.yellow
         : const Color(0xFF5CB8CC).withValues(alpha: 0.82);
+    final arcRect = Rect.fromCenter(
+      center: center,
+      width: (rx + 2.8) * 2,
+      height: (ry + 2.8) * 2,
+    );
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius + 2.8),
+      arcRect,
       pointerAngle - arcSweep / 2,
       arcSweep,
       false,
@@ -1959,7 +1932,7 @@ class _TabletopPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius + 2.8),
+      arcRect,
       pointerAngle - arcSweep / 2,
       arcSweep,
       false,
@@ -1970,8 +1943,8 @@ class _TabletopPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Inner dashed orbit & rotating yellow compass needle
-    final innerR = radius * 0.16;
+    // True-circle inner dashed orbit & rotating yellow compass needle
+    final innerR = minR * 0.16;
     const segments = 14;
     final dashPaint = Paint()
       ..color = EndfieldColors.yellow.withValues(alpha: 0.55)
@@ -2011,7 +1984,8 @@ class _TabletopPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TabletopPainter oldDelegate) =>
-      oldDelegate.ringDiameter != ringDiameter ||
+      oldDelegate.dialRx != dialRx ||
+      oldDelegate.dialRy != dialRy ||
       oldDelegate.dialCenterYOffset != dialCenterYOffset ||
       oldDelegate.pointerAngle != pointerAngle ||
       oldDelegate.isActivePhase != isActivePhase ||
@@ -2028,162 +2002,118 @@ class _TabletopPainter extends CustomPainter {
   }
 }
 
-class _HorizontalRimStatus extends StatelessWidget {
-  const _HorizontalRimStatus({
+enum _AnchorAttachSide { top, bottom, left, right }
+
+class _SeatCornerAnchor extends StatelessWidget {
+  const _SeatCornerAnchor({
     required this.player,
     required this.stationCode,
     required this.stationColor,
-    required this.maxHp,
     required this.isStarter,
+    required this.attachSide,
     required this.onTapBlessings,
     this.highlight = false,
+    this.compact = false,
   });
 
   final PlayerState player;
   final String stationCode;
   final Color stationColor;
-  final int maxHp;
   final bool isStarter;
+  final _AnchorAttachSide attachSide;
   final VoidCallback onTapBlessings;
   final bool highlight;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: onTapBlessings,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: player.isAlive ? stationColor : EndfieldColors.bgSubtle,
-              border: Border.all(color: EndfieldColors.ink, width: 1.0),
-            ),
-            child: Text(
-              stationCode,
-              style: const TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w900,
-                color: EndfieldColors.ink,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        _BlessingIconChip(
-          count: player.blessings.length,
-          onTap: onTapBlessings,
-          highlight: highlight,
-        ),
-        const SizedBox(width: 6),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (int i = 0; i < maxHp; i++)
-              Container(
-                width: highlight ? 9.5 : 7.5,
-                height: highlight ? 12 : 9.5,
-                margin: const EdgeInsets.symmetric(horizontal: 1.3),
-                decoration: BoxDecoration(
-                  color: i < player.hp
-                      ? EndfieldColors.magenta
-                      : const Color(0xFFDCDFD9),
-                  border: Border.all(
-                    color: i < player.hp
-                        ? EndfieldColors.ink
-                        : const Color(0xFFB5BCBA),
-                    width: 0.7,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(width: 5),
-        if (isStarter)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            color: EndfieldColors.yellow,
-            child: const Icon(Icons.flag, size: 10, color: EndfieldColors.ink),
-          ),
-      ],
+    final accent = player.isAlive ? stationColor : EndfieldColors.borderBright;
+    final thin = BorderSide(
+      color: highlight ? EndfieldColors.ink : EndfieldColors.border,
+      width: highlight ? 1.0 : 0.85,
     );
-  }
-}
+    final edge = BorderSide(color: accent, width: 2.2);
 
-class _VerticalRimStatus extends StatelessWidget {
-  const _VerticalRimStatus({
-    required this.player,
-    required this.stationCode,
-    required this.stationColor,
-    required this.maxHp,
-    required this.isStarter,
-    required this.onTapBlessings,
-  });
-
-  final PlayerState player;
-  final String stationCode;
-  final Color stationColor;
-  final int maxHp;
-  final bool isStarter;
-  final VoidCallback onTapBlessings;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        GestureDetector(
-          onTap: onTapBlessings,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: player.isAlive ? stationColor : EndfieldColors.bgSubtle,
-              border: Border.all(color: EndfieldColors.ink, width: 1.0),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: GestureDetector(
+        onTap: onTapBlessings,
+        child: Container(
+          constraints: BoxConstraints(minWidth: compact ? 42 : 46),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 3.5 : 4.0,
+            vertical: compact ? 2.5 : 3.0,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.94),
+            border: Border(
+              top: attachSide == _AnchorAttachSide.top ? edge : thin,
+              bottom: attachSide == _AnchorAttachSide.bottom ? edge : thin,
+              left: attachSide == _AnchorAttachSide.left ? edge : thin,
+              right: attachSide == _AnchorAttachSide.right ? edge : thin,
             ),
-            child: Text(
-              stationCode,
-              style: const TextStyle(
-                fontSize: 8.5,
-                fontWeight: FontWeight.w900,
-                color: EndfieldColors.ink,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 3.5 : 4.0,
+                      vertical: 1.0,
+                    ),
+                    decoration: BoxDecoration(
+                      color: player.isAlive
+                          ? stationColor
+                          : EndfieldColors.bgSubtle,
+                      border: Border.all(color: EndfieldColors.ink, width: 0.9),
+                    ),
+                    child: Text(
+                      stationCode,
+                      style: TextStyle(
+                        fontSize: compact ? 8.5 : 9.0,
+                        fontWeight: FontWeight.w900,
+                        color: EndfieldColors.ink,
+                        height: 1.05,
+                      ),
+                    ),
+                  ),
+                  if (isStarter) ...[
+                    const SizedBox(width: 2.5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2.5,
+                        vertical: 1.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: EndfieldColors.yellow,
+                        border: Border.all(
+                          color: EndfieldColors.ink,
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.flag,
+                        size: compact ? 8.5 : 9.5,
+                        color: EndfieldColors.ink,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ),
+              SizedBox(height: compact ? 2.0 : 2.5),
+              _BlessingIconChip(
+                count: player.blessings.length,
+                onTap: onTapBlessings,
+                highlight: highlight,
+                compact: true,
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 4),
-        _BlessingIconChip(
-          count: player.blessings.length,
-          onTap: onTapBlessings,
-          compact: true,
-        ),
-        const SizedBox(height: 4),
-        for (int i = 0; i < maxHp; i++)
-          Container(
-            width: 11,
-            height: 6,
-            margin: const EdgeInsets.symmetric(vertical: 1.2),
-            decoration: BoxDecoration(
-              color: i < player.hp
-                  ? EndfieldColors.magenta
-                  : const Color(0xFFDCDFD9),
-              border: Border.all(
-                color: i < player.hp
-                    ? EndfieldColors.ink
-                    : const Color(0xFFB5BCBA),
-                width: 0.6,
-              ),
-            ),
-          ),
-        if (isStarter) ...[
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.all(2),
-            color: EndfieldColors.yellow,
-            child: const Icon(Icons.flag, size: 9, color: EndfieldColors.ink),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }
@@ -2244,6 +2174,8 @@ class _CornerDeckStack extends StatefulWidget {
     required this.count,
     required this.alive,
     required this.quarterTurns,
+    required this.deckWidth,
+    required this.deckHeight,
     this.isHuman = false,
     this.animationSpeed = AnimationSpeed.normal,
     this.topEnchantment,
@@ -2253,6 +2185,8 @@ class _CornerDeckStack extends StatefulWidget {
   final int count;
   final bool alive;
   final int quarterTurns;
+  final double deckWidth;
+  final double deckHeight;
   final bool isHuman;
   final AnimationSpeed animationSpeed;
   final CardEnchantment? topEnchantment;
@@ -2300,13 +2234,8 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
     final ench = widget.count > 0 ? widget.topEnchantment : null;
     final enchColor =
         ench != null ? EndfieldColors.enchantmentColor(ench) : null;
-    final isVertical = widget.quarterTurns.isEven;
-    final deckW = isVertical
-        ? (isHuman ? 35.0 : 26.0)
-        : (isHuman ? 48.0 : 40.0);
-    final deckH = isVertical
-        ? (isHuman ? 48.0 : 36.0)
-        : (isHuman ? 35.0 : 27.0);
+    final deckW = widget.deckWidth;
+    final deckH = widget.deckHeight;
 
     return GestureDetector(
       onTap: widget.onTap,
@@ -2471,16 +2400,23 @@ _HandCardPlacement _computeHandCardPlacement({
   required double maxH,
   required double cardWidth,
   required double cardHeight,
+  required double cardGap,
   required bool isHuman,
   required bool alignSingleRowToBottom,
 }) {
   const maxPerRow = 8;
+  const maxUnoverlapped = 5;
+  const rowOffsetRatio = 0.26;
+
   final row1Count = math.min(totalCount, maxPerRow);
   final row2Count = math.max(0, totalCount - maxPerRow);
   final hasTwoRows = row2Count > 0;
-  final effCardW = hasTwoRows ? cardWidth * 0.86 : cardWidth;
-  final effCardH = hasTwoRows ? cardHeight * 0.84 : cardHeight;
-  final rowOffset = effCardH * 0.28;
+
+  // Never shrink cards as hand grows; instead overlap 6..8 right-over-left inside 5-card span
+  // and open a centered 2nd row at card 9+.
+  final effCardW = cardWidth;
+  final effCardH = cardHeight;
+  final rowOffset = effCardH * rowOffsetRatio;
 
   final double row1Top = hasTwoRows
       ? ((maxH - (effCardH + rowOffset)) / 2).clamp(0.0, maxH)
@@ -2489,12 +2425,17 @@ _HandCardPlacement _computeHandCardPlacement({
           : 0.0);
   final double row2Top = row1Top + rowOffset;
 
+  final flatSpan = math.min(
+    maxW,
+    maxUnoverlapped * effCardW + (maxUnoverlapped - 1) * cardGap,
+  );
+
   double computeStep(int count) {
     if (count <= 1) return 0;
-    final normalStep = effCardW + 4.0;
+    final normalStep = effCardW + cardGap;
     final neededNormalW = effCardW + (count - 1) * normalStep;
-    if (neededNormalW <= maxW) return normalStep;
-    final fitStep = (maxW - effCardW) / (count - 1);
+    if (neededNormalW <= flatSpan + 0.01) return normalStep;
+    final fitStep = (flatSpan - effCardW) / (count - 1);
     return fitStep.clamp(effCardW * 0.42, normalStep);
   }
 
@@ -2510,7 +2451,9 @@ _HandCardPlacement _computeHandCardPlacement({
     );
   } else {
     final j = index - maxPerRow;
-    final step2 = computeStep(row2Count);
+    // Match Row 1's 8-card overlap cadence from card 2 onward so Row 2 (max 7 cards)
+    // always stays strictly narrower than Row 1 with clean tiered flanks.
+    final step2 = computeStep(maxPerRow);
     final width2 = row2Count > 0 ? (effCardW + (row2Count - 1) * step2) : 0.0;
     final startX2 = ((maxW - width2) / 2).clamp(0.0, maxW);
     return _HandCardPlacement(
@@ -2528,6 +2471,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
     required this.cards,
     required this.cardWidth,
     required this.cardHeight,
+    this.cardGap = 4.0,
     this.isHuman = false,
     this.animationSpeed = AnimationSpeed.normal,
     this.hideEmptyPlaceholder = false,
@@ -2542,6 +2486,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final List<PlayingCard> cards;
   final double cardWidth;
   final double cardHeight;
+  final double cardGap;
   final bool isHuman;
   final AnimationSpeed animationSpeed;
   final bool hideEmptyPlaceholder;
@@ -2587,6 +2532,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
               maxH: maxH,
               cardWidth: cardWidth,
               cardHeight: cardHeight,
+              cardGap: cardGap,
               isHuman: isHuman,
               alignSingleRowToBottom: alignSingleRowToBottom,
             ),
