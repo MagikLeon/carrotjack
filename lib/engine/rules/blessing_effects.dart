@@ -687,8 +687,81 @@ class BlessingEffects {
   }
 
   // =========================================================================
-  // HOOK 3: ON CARD KEPT IN HAND (after 回溯 decision, if any)
+  // HOOK 3A: ON BEFORE DRAW (before removing any card from drawPile)
+  // Place pre-draw interceptors / deck-selection effects here (e.g. 入伍检查).
+  // =========================================================================
+  static ({List<PlayerState> players, bool intercepted}) onBeforeDraw({
+    required List<PlayerState> players,
+    required int playerIndex,
+    required BlessingRuntime rt,
+  }) {
+    final all = [...players];
+    final p = all[playerIndex];
+
+    // 入伍检查：若牌库有 ≥ 12 张牌（且当前剩余可抽 ≥ 3 张），查看 3 张选 1 张抽
+    if (p.hasBlessing(BlessingId.ruWuJianCha) &&
+        p.permanentDeck.length >= 12 &&
+        p.drawPile.length >= 3) {
+      final candidates = p.drawPile.take(3).toList();
+      final interaction = PendingInteraction(
+        id: rt.nextInteractionId(),
+        kind: PendingInteractionKind.enlistmentInspect,
+        title: '入伍检查：选择 1 张抽入手牌',
+        subtitle: '从牌库顶 3 张中选择 1 张作为本回合抽到的牌，其余返回牌库。',
+        cardCandidates: candidates,
+      );
+      all[playerIndex] = p.copyWith(
+        pendingInteractions: [...p.pendingInteractions, interaction],
+      );
+      return (players: all, intercepted: true);
+    }
+
+    return (players: all, intercepted: false);
+  }
+
+  // =========================================================================
+  // HOOK 3B: ON CARD REVEALED (drawn from drawPile, before entering hand/scoring)
+  // Place reveal-time interceptors / pre-hand modifiers here (e.g. 附术·回溯).
+  // =========================================================================
+  static ({List<PlayerState> players, PlayingCard card, bool intercepted})
+      onCardRevealed({
+    required List<PlayerState> players,
+    required int playerIndex,
+    required PlayingCard drawnCard,
+    required BlessingRuntime rt,
+  }) {
+    final all = [...players];
+    final p = all[playerIndex];
+
+    // 回溯：抽到时可选择丢弃（先发抽牌预览事件让卡牌飞至手牌位，再进入决策）
+    if (drawnCard.enchantment == CardEnchantment.retrospect) {
+      final interaction = PendingInteraction(
+        id: rt.nextInteractionId(),
+        kind: PendingInteractionKind.retrospectDiscard,
+        title: '附术·回溯',
+        subtitle:
+            '抽到了 ${drawnCard.suit.symbol}${drawnCard.displayLabel}，是否丢弃这张牌？',
+        cardCandidates: [drawnCard],
+      );
+      all[playerIndex] = p.copyWith(
+        pendingInteractions: [...p.pendingInteractions, interaction],
+      );
+      emitRetrospectDrawPreview(all[playerIndex], drawnCard, rt);
+      return (players: all, card: drawnCard, intercepted: true);
+    }
+
+    return (players: all, card: drawnCard, intercepted: false);
+  }
+
+  // =========================================================================
+  // HOOK 3C: ON CARD ENTERED HAND (after card enters hand & scores, before bust)
   // Returns updated players list because 「忌惮」 raises ALL players' round limit.
+  // Sub-stages:
+  //   1. _enterHandAndEmitDraw: add card to hand, apply 裁军, emit cardDraw delta
+  //   2. _applyDrawEnchantments: one-shot draw enchantments (黄金 / 王国)
+  //   3. _applyOnDrawBlessings: all on-draw blessings
+  //   4. _evaluateBustHooks: 3-tier bust evaluation (数值修正 -> 强制防爆 -> 爆牌落锁)
+  //   5. Hand-limit auto-stand (15 cards)
   // =========================================================================
   static List<PlayerState> onCardEnteredHand({
     required List<PlayerState> players,
@@ -700,18 +773,59 @@ class BlessingEffects {
     var p = all[playerIndex];
     final previousHand = p.hand;
     final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
+    final rawEnchantment = drawnCard.enchantment;
+
+    // Sub-stage 1: Enter hand, apply 裁军, emit cardDraw point delta
+    p = _enterHandAndEmitDraw(p, drawnCard, rt);
+
+    // Sub-stage 2: One-shot draw enchantments (黄金 / 王国)
+    final enchRes = _applyDrawEnchantments(p, drawnCard, rawEnchantment, rt);
+    p = enchRes.player;
+    final card = enchRes.card;
+
+    // Sub-stage 3: On-draw blessings (may modify all players via 忌惮)
+    all[playerIndex] = p;
+    final afterBlessings = _applyOnDrawBlessings(
+      players: all,
+      playerIndex: playerIndex,
+      drawnCard: card,
+      previousHand: previousHand,
+      previousLastCard: previousLastCard,
+      rt: rt,
+    );
+    p = afterBlessings[playerIndex];
+
+    // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
+    p = _evaluateBustHooks(p, rt);
+
+    // Sub-stage 5: Hand limit cap (if reached 15 cards & not 裁军, auto-stand)
+    if (!p.busted &&
+        !p.hasBlessing(BlessingId.caiJun) &&
+        p.hand.length >= rt.config.defaultHandLimit) {
+      p = p.copyWith(stood: true);
+      p = _appendLog(p, '达到手牌上限，自动停牌');
+    }
+
+    afterBlessings[playerIndex] = p;
+    return afterBlessings;
+  }
+
+  /// Sub-stage 1 of [onCardEnteredHand]: adds [drawnCard] to hand, enforces 「裁军」,
+  /// and emits the initial `cardDraw` score delta event before draw blessings run.
+  static PlayerState _enterHandAndEmitDraw(
+    PlayerState player,
+    PlayingCard drawnCard,
+    BlessingRuntime rt,
+  ) {
+    var p = player;
     final prevLimit = p.pointLimit(rt.config.defaultPointLimit);
     final prevScore = ScoreCalculator.evaluate(
-      hand: previousHand,
+      hand: p.hand,
       pointLimit: prevLimit,
       pointAdjustment: p.roundPointAdjustment,
     ).currentPoints;
 
-    var card = drawnCard;
-    final rawEnchantment = card.enchantment;
-
-    // 1. Add card to hand first & emit the card-draw point delta event so UI flashes "+X" first!
-    var nextHand = [...p.hand, card];
+    var nextHand = [...p.hand, drawnCard];
     var nextDiscarded = [...p.discardedThisRound];
     PlayingCard? caiJunDropped;
     if (p.hasBlessing(BlessingId.caiJun) && nextHand.length > 3) {
@@ -731,7 +845,7 @@ class BlessingEffects {
       rt: rt,
       player: p,
       timing: TriggerTiming.cardDraw,
-      sourceName: '抽牌 ${card.suit.symbol}${card.displayLabel}',
+      sourceName: '抽牌 ${drawnCard.suit.symbol}${drawnCard.displayLabel}',
       sourceSubtitle: '新抽手牌',
       effects: [
         TriggerEffectItem(
@@ -762,14 +876,27 @@ class BlessingEffects {
         effects: [
           TriggerEffectItem(
             icon: TriggerEffectIcon.card,
-            label: '丢弃第 1 张手牌 ${caiJunDropped.suit.symbol}${caiJunDropped.displayLabel}',
+            label:
+                '丢弃第 1 张手牌 ${caiJunDropped.suit.symbol}${caiJunDropped.displayLabel}',
           ),
         ],
         overrideBusted: false,
       );
     }
 
-    // 2. Enchantments on draw (黄金 / 王国 are one-shot and stripped permanently)
+    return p;
+  }
+
+  /// Sub-stage 2 of [onCardEnteredHand]: resolves one-shot draw enchantments (黄金 / 王国).
+  static ({PlayerState player, PlayingCard card}) _applyDrawEnchantments(
+    PlayerState player,
+    PlayingCard drawnCard,
+    CardEnchantment? rawEnchantment,
+    BlessingRuntime rt,
+  ) {
+    var p = player;
+    var card = drawnCard;
+
     if (rawEnchantment == CardEnchantment.gold) {
       final prevGold = p.gold;
       p = addGold(p, 5, reason: '附术·黄金');
@@ -815,6 +942,22 @@ class BlessingEffects {
         overrideBusted: false,
       );
     }
+
+    return (player: p, card: card);
+  }
+
+  /// Sub-stage 3 of [onCardEnteredHand]: resolves all on-draw blessings in order.
+  static List<PlayerState> _applyOnDrawBlessings({
+    required List<PlayerState> players,
+    required int playerIndex,
+    required PlayingCard drawnCard,
+    required List<PlayingCard> previousHand,
+    required PlayingCard? previousLastCard,
+    required BlessingRuntime rt,
+  }) {
+    final all = [...players];
+    var p = all[playerIndex];
+    var card = drawnCard;
 
     // 3. 换血：数字牌 <5 得 1 金；≥5 使该牌点数 -1
     if (p.hasBlessing(BlessingId.huanXue) && card.isNumberCard) {
@@ -1339,21 +1482,15 @@ class BlessingEffects {
       );
     }
 
-    // 18. Check Bust & Bust-Prevention / Bust-Trigger Hooks
-    p = _evaluateBustHooks(p, rt);
-
-    // 19. Hand limit cap (if reached 15 cards & not 裁军, auto-stand)
-    if (!p.busted &&
-        !p.hasBlessing(BlessingId.caiJun) &&
-        p.hand.length >= rt.config.defaultHandLimit) {
-      p = p.copyWith(stood: true);
-      p = _appendLog(p, '达到手牌上限，自动停牌');
-    }
-
     all[playerIndex] = p;
     return all;
   }
 
+  /// Sub-stage 4 of [onCardEnteredHand]: 3-tier bust evaluation with an irreversible
+  /// bust lock at Tier 3 (so later limit buffs like 「忌惮」 never un-bust locked seats):
+  /// - Tier 1 (数值修正层): adjusts limit/stats and re-evaluates score; specific before general (暴君 -> 复生).
+  /// - Tier 2 (强制防爆兜底层): explicitly prevents bust & rewrites score; conditional before unconditional (7的挽歌 -> 命结).
+  /// - Tier 3 (确认爆牌落锁 + 爆牌后遗言层): marks `busted = true, stood = true` permanently.
   static PlayerState _evaluateBustHooks(PlayerState p, BlessingRuntime rt) {
     var cur = p;
     int limit = cur.pointLimit(rt.config.defaultPointLimit);
@@ -1365,7 +1502,9 @@ class BlessingEffects {
 
     if (!score.isBusted) return cur;
 
-    // Prevention 1: 暴君（超出上限 ≥ 9 点，本轮上限 +10，每轮限 1 次）
+    // ===== Tier 1: 数值修正层（抬上限后重判；条件专一优先于通用） =====
+
+    // Tier 1.1: 暴君（超出上限 ≥ 9 点，本轮上限 +10，每轮限 1 次）
     if (cur.hasBlessing(BlessingId.baoJun) &&
         !cur.baoJunUsedThisRound &&
         (score.currentPoints - limit) >= 9) {
@@ -1400,7 +1539,55 @@ class BlessingEffects {
       if (!score.isBusted) return cur;
     }
 
-    // Prevention 2: 7的挽歌（爆牌且点数 ≤ 24 -> 阻止爆牌，设为 21，随机 1 张牌库牌变 7，每轮限 1 次）
+    // Tier 1.2: 复生（恢复 1 萝卜点，永久上限 +2，+3 金块，每轮限 1 次；
+    // 抬上限后重算点数，若未超上限即救回，否则继续流向后续层级与爆牌落锁）
+    if (cur.hasBlessing(BlessingId.fuSheng) && !cur.fuShengUsedThisRound) {
+      final prevGold = cur.gold;
+      cur = cur.copyWith(
+        permanentLimitBonus: cur.permanentLimitBonus + 2,
+        fuShengUsedThisRound: true,
+      );
+      cur = healHp(cur, 1, rt.config, reason: '复生');
+      cur = addGold(cur, 3, reason: '复生：永久上限 +2');
+      final gainedGold = cur.gold - prevGold;
+      limit = cur.pointLimit(rt.config.defaultPointLimit);
+      score = ScoreCalculator.evaluate(
+        hand: cur.hand,
+        pointLimit: limit,
+        pointAdjustment: cur.roundPointAdjustment,
+      );
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.bustPrevention,
+        sourceName: '复生',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.fuSheng,
+        effects: [
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.hp,
+            label: '恢复 1 萝卜点',
+          ),
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '永久点数上限 +2',
+          ),
+          if (gainedGold > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +$gainedGold',
+            ),
+        ],
+        limitDelta: 2,
+        overrideScore: score.currentPoints,
+        overrideBusted: false,
+      );
+      if (!score.isBusted) return cur;
+    }
+
+    // ===== Tier 2: 强制防爆兜底层（有条件优先于无条件） =====
+
+    // Tier 2.1: 7的挽歌（爆牌且点数 ≤ 24 -> 阻止爆牌，设为 21，随机 1 张牌库牌变 7，每轮限 1 次）
     if (cur.hasBlessing(BlessingId.qiDeWanGe) &&
         !cur.qiDeWanGeUsedThisRound &&
         score.currentPoints <= 24) {
@@ -1435,7 +1622,7 @@ class BlessingEffects {
       return cur;
     }
 
-    // Prevention 3: 命结（阻止爆牌，将超出上限的部分变为当前点数，每轮限 1 次）
+    // Tier 2.2: 命结（阻止爆牌，将超出上限的部分变为当前点数，每轮限 1 次）
     if (cur.hasBlessing(BlessingId.mingJie) && !cur.mingJieUsedThisRound) {
       final overflow = score.currentPoints - limit;
       final delta = overflow - score.currentPoints;
@@ -1464,7 +1651,7 @@ class BlessingEffects {
       return cur;
     }
 
-    // Still busted -> mark busted & auto-stand!
+    // ===== Tier 3: 确认爆牌落锁（不可逆） + 爆牌后遗言层 =====
     cur = cur.copyWith(busted: true, stood: true);
     cur = _appendLog(cur, '爆牌！（${score.currentPoints} / $limit）');
     _emitPlayerEvent(
@@ -1483,43 +1670,7 @@ class BlessingEffects {
       overrideBusted: true,
     );
 
-    // Bust-trigger: 复生（恢复 1 萝卜点，永久上限 +2，+3 金块，每轮限 1 次）
-    if (cur.hasBlessing(BlessingId.fuSheng) && !cur.fuShengUsedThisRound) {
-      final prevGold = cur.gold;
-      cur = cur.copyWith(
-        permanentLimitBonus: cur.permanentLimitBonus + 2,
-        fuShengUsedThisRound: true,
-      );
-      cur = healHp(cur, 1, rt.config, reason: '复生');
-      cur = addGold(cur, 3, reason: '复生：永久上限 +2');
-      final gainedGold = cur.gold - prevGold;
-      _emitPlayerEvent(
-        rt: rt,
-        player: cur,
-        timing: TriggerTiming.bust,
-        sourceName: '复生',
-        sourceSubtitle: '巫术祝福效果触发',
-        blessingId: BlessingId.fuSheng,
-        effects: [
-          const TriggerEffectItem(
-            icon: TriggerEffectIcon.hp,
-            label: '恢复 1 萝卜点',
-          ),
-          const TriggerEffectItem(
-            icon: TriggerEffectIcon.limitUp,
-            label: '永久点数上限 +2',
-          ),
-          if (gainedGold > 0)
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +$gainedGold',
-            ),
-        ],
-        limitDelta: 2,
-        overrideScore: score.currentPoints,
-        overrideBusted: true,
-      );
-    }
+    // （未来若有“确认爆牌出局后才触发、绝不救牌”的纯遗言祝福，加在此处）
 
     return cur;
   }

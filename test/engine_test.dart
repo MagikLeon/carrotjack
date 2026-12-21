@@ -1184,6 +1184,308 @@ void main() {
       expect(cjDiscardEv.discardedCard?.id, 'cj1');
       expect(cjDiscardEv.discardedHandIndex, 0);
     });
+
+    test('复生 saves bust when overflow <= 2 (23/21 -> 23/23) and keeps player active', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 7,
+        gold: 1,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+
+      // Draw 6 -> 23/21 (overflow 2) -> 复生 +2 permanent limit -> 23/23 (saved!)
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.club,
+          rank: CardRank.six,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isFalse);
+      expect(res.stood, isFalse);
+      expect(res.fuShengUsedThisRound, isTrue);
+      expect(res.hp, 8);
+      expect(res.gold, 4);
+      expect(res.permanentLimitBonus, 2);
+      expect(res.pointLimit(21), 23);
+      expect(events.map((e) => e.sourceName).toList(), ['抽牌 ♣6', '复生']);
+      expect(events[1].timing, TriggerTiming.bustPrevention);
+      expect(events[1].seatDeltas.first.limitDelta, 2);
+      expect(events[1].seatDeltas.first.snapshot?.pointLimit, 23);
+      expect(events[1].seatDeltas.first.snapshot?.busted, isFalse);
+    });
+
+    test('复生 when overflow >= 3 still busts and emits 复生 BEFORE 爆牌', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 7,
+        gold: 0,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.eight),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+
+      // Draw 7 -> 25/21 (overflow 4) -> 复生 +2 -> 25/23 -> still busts!
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.diamond,
+          rank: CardRank.seven,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isTrue);
+      expect(res.stood, isTrue);
+      expect(res.fuShengUsedThisRound, isTrue);
+      expect(res.hp, 8);
+      expect(res.gold, 3);
+      expect(res.pointLimit(21), 23);
+      expect(events.map((e) => e.sourceName).toList(), ['抽牌 ♦7', '复生', '爆牌']);
+      expect(events[1].timing, TriggerTiming.bustPrevention);
+      expect(events[1].seatDeltas.first.snapshot?.busted, isFalse);
+      expect(events[2].timing, TriggerTiming.bust);
+      expect(events[2].seatDeltas.first.snapshot?.busted, isTrue);
+    });
+
+    test('Bust tier order: 暴君 -> 复生 two-step save (32/21 -> 32/31 -> 32/33)', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 6,
+        gold: 0,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        blessings: [
+          OwnedBlessing(id: BlessingId.baoJun),
+          OwnedBlessing(id: BlessingId.fuSheng),
+        ],
+      );
+
+      // Draw K (10) -> 32/21 (overflow 11 >= 9) -> 暴君 +10 (32/31, still busted)
+      // -> 复生 +2 (32/33, saved!)
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c4',
+          suit: CardSuit.diamond,
+          rank: CardRank.king,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isFalse);
+      expect(res.stood, isFalse);
+      expect(res.baoJunUsedThisRound, isTrue);
+      expect(res.fuShengUsedThisRound, isTrue);
+      expect(res.pointLimit(21), 33);
+      expect(events.map((e) => e.sourceName).toList(), ['抽牌 ♦K', '暴君', '复生']);
+    });
+
+    test('Bust tier order: Tier 1 (复生) falls through to Tier 2 (7的挽歌) when still busted', () {
+      final rt = makeRt();
+      const deckCard = PlayingCard(id: 'd1', suit: CardSuit.club, rank: CardRank.four);
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 8,
+        gold: 0,
+        permanentDeck: [deckCard],
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
+        ],
+        blessings: [
+          OwnedBlessing(id: BlessingId.fuSheng),
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+        ],
+      );
+
+      // Draw 7 -> 24/21 -> 复生 +2 (24/23, still busted) -> 7的挽歌 sets score to 21 (saved!)
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.diamond,
+          rank: CardRank.seven,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isFalse);
+      expect(res.fuShengUsedThisRound, isTrue);
+      expect(res.qiDeWanGeUsedThisRound, isTrue);
+      expect(res.pointLimit(21), 23);
+      expect(events.map((e) => e.sourceName).toList(), ['抽牌 ♦7', '复生', '7的挽歌']);
+      expect(events[2].seatDeltas.first.snapshot?.currentPoints, 21);
+    });
+
+    test('忌惮 raises all alive limits (+2) but never un-busts an already busted opponent', () {
+      final rt = makeRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [OwnedBlessing(id: BlessingId.jiDan)],
+      );
+      const p1AlreadyBusted = PlayerState(
+        id: 'ai_1',
+        name: 'AI1',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'b1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'b2', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'b3', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        busted: true,
+        stood: true,
+        blessings: [],
+      );
+
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0, p1AlreadyBusted],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'd1',
+          suit: CardSuit.diamond,
+          rank: CardRank.five,
+        ),
+        rt: rt,
+      );
+
+      final opponentAfter = updated[1];
+      expect(opponentAfter.pointLimit(21), 23);
+      expect(opponentAfter.busted, isTrue);
+      expect(opponentAfter.stood, isTrue);
+    });
+
+    test('Draw pipeline stage hooks: onBeforeDraw (入伍检查) and onCardRevealed (回溯) intercept cleanly', () {
+      final rt = makeRt();
+      final deck12 = List.generate(
+        12,
+        (i) => PlayingCard(
+          id: 'dk_$i',
+          suit: CardSuit.values[i % 4],
+          rank: CardRank.numberRanks[i % CardRank.numberRanks.length],
+        ),
+      );
+      final pEnlist = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: deck12,
+        drawPile: deck12,
+        blessings: const [OwnedBlessing(id: BlessingId.ruWuJianCha)],
+      );
+
+      final beforeRes = BlessingEffects.onBeforeDraw(
+        players: [pEnlist],
+        playerIndex: 0,
+        rt: rt,
+      );
+      expect(beforeRes.intercepted, isTrue);
+      expect(
+        beforeRes.players.first.currentInteraction?.kind,
+        PendingInteractionKind.enlistmentInspect,
+      );
+      expect(beforeRes.players.first.drawPile.length, 12);
+
+      const retroCard = PlayingCard(
+        id: 'rc_stage',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const plainCard = PlayingCard(
+        id: 'pc_stage',
+        suit: CardSuit.heart,
+        rank: CardRank.five,
+      );
+      const pPlain = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [retroCard, plainCard],
+        blessings: [],
+      );
+
+      final revealIntercept = BlessingEffects.onCardRevealed(
+        players: const [pPlain],
+        playerIndex: 0,
+        drawnCard: retroCard,
+        rt: rt,
+      );
+      expect(revealIntercept.intercepted, isTrue);
+      expect(
+        revealIntercept.players.first.currentInteraction?.kind,
+        PendingInteractionKind.retrospectDiscard,
+      );
+      expect(revealIntercept.players.first.hand, isEmpty);
+
+      final revealPass = BlessingEffects.onCardRevealed(
+        players: const [pPlain],
+        playerIndex: 0,
+        drawnCard: plainCard,
+        rt: rt,
+      );
+      expect(revealPass.intercepted, isFalse);
+      expect(revealPass.card.id, 'pc_stage');
+    });
   });
 
   group('Full 4-Player AI Match Simulations', () {

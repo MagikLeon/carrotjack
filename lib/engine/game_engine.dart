@@ -358,30 +358,31 @@ class GameEngine {
       return all;
     }
 
-    // 入伍检查：若牌库有 ≥ 12 张牌（且当前剩余可抽 ≥ 3 张），查看 3 张选 1 张抽
-    if (p.hasBlessing(BlessingId.ruWuJianCha) &&
-        p.permanentDeck.length >= 12 &&
-        p.drawPile.length >= 3) {
-      final candidates = p.drawPile.take(3).toList();
-      final interaction = PendingInteraction(
-        id: _nextInteractionId(),
-        kind: PendingInteractionKind.enlistmentInspect,
-        title: '入伍检查：选择 1 张抽入手牌',
-        subtitle: '从牌库顶 3 张中选择 1 张作为本回合抽到的牌，其余返回牌库。',
-        cardCandidates: candidates,
-      );
-      all[idx] = p.copyWith(
-        pendingInteractions: [...p.pendingInteractions, interaction],
-      );
-      return all;
+    // Stage 1: On-before-draw hooks (before removing from drawPile, e.g. 入伍检查)
+    final beforeRes = BlessingEffects.onBeforeDraw(
+      players: all,
+      playerIndex: idx,
+      rt: _runtime,
+    );
+    if (beforeRes.intercepted) {
+      return beforeRes.players;
     }
 
     // Standard top-card draw
-    final nextPile = [...p.drawPile];
+    final nextPlayers = [...beforeRes.players];
+    final current = nextPlayers[idx];
+    if (current.drawPile.isEmpty) {
+      nextPlayers[idx] = current.copyWith(
+        stood: true,
+        roundLogs: [...current.roundLogs, '牌库已空，自动停牌'],
+      );
+      return nextPlayers;
+    }
+    final nextPile = [...current.drawPile];
     final drawn = nextPile.removeAt(0);
-    all[idx] = p.copyWith(drawPile: nextPile);
+    nextPlayers[idx] = current.copyWith(drawPile: nextPile);
 
-    return _processDrawnCard(all, idx, drawn);
+    return _processDrawnCard(nextPlayers, idx, drawn);
   }
 
   List<PlayerState> _processDrawnCard(
@@ -389,29 +390,22 @@ class GameEngine {
     int idx,
     PlayingCard drawn,
   ) {
-    final all = [...players];
-    final p = all[idx];
-
-    // 回溯：抽到时可选择丢弃（先发抽牌预览事件让卡牌飞至手牌位，再进入决策）
-    if (drawn.enchantment == CardEnchantment.retrospect) {
-      final interaction = PendingInteraction(
-        id: _nextInteractionId(),
-        kind: PendingInteractionKind.retrospectDiscard,
-        title: '附术·回溯',
-        subtitle: '抽到了 ${drawn.suit.symbol}${drawn.displayLabel}，是否丢弃这张牌？',
-        cardCandidates: [drawn],
-      );
-      all[idx] = p.copyWith(
-        pendingInteractions: [...p.pendingInteractions, interaction],
-      );
-      BlessingEffects.emitRetrospectDrawPreview(all[idx], drawn, _runtime);
-      return all;
-    }
-
-    return BlessingEffects.onCardEnteredHand(
-      players: all,
+    // Stage 2: On-card-revealed hooks (drawn from drawPile, before entering hand/scoring, e.g. 附术·回溯)
+    final revealRes = BlessingEffects.onCardRevealed(
+      players: players,
       playerIndex: idx,
       drawnCard: drawn,
+      rt: _runtime,
+    );
+    if (revealRes.intercepted) {
+      return revealRes.players;
+    }
+
+    // Stage 3: On-card-entered-hand hooks (enters hand & scores, draw effects, 3-tier bust)
+    return BlessingEffects.onCardEnteredHand(
+      players: revealRes.players,
+      playerIndex: idx,
+      drawnCard: revealRes.card,
       rt: _runtime,
     );
   }
