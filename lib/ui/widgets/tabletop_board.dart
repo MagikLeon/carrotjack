@@ -44,10 +44,10 @@ class TabletopBoard extends StatefulWidget {
       ((localSeatIndex + visualSlot) % 4 + 4) % 4;
 
   static const List<(String code, Color color)> stationMeta = [
-    ('00', EndfieldColors.yellow), // Seat 0
-    ('01', EndfieldColors.band01), // Seat 1
-    ('02', EndfieldColors.cyan), // Seat 2
-    ('03', EndfieldColors.magenta), // Seat 3
+    ('01', EndfieldColors.yellow), // Seat 0
+    ('02', EndfieldColors.band01), // Seat 1
+    ('03', EndfieldColors.cyan), // Seat 2
+    ('04', EndfieldColors.magenta), // Seat 3
   ];
 
   @override

@@ -159,6 +159,7 @@ void main() {
           config: RoomConfig(
             aiDifficulty: AiDifficulty.hard,
             timerPreset: TurnTimerPreset.relaxed,
+            animationSpeed: AnimationSpeed.fast,
           ),
         ),
         const JoinRoomClientMessage(roomCode: 'ABC234'),

@@ -111,6 +111,7 @@ final matchViewStateProvider = Provider<MatchViewState?>((ref) {
     seatPresence: meta.seatPresence,
     rematchLabel: meta.rematchLabel,
     quitWarningText: meta.quitWarningText,
+    animationSpeedOverride: meta.animationSpeedOverride,
   );
 });
 
@@ -180,6 +181,7 @@ class MatchController extends Notifier<GameState?> {
     required VoidCallback onRematch,
     required VoidCallback onLeave,
     String rematchLabel = '返回房间',
+    AnimationSpeed animationSpeed = AnimationSpeed.normal,
   }) {
     _sessionToken++;
     _aiPumpRunning = false;
@@ -199,6 +201,7 @@ class MatchController extends Notifier<GameState?> {
             rematchLabel: rematchLabel,
             quitWarningText: '确认离场后，本局席位将由 AI 接管，且无法重返本局。',
             settingsAiManagedByHost: true,
+            animationSpeedOverride: animationSpeed,
           ),
         );
   }
@@ -211,6 +214,7 @@ class MatchController extends Notifier<GameState?> {
     required Map<String, SeatPresence> seatPresence,
     DateTime? phaseDeadline,
     String? rematchLabel,
+    AnimationSpeed? animationSpeed,
   }) {
     if (_remoteActionDispatcher == null) return;
     if (seq < _latestRemoteSeq) return;
@@ -225,6 +229,8 @@ class MatchController extends Notifier<GameState?> {
             clearPhaseDeadline: phaseDeadline == null,
             seatPresence: seatPresence,
             rematchLabel: rematchLabel ?? currentMeta.rematchLabel,
+            animationSpeedOverride:
+                animationSpeed ?? currentMeta.animationSpeedOverride,
           ),
         );
 
@@ -454,16 +460,18 @@ class MatchController extends Notifier<GameState?> {
         final latest = _latestRemoteState;
         if (latest == null) return;
 
-        // Smart catch-up: if client animationSpeed lags behind server backlog
-        // or the server has already moved to an actionable phase, accelerate to 2x.
-        final userSpeed = ref.read(appSettingsProvider).animationSpeed;
-        final needCatchUp = _pendingEvents.length >= 2 ||
+        // Use the room host's authoritative animation speed; only accelerate if a
+        // sudden burst of network events causes a backlog.
+        final baseSpeed =
+            ref.read(matchUiMetaProvider).animationSpeedOverride ??
+                ref.read(appSettingsProvider).animationSpeed;
+        final needCatchUp = _pendingEvents.length >= 3 ||
             latest.phase == GamePhase.stepDecision ||
             latest.phase == GamePhase.shop ||
             latest.phase == GamePhase.roundSettlement ||
             latest.phase == GamePhase.matchOver;
         final effectiveSpeed =
-            needCatchUp ? AnimationSpeed.fast : userSpeed;
+            needCatchUp ? AnimationSpeed.fast : baseSpeed;
 
         for (final d in ev.seatDeltas) {
           if (d.snapshot != null) {

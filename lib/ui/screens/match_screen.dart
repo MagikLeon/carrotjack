@@ -46,7 +46,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
     final state = viewState.gameState;
     final human = viewState.localPlayer;
-    final animationSpeed = ref.watch(appSettingsProvider).animationSpeed;
+    final animationSpeed =
+        viewState.animationSpeedOverride ??
+        ref.watch(appSettingsProvider).animationSpeed;
     final roundDmg = state.config.damageForRound(state.roundNumber);
     final canAct = state.phase == GamePhase.stepDecision &&
         state.activePlaybackEvent == null &&
@@ -210,36 +212,44 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               ),
                             ),
                             SizedBox(width: 6 * uiScale),
-                            Flexible(
-                              child: Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 6 * uiScale,
-                                  vertical: 3 * uiScale,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: EndfieldColors.yellow,
-                                  border: Border.all(color: EndfieldColors.ink),
-                                ),
-                                child: Text(
-                                  phaseStatusText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 10 * uiScale,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.ink,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 6 * uiScale,
+                                        vertical: 3 * uiScale,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: EndfieldColors.yellow,
+                                        border: Border.all(
+                                          color: EndfieldColors.ink,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        phaseStatusText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10 * uiScale,
+                                          fontWeight: FontWeight.w900,
+                                          color: EndfieldColors.ink,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  if (viewState.phaseDeadline != null) ...[
+                                    SizedBox(width: 6 * uiScale),
+                                    PhaseCountdownChip(
+                                      deadline: viewState.phaseDeadline!,
+                                      scale: uiScale,
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            if (viewState.phaseDeadline != null) ...[
-                              SizedBox(width: 6 * uiScale),
-                              PhaseCountdownChip(
-                                deadline: viewState.phaseDeadline!,
-                                scale: uiScale,
-                              ),
-                            ],
-                            const Spacer(),
+                            SizedBox(width: 6 * uiScale),
                             ChamferPanel(
                               cut: 6,
                               color: EndfieldColors.dialDark,

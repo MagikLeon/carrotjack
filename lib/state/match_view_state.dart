@@ -1,3 +1,4 @@
+import '../engine/config/game_balance_config.dart';
 import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
 import '../multiplayer/models/room_models.dart';
@@ -15,6 +16,7 @@ class MatchUiMeta {
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
     this.settingsAiManagedByHost = false,
+    this.animationSpeedOverride,
   });
 
   /// Explicit local viewer player ID; when null, falls back to [GameState.humanPlayer].
@@ -32,8 +34,11 @@ class MatchUiMeta {
   /// Body text shown inside the quit-match confirmation dialog.
   final String quitWarningText;
 
-  /// When true, AI difficulty and fastAi are controlled by the room host/server.
+  /// When true, AI difficulty, fastAi, and animation speed are controlled by the room host.
   final bool settingsAiManagedByHost;
+
+  /// Host-synchronized animation speed for multiplayer rooms (null in single-player).
+  final AnimationSpeed? animationSpeedOverride;
 
   MatchUiMeta copyWith({
     String? localPlayerId,
@@ -44,6 +49,8 @@ class MatchUiMeta {
     String? rematchLabel,
     String? quitWarningText,
     bool? settingsAiManagedByHost,
+    AnimationSpeed? animationSpeedOverride,
+    bool clearAnimationSpeedOverride = false,
   }) {
     return MatchUiMeta(
       localPlayerId: clearLocalPlayerId
@@ -57,6 +64,9 @@ class MatchUiMeta {
       quitWarningText: quitWarningText ?? this.quitWarningText,
       settingsAiManagedByHost:
           settingsAiManagedByHost ?? this.settingsAiManagedByHost,
+      animationSpeedOverride: clearAnimationSpeedOverride
+          ? null
+          : (animationSpeedOverride ?? this.animationSpeedOverride),
     );
   }
 }
@@ -71,6 +81,7 @@ class MatchViewState {
     this.seatPresence = const {},
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
+    this.animationSpeedOverride,
   });
 
   final GameState gameState;
@@ -80,6 +91,7 @@ class MatchViewState {
   final Map<String, SeatPresence> seatPresence;
   final String rematchLabel;
   final String quitWarningText;
+  final AnimationSpeed? animationSpeedOverride;
 
   PlayerState get localPlayer => gameState.playerByIdOrFallback(localPlayerId);
 

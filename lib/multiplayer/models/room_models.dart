@@ -13,29 +13,35 @@ class RoomConfig {
   const RoomConfig({
     this.aiDifficulty = AiDifficulty.normal,
     this.timerPreset = TurnTimerPreset.standard,
+    this.animationSpeed = AnimationSpeed.normal,
   });
 
   final AiDifficulty aiDifficulty;
   final TurnTimerPreset timerPreset;
+  final AnimationSpeed animationSpeed;
 
   RoomConfig copyWith({
     AiDifficulty? aiDifficulty,
     TurnTimerPreset? timerPreset,
+    AnimationSpeed? animationSpeed,
   }) {
     return RoomConfig(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
       timerPreset: timerPreset ?? this.timerPreset,
+      animationSpeed: animationSpeed ?? this.animationSpeed,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'aiDifficulty': aiDifficulty.name,
     'timerPreset': timerPreset.name,
+    'animationSpeed': animationSpeed.name,
   };
 
   static RoomConfig fromJson(Map<String, dynamic> m) {
     final diffName = m['aiDifficulty'] as String?;
     final timerName = m['timerPreset'] as String?;
+    final speedName = m['animationSpeed'] as String?;
     return RoomConfig(
       aiDifficulty: AiDifficulty.values.firstWhere(
         (v) => v.name == diffName,
@@ -44,6 +50,10 @@ class RoomConfig {
       timerPreset: TurnTimerPreset.values.firstWhere(
         (v) => v.name == timerName,
         orElse: () => TurnTimerPreset.standard,
+      ),
+      animationSpeed: AnimationSpeed.values.firstWhere(
+        (v) => v.name == speedName,
+        orElse: () => AnimationSpeed.normal,
       ),
     );
   }

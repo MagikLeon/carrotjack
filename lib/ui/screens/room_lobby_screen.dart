@@ -459,7 +459,10 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                 ),
                                 Expanded(
                                   child: SingleChildScrollView(
-                                    padding: const EdgeInsets.all(11),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8,
+                                    ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -467,12 +470,12 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                         const Text(
                                           'AI 补位难度',
                                           style: TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 9.5,
                                             fontWeight: FontWeight.w900,
                                             color: EndfieldColors.textSecondary,
                                           ),
                                         ),
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 4),
                                         Row(
                                           children: [
                                             for (final d in AiDifficulty.values)
@@ -503,16 +506,16 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                               ),
                                           ],
                                         ),
-                                        const SizedBox(height: 12),
+                                        const SizedBox(height: 8),
                                         const Text(
                                           '回合倒计时档位',
                                           style: TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 9.5,
                                             fontWeight: FontWeight.w900,
                                             color: EndfieldColors.textSecondary,
                                           ),
                                         ),
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 4),
                                         Row(
                                           children: [
                                             for (final p
@@ -544,11 +547,64 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                               ),
                                           ],
                                         ),
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 3),
                                         Text(
                                           room.config.timerPreset.description,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 9.5,
+                                            color: EndfieldColors.textMuted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        const Text(
+                                          '对局动画速率',
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: EndfieldColors.textSecondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          children: [
+                                            for (final sp
+                                                in AnimationSpeed.values)
+                                              Expanded(
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        right: 5,
+                                                      ),
+                                                  child: _OptionChip(
+                                                    label: sp.label,
+                                                    selected:
+                                                        room
+                                                            .config
+                                                            .animationSpeed ==
+                                                        sp,
+                                                    enabled: isHost,
+                                                    onTap: () {
+                                                      _playClick();
+                                                      mpCtrl.updateRoomConfig(
+                                                        room.config.copyWith(
+                                                          animationSpeed: sp,
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '${room.config.animationSpeed.description} · 全桌发牌与结算统一同步',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
                                             color: EndfieldColors.textMuted,
                                           ),
                                         ),
@@ -642,6 +698,7 @@ class _LobbySeatCard extends StatelessWidget {
     final isHuman = seat.isHuman;
 
     return Container(
+      clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: isLocal
             ? const Color(0xFFFFFCE6)
@@ -653,137 +710,221 @@ class _LobbySeatCard extends StatelessWidget {
           width: isLocal ? 1.5 : 1.0,
         ),
       ),
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: meta.$2,
-                  border: Border.all(color: EndfieldColors.ink, width: 0.9),
-                ),
-                child: Text(
-                  '${meta.$1} 号位',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: EndfieldColors.ink,
-                  ),
+          // Faint industrial blueprint station watermark filling empty mid-right space
+          Positioned(
+            right: 8,
+            bottom: -6,
+            child: IgnorePointer(
+              child: Text(
+                meta.$1,
+                style: TextStyle(
+                  fontSize: 54,
+                  fontWeight: FontWeight.w900,
+                  height: 0.92,
+                  color: EndfieldColors.ink.withValues(alpha: 0.055),
+                  letterSpacing: -2.0,
                 ),
               ),
-              const SizedBox(width: 6),
-              if (seat.isHost)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  color: EndfieldColors.dialDark,
-                  child: const Text(
-                    'HOST',
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      color: EndfieldColors.yellow,
-                    ),
-                  ),
-                )
-              else if (!isHuman)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  color: EndfieldColors.bgSubtle,
-                  child: const Text(
-                    'AI 补位',
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      color: EndfieldColors.textSecondary,
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              if (canKick)
-                GestureDetector(
-                  onTap: onKick,
-                  child: const Padding(
-                    padding: EdgeInsets.all(2),
-                    child: Icon(
-                      Icons.person_remove_outlined,
-                      size: 15,
-                      color: EndfieldColors.magenta,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const Spacer(),
-          Text(
-            seat.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-              color: EndfieldColors.ink,
             ),
           ),
-          const SizedBox(height: 3),
-          Row(
-            children: [
-              if (isHuman) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  color: seat.presence == SeatPresence.offline
-                      ? EndfieldColors.magenta.withValues(alpha: 0.16)
-                      : (seat.ready
-                            ? EndfieldColors.emerald.withValues(alpha: 0.16)
-                            : EndfieldColors.bgSubtle),
-                  child: Text(
-                    seat.presence == SeatPresence.offline
-                        ? '离线'
-                        : (seat.isHost
-                              ? '房主已就绪'
-                              : (seat.ready ? '已准备' : '未准备')),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: seat.presence == SeatPresence.offline
-                          ? EndfieldColors.magenta
-                          : (seat.ready
-                                ? EndfieldColors.emerald
-                                : EndfieldColors.textSecondary),
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: meta.$2,
+                        border: Border.all(
+                          color: EndfieldColors.ink,
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Text(
+                        '${meta.$1} 号位',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: EndfieldColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (seat.isHost)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        color: EndfieldColors.dialDark,
+                        child: const Text(
+                          'HOST',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.yellow,
+                          ),
+                        ),
+                      )
+                    else if (!isHuman)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        color: EndfieldColors.bgSubtle,
+                        child: const Text(
+                          'AI 补位',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    if (canKick)
+                      GestureDetector(
+                        onTap: onKick,
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.person_remove_outlined,
+                            size: 15,
+                            color: EndfieldColors.magenta,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                // Vertically centered identity anchor strip filling mid-card space evenly
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isHuman
+                                ? EndfieldColors.dialDark
+                                : EndfieldColors.bgSubtle,
+                            border: Border.all(
+                              color: isHuman
+                                  ? EndfieldColors.ink
+                                  : EndfieldColors.borderBright,
+                            ),
+                          ),
+                          child: Icon(
+                            isHuman ? Icons.person : Icons.memory,
+                            size: 16,
+                            color: isHuman
+                                ? EndfieldColors.yellow
+                                : EndfieldColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                seat.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: EndfieldColors.ink,
+                                  height: 1.15,
+                                ),
+                              ),
+                              Text(
+                                isHuman
+                                    ? (seat.isHost
+                                          ? '房间主持 · 在线联机'
+                                          : '真人席位 · 在线联机')
+                                    : aiDifficulty.description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  color: EndfieldColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                if (isLocal) ...[
-                  const SizedBox(width: 6),
-                  const Text(
-                    '(你)',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: EndfieldColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ] else
-                Text(
-                  '自动补位 · ${aiDifficulty.label} AI',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: EndfieldColors.textMuted,
-                  ),
+                Row(
+                  children: [
+                    if (isHuman) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        color: seat.presence == SeatPresence.offline
+                            ? EndfieldColors.magenta.withValues(alpha: 0.16)
+                            : (seat.ready
+                                  ? EndfieldColors.emerald.withValues(
+                                      alpha: 0.16,
+                                    )
+                                  : EndfieldColors.bgSubtle),
+                        child: Text(
+                          seat.presence == SeatPresence.offline
+                              ? '离线'
+                              : (seat.isHost
+                                    ? '房主已就绪'
+                                    : (seat.ready ? '已准备' : '未准备')),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: seat.presence == SeatPresence.offline
+                                ? EndfieldColors.magenta
+                                : (seat.ready
+                                      ? EndfieldColors.emerald
+                                      : EndfieldColors.textSecondary),
+                          ),
+                        ),
+                      ),
+                      if (isLocal) ...[
+                        const SizedBox(width: 6),
+                        const Text(
+                          '(你)',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: EndfieldColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ] else
+                      Text(
+                        '自动补位 · ${aiDifficulty.label} AI',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: EndfieldColors.textMuted,
+                        ),
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -809,7 +950,7 @@ class _OptionChip extends StatelessWidget {
     return GestureDetector(
       onTap: enabled ? onTap : null,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 4.5, horizontal: 4),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? EndfieldColors.ink : EndfieldColors.bgPanelLight,

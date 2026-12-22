@@ -16,6 +16,10 @@ class RulesSettingsScreen extends ConsumerWidget {
     final aiManagedByHost = ref.watch(
       matchUiMetaProvider.select((m) => m.settingsAiManagedByHost),
     );
+    final roomAnimationSpeed = ref.watch(
+      matchUiMetaProvider.select((m) => m.animationSpeedOverride),
+    );
+    final effectiveSpeed = roomAnimationSpeed ?? settings.animationSpeed;
 
     return Scaffold(
       body: EndfieldGridBackground(
@@ -200,66 +204,99 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   ),
                                 ),
                                 const Divider(height: 14),
-                                const Text(
-                                  '动画速率',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
                                 Row(
                                   children: [
-                                    for (final speed
-                                        in AnimationSpeed.values) ...[
-                                      Expanded(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 3,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () => notifier
-                                                .setAnimationSpeed(speed),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 5.5,
-                                                  ),
-                                              alignment: Alignment.center,
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    settings.animationSpeed ==
-                                                        speed
-                                                    ? EndfieldColors.yellow
-                                                    : EndfieldColors.bgSubtle,
-                                                border: Border.all(
-                                                  color:
-                                                      settings.animationSpeed ==
-                                                          speed
-                                                      ? EndfieldColors.ink
-                                                      : EndfieldColors.border,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                speed.label,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: EndfieldColors.ink,
-                                                ),
-                                              ),
-                                            ),
+                                    const Text(
+                                      '动画速率',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
+                                    if (aiManagedByHost) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        color: EndfieldColors.bgSubtle,
+                                        child: const Text(
+                                          '房主统一控制',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w900,
+                                            color: EndfieldColors.textSecondary,
                                           ),
                                         ),
                                       ),
                                     ],
                                   ],
                                 ),
+                                const SizedBox(height: 6),
+                                Opacity(
+                                  opacity: aiManagedByHost ? 0.45 : 1.0,
+                                  child: IgnorePointer(
+                                    ignoring: aiManagedByHost,
+                                    child: Row(
+                                      children: [
+                                        for (final speed
+                                            in AnimationSpeed.values) ...[
+                                          Expanded(
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 3,
+                                                  ),
+                                              child: GestureDetector(
+                                                onTap: () => notifier
+                                                    .setAnimationSpeed(speed),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        vertical: 5.5,
+                                                      ),
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        effectiveSpeed == speed
+                                                            ? EndfieldColors
+                                                                  .yellow
+                                                            : EndfieldColors
+                                                                  .bgSubtle,
+                                                    border: Border.all(
+                                                      color:
+                                                          effectiveSpeed ==
+                                                                  speed
+                                                              ? EndfieldColors
+                                                                    .ink
+                                                              : EndfieldColors
+                                                                    .border,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    speed.label,
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: EndfieldColors.ink,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
                                 Text(
                                   aiManagedByHost
-                                      ? '${settings.animationSpeed.description} · 联机可各自独立调节，滞后时自动加速追帧同步'
+                                      ? '联机对局速率由房主在大厅统一设定（当前 ${effectiveSpeed.label}）'
                                       : '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
                                   style: const TextStyle(
                                     fontSize: 10.5,

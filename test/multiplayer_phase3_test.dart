@@ -563,14 +563,17 @@ void main() {
         expect(find.text('已就绪 · 等待其他玩家购物...'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // 4. RulesSettingsScreen clearly labels AI difficulty & fastAi as single-player only
+        // 4. RulesSettingsScreen clearly labels AI difficulty, fastAi, and animation speed as host-managed
         await tester.pumpWidget(
           ProviderScope(
             key: const ValueKey('mp_settings_scope'),
             overrides: [
               matchUiMetaProvider.overrideWith(
                 () => _FixedUiMeta(
-                  const MatchUiMeta(settingsAiManagedByHost: true),
+                  const MatchUiMeta(
+                    settingsAiManagedByHost: true,
+                    animationSpeedOverride: AnimationSpeed.fast,
+                  ),
                 ),
               ),
             ],
@@ -582,6 +585,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('仅单机生效'), findsOneWidget);
+        expect(find.text('房主统一控制'), findsOneWidget);
         expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

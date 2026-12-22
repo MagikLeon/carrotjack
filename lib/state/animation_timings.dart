@@ -1,18 +1,6 @@
-/// Playback speed multiplier for match-table animations and event pacing.
-///
-/// Ambient effects (e.g. `EnchantmentClockScope`), home screen carousel, and
-/// button press feedback intentionally ignore this setting.
-enum AnimationSpeed {
-  slow(0.5, '0.5x', '慢速细看演出'),
-  normal(1.0, '1x', '标准节奏'),
-  fast(2.0, '2x', '双倍速快节奏');
+import '../engine/config/game_balance_config.dart';
 
-  const AnimationSpeed(this.multiplier, this.label, this.description);
-
-  final double multiplier;
-  final String label;
-  final String description;
-}
+export '../engine/config/game_balance_config.dart' show AnimationSpeed;
 
 /// Shared base durations (at 1x speed) and scaled duration helpers for
 /// `MatchController`, `TabletopBoard`, and `MatchScreen`.

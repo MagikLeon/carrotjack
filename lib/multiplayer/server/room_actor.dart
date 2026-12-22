@@ -515,6 +515,9 @@ class RoomActor {
   // Server-Authoritative Pump (Deal Queue, Settlement Queue, AI Seats)
   // ===========================================================================
 
+  int _scaleBeatMs(int baseMs) =>
+      max(8, (baseMs / _config.animationSpeed.multiplier).round());
+
   void _scheduleServerPump({int lastEventCount = 0}) {
     _pumpTimer?.cancel();
     _pumpTimer = null;
@@ -524,7 +527,7 @@ class RoomActor {
 
     final s = engine.state;
     final extraWaitMs = lastEventCount > 1
-        ? (lastEventCount - 1) * timing.extraEventBeatMs
+        ? (lastEventCount - 1) * _scaleBeatMs(timing.extraEventBeatMs)
         : 0;
 
     switch (s.phase) {
@@ -534,7 +537,10 @@ class RoomActor {
         );
         if (aiPending.isNotEmpty) {
           _pumpTimer = Timer(
-            Duration(milliseconds: timing.aiInteractionDelayMs + extraWaitMs),
+            Duration(
+              milliseconds:
+                  _scaleBeatMs(timing.aiInteractionDelayMs) + extraWaitMs,
+            ),
             () {
               final cur = _engine;
               if (cur == null ||
@@ -566,7 +572,10 @@ class RoomActor {
 
         if (s.revealDrawQueue.isNotEmpty) {
           _pumpTimer = Timer(
-            Duration(milliseconds: timing.dealStepIntervalMs + extraWaitMs),
+            Duration(
+              milliseconds:
+                  _scaleBeatMs(timing.dealStepIntervalMs) + extraWaitMs,
+            ),
             () {
               final cur = _engine;
               if (cur == null ||
@@ -588,8 +597,8 @@ class RoomActor {
 
       case GamePhase.settlingEffects:
         final delayMs = s.settleQueue.isNotEmpty
-            ? timing.settleStepIntervalMs + extraWaitMs
-            : timing.settlementFinalBeatMs + extraWaitMs;
+            ? _scaleBeatMs(timing.settleStepIntervalMs) + extraWaitMs
+            : _scaleBeatMs(timing.settlementFinalBeatMs) + extraWaitMs;
         _pumpTimer = Timer(Duration(milliseconds: delayMs), () {
           final cur = _engine;
           if (cur == null ||
