@@ -9,6 +9,7 @@ import '../../engine/models/shop_model.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
+import 'phase_countdown_chip.dart';
 import 'playing_card_widget.dart';
 
 /// Unified YHMX sharp-paper modal handling all 5 human interactive choices:
@@ -20,12 +21,14 @@ class InteractionOverlay extends StatelessWidget {
     required this.player,
     required this.gameState,
     required this.controller,
+    this.phaseDeadline,
   });
 
   final PendingInteraction interaction;
   final PlayerState player;
   final GameState gameState;
   final MatchController controller;
+  final DateTime? phaseDeadline;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +107,12 @@ class InteractionOverlay extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (isSimultaneousChange)
+                    if (phaseDeadline != null) ...[
+                      SizedBox(width: 8 * s),
+                      PhaseCountdownChip(deadline: phaseDeadline!, scale: s),
+                    ],
+                    if (isSimultaneousChange) ...[
+                      SizedBox(width: 8 * s),
                       EndfieldButton(
                         label: '放弃变化',
                         compact: true,
@@ -112,6 +120,7 @@ class InteractionOverlay extends StatelessWidget {
                         foregroundColor: Colors.white,
                         onPressed: () => controller.resolveChange(skip: true),
                       ),
+                    ],
                   ],
                 ),
               ),

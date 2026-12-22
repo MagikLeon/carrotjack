@@ -8,6 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wushu_brawl/engine/config/game_balance_config.dart';
+import 'package:wushu_brawl/engine/game_actions.dart';
+import 'package:wushu_brawl/engine/game_engine.dart';
+import 'package:wushu_brawl/engine/models/game_state.dart';
 import 'package:wushu_brawl/engine/models/player_model.dart';
 import 'package:wushu_brawl/multiplayer/client/mp_client.dart';
 import 'package:wushu_brawl/multiplayer/lan/lan_discovery.dart';
@@ -16,12 +19,17 @@ import 'package:wushu_brawl/multiplayer/protocol/mp_messages.dart';
 import 'package:wushu_brawl/multiplayer/protocol/protocol_version.dart';
 import 'package:wushu_brawl/multiplayer/server/room_actor.dart';
 import 'package:wushu_brawl/multiplayer/server/ws_room_server.dart';
+import 'package:wushu_brawl/state/match_controller.dart';
+import 'package:wushu_brawl/state/match_view_state.dart';
 import 'package:wushu_brawl/state/multiplayer_controller.dart';
 import 'package:wushu_brawl/state/player_profile_provider.dart';
+import 'package:wushu_brawl/ui/screens/match_screen.dart';
 import 'package:wushu_brawl/ui/screens/multiplayer_entry_screen.dart';
 import 'package:wushu_brawl/ui/screens/room_lobby_screen.dart';
+import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
 import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
 import 'package:wushu_brawl/ui/widgets/connection_overlay.dart';
+import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
 
 class _StubMultiplayerController extends MultiplayerController {
   _StubMultiplayerController(this._initial);
@@ -43,6 +51,22 @@ class _StubProfileNotifier extends PlayerProfileNotifier {
 
   @override
   PlayerProfile build() => _initial;
+}
+
+class _FixedMatchCtrl extends MatchController {
+  _FixedMatchCtrl(this._initial);
+  final GameState _initial;
+
+  @override
+  GameState? build() => _initial;
+}
+
+class _FixedUiMeta extends MatchUiMetaNotifier {
+  _FixedUiMeta(this._initial);
+  final MatchUiMeta _initial;
+
+  @override
+  MatchUiMeta build() => _initial;
 }
 
 bool _mpFontsLoaded = false;
@@ -384,6 +408,182 @@ void main() {
             child: const RoomLobbyScreen(),
           ),
         );
+      },
+    );
+
+    testWidgets(
+      'Nickname edit dialog opens, cancels, and saves without TextEditingController disposal crash',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playerProfileProvider.overrideWith(
+                () => _StubProfileNotifier(
+                  const PlayerProfile(deviceToken: 't1', nickname: '管理员'),
+                ),
+              ),
+              multiplayerControllerProvider.overrideWith(
+                () =>
+                    _StubMultiplayerController(const MultiplayerSessionState()),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const MultiplayerEntryScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 1. Open dialog and tap 取消 -> pump past route exit animation -> zero crash!
+        await tester.tap(find.text('代号：管理员'));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('修改联机代号 // CALLSIGN'), findsOneWidget);
+
+        await tester.tap(find.text('取消'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+        expect(find.text('代号：管理员'), findsOneWidget);
+
+        // 2. Open dialog, enter new name, tap 保存 -> pump past exit animation -> updated & zero crash!
+        await tester.tap(find.text('代号：管理员'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.enterText(find.byType(TextField).last, '终末地管理');
+        await tester.tap(find.text('保存'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+        expect(find.text('代号：终末地管理'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Shop hides back to tabletop once ready, settlement shows countdown & ignores eliminated blockers, and settings marks AI host-managed',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // 1. Eliminated human never blocks settlement progression
+        const seats = [
+          SeatSetup(id: 'p0', name: '存活者', seatType: SeatType.human),
+          SeatSetup(id: 'p1', name: '淘汰者', seatType: SeatType.human),
+          SeatSetup(id: 'ai2', name: 'AI2', seatType: SeatType.ai),
+          SeatSetup(id: 'ai3', name: 'AI3', seatType: SeatType.ai),
+        ];
+        final engine = GameEngine(seed: 12, seats: seats);
+        while (engine.state.phase == GamePhase.resolvingStep) {
+          engine.dispatch(const AdvanceStepRevealAction());
+        }
+        for (final p in engine.state.alivePlayers) {
+          engine.dispatch(StandAction(playerId: p.id));
+        }
+        while (engine.state.phase == GamePhase.settlingEffects) {
+          engine.dispatch(const AdvanceSettlementStepAction());
+        }
+        // Simulate p1 eliminated in this round -> p0 alone confirming proceeds to shop!
+        final sPlayers = [...engine.state.players];
+        sPlayers[1] = sPlayers[1].copyWith(hp: 0, eliminated: true);
+        final settleState = engine.state.copyWith(players: sPlayers);
+        final verifyEng = GameEngine.fromState(settleState, seed: 12);
+        final afterP0 = verifyEng.dispatch(
+          const ProceedFromSettlementAction(playerId: 'p0'),
+        );
+        expect(afterP0.phase, GamePhase.shop);
+
+        // 2. Settlement overlay shows embedded countdown chip (5s suffix)
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('settle_countdown_scope'),
+            overrides: [
+              matchControllerProvider.overrideWith(
+                () => _FixedMatchCtrl(settleState),
+              ),
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(
+                  MatchUiMeta(
+                    localPlayerId: 'p0',
+                    phaseDeadline: deadline,
+                    settingsAiManagedByHost: true,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.2,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.textContaining('后自动进入商店'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 3. Shop overlay closes cleanly to tabletop once local player is ready
+        final shopPlayers = [...afterP0.players];
+        shopPlayers[0] = shopPlayers[0].copyWith(
+          shopState: shopPlayers[0].shopState!.copyWith(ready: true),
+        );
+        final shopReadyState = afterP0.copyWith(players: shopPlayers);
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('shop_ready_tabletop_scope'),
+            overrides: [
+              matchControllerProvider.overrideWith(
+                () => _FixedMatchCtrl(shopReadyState),
+              ),
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(
+                  MatchUiMeta(
+                    localPlayerId: 'p0',
+                    phaseDeadline: DateTime.now().add(
+                      const Duration(seconds: 40),
+                    ),
+                    settingsAiManagedByHost: true,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.2,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('巫术商店 // SHOP'), findsNothing);
+        expect(find.text('已就绪 · 等待其他玩家购物...'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 4. RulesSettingsScreen clearly labels AI difficulty & fastAi as single-player only
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('mp_settings_scope'),
+            overrides: [
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(
+                  const MatchUiMeta(settingsAiManagedByHost: true),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const RulesSettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('仅单机生效'), findsOneWidget);
+        expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

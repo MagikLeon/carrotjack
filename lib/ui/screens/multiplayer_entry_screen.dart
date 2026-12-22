@@ -78,90 +78,13 @@ class _MultiplayerEntryScreenState
 
   Future<void> _showNicknameDialog() async {
     final profile = ref.read(playerProfileProvider);
-    final ctrl = TextEditingController(text: profile.nickname);
-    try {
-      final result = await showDialog<String>(
-        context: context,
-        barrierColor: const Color(0xC410181F),
-        builder: (ctx) => Dialog(
-          backgroundColor: Colors.transparent,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 340),
-            child: Container(
-              color: EndfieldColors.bgPanelLight,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    color: EndfieldColors.dialDark,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 9,
-                    ),
-                    child: const Text(
-                      '修改联机代号 // CALLSIGN',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextField(
-                          controller: ctrl,
-                          maxLength: 12,
-                          autofocus: true,
-                          decoration: const InputDecoration(
-                            hintText: '输入你的显示昵称',
-                            isDense: true,
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.zero,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            EndfieldButton(
-                              label: '取消',
-                              compact: true,
-                              backgroundColor: Colors.white,
-                              foregroundColor: EndfieldColors.ink,
-                              borderColor: EndfieldColors.borderBright,
-                              onPressed: () => Navigator.of(ctx).pop(),
-                            ),
-                            const SizedBox(width: 8),
-                            EndfieldButton(
-                              label: '保存',
-                              compact: true,
-                              onPressed: () =>
-                                  Navigator.of(ctx).pop(ctrl.text.trim()),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      if (result != null && result.isNotEmpty) {
-        await ref.read(playerProfileProvider.notifier).setNickname(result);
-      }
-    } finally {
-      ctrl.dispose();
+    final result = await showDialog<String>(
+      context: context,
+      barrierColor: const Color(0xC410181F),
+      builder: (_) => _NicknameEditDialog(initialNickname: profile.nickname),
+    );
+    if (result != null && result.isNotEmpty && mounted) {
+      await ref.read(playerProfileProvider.notifier).setNickname(result);
     }
   }
 
@@ -566,10 +489,11 @@ class _MultiplayerEntryScreenState
                   separatorBuilder: (_, _) => const SizedBox(height: 6),
                   itemBuilder: (_, idx) {
                     final b = rooms[idx];
-                    final canJoin =
-                        b.phase == RoomPhase.lobby &&
-                        b.humanCount < b.maxSeats &&
-                        !mp.isBusy;
+                    final isLobby = b.phase == RoomPhase.lobby;
+                    final canJoinLobby =
+                        isLobby && b.humanCount < b.maxSeats && !mp.isBusy;
+                    final canAttemptReconnect = !isLobby && !mp.isBusy;
+                    final buttonEnabled = canJoinLobby || canAttemptReconnect;
                     return Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -613,7 +537,7 @@ class _MultiplayerEntryScreenState
                                 ),
                                 Text(
                                   '${b.endpointDisplay} · ${b.humanCount}/${b.maxSeats} 真人 · '
-                                  '${b.phase == RoomPhase.lobby ? '等待中' : '对局中'}',
+                                  '${isLobby ? '等待中' : '对局中（断线成员可重连）'}',
                                   style: const TextStyle(
                                     fontSize: 10,
                                     color: EndfieldColors.textSecondary,
@@ -623,9 +547,17 @@ class _MultiplayerEntryScreenState
                             ),
                           ),
                           EndfieldButton(
-                            label: canJoin ? '加入房间' : '已开局',
+                            label: isLobby
+                                ? (b.humanCount < b.maxSeats ? '加入房间' : '已满')
+                                : '重连入局',
                             compact: true,
-                            onPressed: canJoin
+                            backgroundColor: isLobby
+                                ? EndfieldColors.yellow
+                                : EndfieldColors.dialDark,
+                            foregroundColor: isLobby
+                                ? EndfieldColors.ink
+                                : Colors.white,
+                            onPressed: buttonEnabled
                                 ? () => _onJoinLanBeacon(b)
                                 : null,
                           ),
@@ -934,6 +866,113 @@ class _ModeTabCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dedicated stateful dialog so [TextEditingController] is disposed strictly
+/// after the dialog exit route animation completes (avoiding `_dependents.isEmpty`).
+class _NicknameEditDialog extends StatefulWidget {
+  const _NicknameEditDialog({required this.initialNickname});
+
+  final String initialNickname;
+
+  @override
+  State<_NicknameEditDialog> createState() => _NicknameEditDialogState();
+}
+
+class _NicknameEditDialogState extends State<_NicknameEditDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialNickname);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Container(
+          color: EndfieldColors.bgPanelLight,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: EndfieldColors.dialDark,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: const Text(
+                  '修改联机代号 // CALLSIGN',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _controller,
+                      maxLength: 12,
+                      autofocus: true,
+                      onSubmitted: (val) =>
+                          Navigator.of(context).pop(val.trim()),
+                      decoration: const InputDecoration(
+                        hintText: '输入你的显示昵称',
+                        isDense: true,
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.zero,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        EndfieldButton(
+                          label: '取消',
+                          compact: true,
+                          backgroundColor: Colors.white,
+                          foregroundColor: EndfieldColors.ink,
+                          borderColor: EndfieldColors.borderBright,
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(width: 8),
+                        EndfieldButton(
+                          label: '保存',
+                          compact: true,
+                          onPressed: () =>
+                              Navigator.of(context)
+                                  .pop(_controller.text.trim()),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

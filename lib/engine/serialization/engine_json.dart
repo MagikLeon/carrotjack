@@ -724,6 +724,11 @@ abstract final class EngineJson {
           'type': 'advance_settlement_step',
           'playerId': action.playerId,
         },
+        ConvertSeatToAiAction() => {
+          'type': 'convert_seat_to_ai',
+          'playerId': action.playerId,
+          if (action.aiName != null) 'aiName': action.aiName,
+        },
       };
 
   static GameAction actionFromJson(Map<String, dynamic> m) {
@@ -771,6 +776,10 @@ abstract final class EngineJson {
       'advance_step_reveal' => AdvanceStepRevealAction(playerId: playerId),
       'advance_settlement_step' => AdvanceSettlementStepAction(
         playerId: playerId,
+      ),
+      'convert_seat_to_ai' => ConvertSeatToAiAction(
+        playerId: playerId,
+        aiName: m['aiName'] as String?,
       ),
       _ => throw FormatException('Unknown GameAction type "$type"'),
     };

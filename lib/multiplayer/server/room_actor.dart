@@ -236,17 +236,45 @@ class RoomActor {
       return isEmpty;
     }
 
-    // During inMatch or postMatch: mark seat offline (no AI takeover; timeout fallback handles pacing).
-    _seats[idx] = _seats[idx].copyWith(presence: SeatPresence.offline);
-    if (_seats[idx].isHost && allowHostTransfer) {
+    // Voluntary leave during inMatch: permanently hand the seat over to AI so
+    // remaining players never wait on timeouts for a player who explicitly quit!
+    if (_phase == RoomPhase.inMatch) {
+      final departing = _seats[idx];
+      final aiName = '${departing.name}[AI]';
+      final wasHost = departing.isHost;
+      _seats[idx] = RoomSeat(
+        seatIndex: idx,
+        seatType: SeatType.ai,
+        name: aiName,
+        ready: true,
+        isHost: false,
+        presence: SeatPresence.online,
+      );
+      if (wasHost && allowHostTransfer) {
+        _transferHostIfPossible();
+      }
+      if (isEmpty) {
+        return true;
+      }
+      _broadcastRoomSnapshot();
+      if (_engine != null) {
+        _dispatchAuthoritative(
+          ConvertSeatToAiAction(playerId: playerId, aiName: aiName),
+        );
+      }
+      return false;
+    }
+
+    // During postMatch: remove leaving human from lobby seat cleanly.
+    final wasHost = _seats[idx].isHost;
+    _seats[idx] = _aiSeat(idx);
+    if (wasHost && allowHostTransfer) {
       _transferHostIfPossible();
     }
-    _broadcastRoomSnapshot();
-    if (_engine != null) {
-      _syncPhaseDeadline(broadcastOnChange: false);
-      _broadcastPresenceRefresh();
+    if (!isEmpty) {
+      _broadcastRoomSnapshot();
     }
-    return !hasAnyOnlineHuman && _phase == RoomPhase.postMatch;
+    return isEmpty;
   }
 
   /// Socket disconnect handler.
@@ -416,7 +444,8 @@ class RoomActor {
 
     // 2. Reject system-only / forged actions
     if (action is AdvanceStepRevealAction ||
-        action is AdvanceSettlementStepAction) {
+        action is AdvanceSettlementStepAction ||
+        action is ConvertSeatToAiAction) {
       _sendToPlayer(
         senderPlayerId,
         ActionRejectedServerMessage(
@@ -722,19 +751,23 @@ class RoomActor {
         );
 
       case GamePhase.roundSettlement:
-        final isMatchOver = s.winnerId != null || s.alivePlayers.length <= 1;
-        final pendingHumans = s.players
+        final alivePendingHumans = s.players
             .where(
               (p) =>
                   p.seatType == SeatType.human &&
-                  (isMatchOver || p.isAlive) &&
+                  p.isAlive &&
                   !s.settlementReadyPlayerIds.contains(p.id),
             )
             .toList();
-        if (pendingHumans.isEmpty) return (key: null, seconds: null);
-        final allBlockersOffline = pendingHumans.every(
-          (p) => _isPlayerOffline(p.id),
+        final anyOnlineHuman = _seats.any(
+          (seat) => seat.isHuman && seat.presence == SeatPresence.online,
         );
+        if (alivePendingHumans.isEmpty && !anyOnlineHuman) {
+          return (key: null, seconds: null);
+        }
+        final allBlockersOffline =
+            alivePendingHumans.isNotEmpty &&
+            alivePendingHumans.every((p) => _isPlayerOffline(p.id));
         final sec = allBlockersOffline
             ? (preset.settlementSeconds == null
                   ? preset.disconnectGraceSeconds
@@ -742,7 +775,7 @@ class RoomActor {
                       preset.settlementSeconds!,
                       preset.disconnectGraceSeconds,
                     ))
-            : preset.settlementSeconds;
+            : (preset.settlementSeconds ?? (alivePendingHumans.isEmpty ? 5 : null));
         if (sec == null) return (key: null, seconds: null);
         return (
           key: 'settle:${s.roundNumber}:${allBlockersOffline ? 'dc' : 'on'}',

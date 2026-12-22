@@ -108,3 +108,14 @@ class AdvanceStepRevealAction extends GameAction {
 class AdvanceSettlementStepAction extends GameAction {
   const AdvanceSettlementStepAction({super.playerId = 'system'});
 }
+
+/// Server-only system action permanently handing a voluntarily-leaving human
+/// player's seat over to AI control so remaining players never wait on timeouts.
+class ConvertSeatToAiAction extends GameAction {
+  const ConvertSeatToAiAction({
+    required super.playerId,
+    this.aiName,
+  });
+
+  final String? aiName;
+}

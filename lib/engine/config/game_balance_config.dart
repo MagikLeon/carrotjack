@@ -2,19 +2,19 @@
 enum TurnTimerPreset {
   standard(
     label: '标准节奏',
-    description: '决策 20s · 交互 15s · 结算 10s · 商店 60s',
+    description: '决策 20s · 交互 15s · 结算 5s · 商店 60s',
     decisionSeconds: 20,
     interactionSeconds: 15,
-    settlementSeconds: 10,
+    settlementSeconds: 5,
     shopSeconds: 60,
     disconnectGraceSeconds: 15,
   ),
   relaxed(
     label: '宽松开黑',
-    description: '决策 35s · 交互 25s · 结算 15s · 商店 90s',
+    description: '决策 35s · 交互 25s · 结算 8s · 商店 90s',
     decisionSeconds: 35,
     interactionSeconds: 25,
-    settlementSeconds: 15,
+    settlementSeconds: 8,
     shopSeconds: 90,
     disconnectGraceSeconds: 20,
   ),

@@ -279,9 +279,9 @@ class RoomManager {
       return;
     }
     final shouldRemoveRoom = room.leavePlayer(playerId);
-    if (room.phase == RoomPhase.lobby) {
-      _playerIdToRoomCode.remove(playerId);
-    }
+    // Voluntary leave always releases the player's room binding (in lobby: seat freed;
+    // in match: seat permanently handed over to AI).
+    _playerIdToRoomCode.remove(playerId);
     if (shouldRemoveRoom) {
       _cleanupRoom(code);
     }

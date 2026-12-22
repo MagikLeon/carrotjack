@@ -172,6 +172,8 @@ class GameEngine {
         _handleAdvanceStepReveal();
       case AdvanceSettlementStepAction():
         _handleAdvanceSettlementStep();
+      case ConvertSeatToAiAction():
+        _handleConvertSeatToAi(action.playerId, aiName: action.aiName);
     }
     _state = _state.copyWith(lastDispatchEvents: _runtime.drainEvents());
     return _state;
@@ -763,10 +765,10 @@ class GameEngine {
         playerId,
       };
 
-      final isMatchOver =
-          _state.winnerId != null || _state.alivePlayers.length <= 1;
+      // Only alive human seats can block round/match settlement progression;
+      // eliminated humans never stall the table!
       final requiredHumans = _state.players.where(
-        (p) => p.seatType == SeatType.human && (isMatchOver || p.isAlive),
+        (p) => p.seatType == SeatType.human && p.isAlive,
       );
       final allConfirmed = requiredHumans.isEmpty ||
           requiredHumans.every((p) => readyIds.contains(p.id));
@@ -779,6 +781,10 @@ class GameEngine {
       }
     }
 
+    _advanceFromSettlementNow();
+  }
+
+  void _advanceFromSettlementNow() {
     if (_state.winnerId != null || _state.alivePlayers.length <= 1) {
       _state = _state.copyWith(
         phase: GamePhase.matchOver,
@@ -812,6 +818,41 @@ class GameEngine {
       settlementReadyPlayerIds: const [],
       battleLog: [..._state.battleLog, '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'],
     );
+  }
+
+  void _handleConvertSeatToAi(String playerId, {String? aiName}) {
+    final idx = _playerIndex(playerId);
+    if (idx < 0) return;
+    final p = _state.players[idx];
+    if (p.seatType == SeatType.ai) return;
+
+    final nextName = aiName ?? '${p.name}[AI]';
+    final players = [..._state.players];
+    players[idx] = p.copyWith(
+      seatType: SeatType.ai,
+      name: nextName,
+    );
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [
+        ..._state.battleLog,
+        '${p.name} 主动离场，席位由 AI（$nextName）接管',
+      ],
+    );
+
+    // If roundSettlement was only waiting on this departing player, proceed immediately.
+    if (_state.phase == GamePhase.roundSettlement) {
+      final remainingAliveHumans = _state.players.where(
+        (pl) => pl.seatType == SeatType.human && pl.isAlive,
+      );
+      final allConfirmed = remainingAliveHumans.isEmpty ||
+          remainingAliveHumans.every(
+            (pl) => _state.settlementReadyPlayerIds.contains(pl.id),
+          );
+      if (allConfirmed) {
+        _advanceFromSettlementNow();
+      }
+    }
   }
 
   // =========================================================================

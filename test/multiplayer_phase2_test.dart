@@ -697,5 +697,67 @@ void main() {
       );
       expect(p0.latestMatch!.state.phase, GamePhase.roundSettlement);
     });
+
+    test('Voluntary LeaveRoomClientMessage during inMatch permanently converts seat to AI with zero timeout wait', () async {
+      final server = WsRoomServer(
+        timing: RoomTimingConfig.fastTest,
+        seedGenerator: () => 404,
+      );
+      final port = await server.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+
+      final p0 = await _TestWsClient.connect(
+        port,
+        deviceToken: 'lv0',
+        nickname: '留局者',
+      );
+      final p1 = await _TestWsClient.connect(
+        port,
+        deviceToken: 'lv1',
+        nickname: '离场者',
+      );
+      addTearDown(() async {
+        await p0.close();
+        if (!p1.closed) await p1.close();
+      });
+
+      p0.send(
+        const CreateRoomClientMessage(
+          config: RoomConfig(timerPreset: TurnTimerPreset.unlimited),
+        ),
+      );
+      final code =
+          (await p0.waitFor<RoomSnapshotServerMessage>()).room.roomCode;
+      p1.send(JoinRoomClientMessage(roomCode: code));
+      await p1.waitUntil(() => p1.latestRoom?.roomCode == code);
+      p1.send(const SetReadyClientMessage(ready: true));
+      await p0.waitUntil(() => p0.latestRoom?.allNonHostHumansReady ?? false);
+
+      p0.send(const StartMatchClientMessage());
+      await p0.waitUntil(
+        () => p0.latestMatch?.state.phase == GamePhase.stepDecision,
+      );
+
+      final leavingId = p1.playerId!;
+      // p1 explicitly leaves the match -> converted to AI immediately!
+      p1.send(const LeaveRoomClientMessage());
+      await p0.waitUntil(
+        () =>
+            p0.latestMatch?.state.playerById(leavingId).seatType == SeatType.ai,
+      );
+      expect(p0.latestMatch!.state.playerById(leavingId).name, '离场者[AI]');
+
+      // Even under TurnTimerPreset.unlimited, p0 standing advances cleanly with AI taking over!
+      p0.sendAction(StandAction(playerId: p0.playerId!));
+      await p0.waitUntil(
+        () => p0.latestMatch?.state.phase == GamePhase.roundSettlement,
+      );
+
+      // p0 alone confirming settlement enters shop immediately without waiting on departed seat!
+      p0.sendAction(ProceedFromSettlementAction(playerId: p0.playerId!));
+      await p0.waitUntil(() => p0.latestMatch?.state.phase == GamePhase.shop);
+    });
   });
 }

@@ -13,6 +13,9 @@ class RulesSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
+    final aiManagedByHost = ref.watch(
+      matchUiMetaProvider.select((m) => m.settingsAiManagedByHost),
+    );
 
     return Scaffold(
       body: EndfieldGridBackground(
@@ -61,26 +64,22 @@ class RulesSettingsScreen extends ConsumerWidget {
                               _RuleSection(
                                 code: '01',
                                 title: '起始牌库与计分',
-                                body:
-                                    '每局 4 人，开局从同一副 52 张牌中各随机分得 10 张个人牌库。2~10 为数字牌按面值计分，J/Q/K 为肖像牌均计 10 点，A 在 11/1 间自动取最优值。默认点数上限 21，手牌上限 15 张；当个人牌库为空时，在回合开始时自动停牌。',
+                                body: '每局 4 人，开局从同一副 52 张牌中各随机分得 10 张个人牌库。2~10 为数字牌按面值计分，J/Q/K 为肖像牌均计 10 点，A 在 11/1 间自动取最优值。默认点数上限 21，手牌上限 15 张；当个人牌库为空时，在回合开始时自动停牌。',
                               ),
                               _RuleSection(
                                 code: '02',
                                 title: '同步博弈与结算',
-                                body:
-                                    '每回合全员决策抽牌或停牌（停牌后本轮不可再抽），开牌后已抽手牌实时展示在牌桌中；爆牌自动停牌并判负。全员停牌后按起始标识顺序结算祝福与额外点数并排名。',
+                                body: '每回合全员决策抽牌或停牌（停牌后本轮不可再抽），开牌后已抽手牌实时展示在牌桌中；爆牌自动停牌并判负。全员停牌后按起始标识顺序结算祝福与额外点数并排名。',
                               ),
                               _RuleSection(
                                 code: '03',
                                 title: '萝卜点与巫术金块',
-                                body:
-                                    '初始 10 萝卜点，第 1 名（含并列）保住萝卜点，其余人按轮次扣点：第 1 轮 -1，第 2~3 轮 -2，第 4 轮及以后 -3；归零淘汰，活到最后获胜。\n金块奖励：第 1 名 +6｜第 2 名 +5｜第 3/4 名 +4｜爆牌 +3。',
+                                body: '初始 10 萝卜点，第 1 名（含并列）保住萝卜点，其余人按轮次扣点：第 1 轮 -1，第 2~3 轮 -2，第 4 轮及以后 -3；归零淘汰，活到最后获胜。\n金块奖励：第 1 名 +6｜第 2 名 +5｜第 3/4 名 +4｜爆牌 +3。',
                               ),
                               _RuleSection(
                                 code: '04',
                                 title: '巫术商店与首购折扣',
-                                body:
-                                    '每轮 5 个商品位（首轮全为祝福，之后混刷卡包与变化）。常规祝福最多 4 个且不可丢弃，满格后仅刷不占槽位的附加祝福、卡包与变化。\n定价：常规祝福 6 金（首购折扣 3 金）、附加祝福 10 金（折扣 6 金）、卡包 1 金、变化 2 金；刷新费阶梯递增：0 / 1 / 2 / 3（封顶）。',
+                                body: '每轮 5 个商品位（首轮全为祝福，之后混刷卡包与变化）。常规祝福最多 4 个且不可丢弃，满格后仅刷不占槽位的附加祝福、卡包与变化。\n定价：常规祝福 6 金（首购折扣 3 金）、附加祝福 10 金（折扣 6 金）、卡包 1 金、变化 2 金；刷新费阶梯递增：0 / 1 / 2 / 3（封顶）。',
                               ),
                             ],
                           ),
@@ -102,64 +101,99 @@ class RulesSettingsScreen extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'AI 对手难度',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
                                 Row(
                                   children: [
-                                    for (final d in AiDifficulty.values) ...[
-                                      Expanded(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 3,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () =>
-                                                notifier.setDifficulty(d),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                vertical: 5.5,
-                                              ),
-                                              alignment: Alignment.center,
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    settings.aiDifficulty == d
-                                                        ? EndfieldColors.yellow
-                                                        : EndfieldColors
-                                                            .bgSubtle,
-                                                border: Border.all(
-                                                  color:
-                                                      settings.aiDifficulty == d
-                                                          ? EndfieldColors.ink
-                                                          : EndfieldColors
-                                                              .border,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                d.label,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: EndfieldColors.ink,
-                                                ),
-                                              ),
-                                            ),
+                                    const Text(
+                                      'AI 对手难度',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
+                                    if (aiManagedByHost) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1.5,
+                                        ),
+                                        color: EndfieldColors.bgSubtle,
+                                        child: const Text(
+                                          '仅单机生效',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w900,
+                                            color: EndfieldColors.textSecondary,
                                           ),
                                         ),
                                       ),
                                     ],
                                   ],
                                 ),
+                                const SizedBox(height: 6),
+                                Opacity(
+                                  opacity: aiManagedByHost ? 0.45 : 1.0,
+                                  child: IgnorePointer(
+                                    ignoring: aiManagedByHost,
+                                    child: Row(
+                                      children: [
+                                        for (final d
+                                            in AiDifficulty.values) ...[
+                                          Expanded(
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 3,
+                                                  ),
+                                              child: GestureDetector(
+                                                onTap: () =>
+                                                    notifier.setDifficulty(d),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        vertical: 5.5,
+                                                      ),
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        settings.aiDifficulty ==
+                                                            d
+                                                        ? EndfieldColors.yellow
+                                                        : EndfieldColors
+                                                              .bgSubtle,
+                                                    border: Border.all(
+                                                      color:
+                                                          settings.aiDifficulty ==
+                                                              d
+                                                          ? EndfieldColors.ink
+                                                          : EndfieldColors
+                                                                .border,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    d.label,
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: EndfieldColors.ink,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  settings.aiDifficulty.description,
+                                  aiManagedByHost
+                                      ? '联机对局中 AI 难度由房主在房间大厅统一设定'
+                                      : settings.aiDifficulty.description,
                                   style: const TextStyle(
                                     fontSize: 10.5,
                                     color: EndfieldColors.textSecondary,
@@ -190,23 +224,21 @@ class RulesSettingsScreen extends ConsumerWidget {
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                vertical: 5.5,
-                                              ),
+                                                    vertical: 5.5,
+                                                  ),
                                               alignment: Alignment.center,
                                               decoration: BoxDecoration(
                                                 color:
                                                     settings.animationSpeed ==
-                                                            speed
-                                                        ? EndfieldColors.yellow
-                                                        : EndfieldColors
-                                                            .bgSubtle,
+                                                        speed
+                                                    ? EndfieldColors.yellow
+                                                    : EndfieldColors.bgSubtle,
                                                 border: Border.all(
                                                   color:
                                                       settings.animationSpeed ==
-                                                              speed
-                                                          ? EndfieldColors.ink
-                                                          : EndfieldColors
-                                                              .border,
+                                                          speed
+                                                      ? EndfieldColors.ink
+                                                      : EndfieldColors.border,
                                                 ),
                                               ),
                                               child: Text(
@@ -226,7 +258,9 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
+                                  aiManagedByHost
+                                      ? '${settings.animationSpeed.description} · 联机可各自独立调节，滞后时自动加速追帧同步'
+                                      : '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
                                   style: const TextStyle(
                                     fontSize: 10.5,
                                     color: EndfieldColors.textSecondary,
@@ -240,11 +274,20 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   onChanged: notifier.setHaptics,
                                 ),
                                 const SizedBox(height: 4),
-                                _switchRow(
-                                  title: 'AI 极速演算',
-                                  subtitle: '仅缩短 AI 决策与商店思考停顿，不影响动画速率',
-                                  value: settings.fastAi,
-                                  onChanged: notifier.setFastAi,
+                                Opacity(
+                                  opacity: aiManagedByHost ? 0.45 : 1.0,
+                                  child: _switchRow(
+                                    title: aiManagedByHost
+                                        ? 'AI 极速演算（仅单机生效）'
+                                        : 'AI 极速演算',
+                                    subtitle: aiManagedByHost
+                                        ? '联机时 AI 节奏由服务端统一调度'
+                                        : '仅缩短 AI 决策与商店思考停顿，不影响动画速率',
+                                    value: settings.fastAi,
+                                    onChanged: aiManagedByHost
+                                        ? null
+                                        : notifier.setFastAi,
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 _switchRow(
@@ -273,7 +316,7 @@ class RulesSettingsScreen extends ConsumerWidget {
     required String title,
     required String subtitle,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool>? onChanged,
   }) {
     return Row(
       children: [

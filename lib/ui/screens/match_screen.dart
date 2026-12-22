@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,7 @@ import '../../state/match_controller.dart';
 import '../../state/match_view_state.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/interaction_overlay.dart';
+import '../widgets/phase_countdown_chip.dart';
 import '../widgets/player_info_dialog.dart';
 import '../widgets/settlement_overlay.dart';
 import '../widgets/tabletop_board.dart';
@@ -23,11 +23,18 @@ import '../widgets/wushu_icon.dart';
 import 'codex_screen.dart';
 import 'rules_settings_screen.dart';
 
-class MatchScreen extends ConsumerWidget {
+class MatchScreen extends ConsumerStatefulWidget {
   const MatchScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MatchScreen> createState() => _MatchScreenState();
+}
+
+class _MatchScreenState extends ConsumerState<MatchScreen> {
+  int? _dismissedSettlementRound;
+
+  @override
+  Widget build(BuildContext context) {
     final viewState = ref.watch(matchViewStateProvider);
     final controller = ref.read(matchControllerProvider.notifier);
 
@@ -67,7 +74,10 @@ class MatchScreen extends ConsumerWidget {
             state.stepNumber == 1 ? '首轮自动发牌中...' : '顺时针发牌中...',
           GamePhase.settlingEffects => '祝福结算阶段...',
           GamePhase.roundSettlement => '本轮决算中...',
-          GamePhase.shop => '巫术商店营业中',
+          GamePhase.shop =>
+            human.isAlive && (human.shopState?.ready ?? false)
+                ? '已就绪 · 等待其他玩家购物...'
+                : '巫术商店营业中',
           GamePhase.matchOver => '对局结束',
         },
     };
@@ -113,7 +123,11 @@ class MatchScreen extends ConsumerWidget {
                         Row(
                           children: [
                             GestureDetector(
-                              onTap: () => _confirmQuit(context, controller),
+                              onTap: () => _confirmQuit(
+                                context,
+                                controller,
+                                warningText: viewState.quitWarningText,
+                              ),
                               child: Container(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: 8 * uiScale,
@@ -196,27 +210,31 @@ class MatchScreen extends ConsumerWidget {
                               ),
                             ),
                             SizedBox(width: 6 * uiScale),
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 6 * uiScale,
-                                vertical: 3 * uiScale,
-                              ),
-                              decoration: BoxDecoration(
-                                color: EndfieldColors.yellow,
-                                border: Border.all(color: EndfieldColors.ink),
-                              ),
-                              child: Text(
-                                phaseStatusText,
-                                style: TextStyle(
-                                  fontSize: 10 * uiScale,
-                                  fontWeight: FontWeight.w900,
-                                  color: EndfieldColors.ink,
+                            Flexible(
+                              child: Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 6 * uiScale,
+                                  vertical: 3 * uiScale,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: EndfieldColors.yellow,
+                                  border: Border.all(color: EndfieldColors.ink),
+                                ),
+                                child: Text(
+                                  phaseStatusText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10 * uiScale,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
+                                  ),
                                 ),
                               ),
                             ),
                             if (viewState.phaseDeadline != null) ...[
                               SizedBox(width: 6 * uiScale),
-                              _PhaseCountdownChip(
+                              PhaseCountdownChip(
                                 deadline: viewState.phaseDeadline!,
                                 scale: uiScale,
                               ),
@@ -414,8 +432,12 @@ class MatchScreen extends ConsumerWidget {
                                     ] else if (viewState.isSpectating) ...[
                                       _SpectatorNoticeCard(
                                         scale: uiScale,
-                                        onLeave: () =>
-                                            _confirmQuit(context, controller),
+                                        onLeave: () => _confirmQuit(
+                                          context,
+                                          controller,
+                                          warningText:
+                                              viewState.quitWarningText,
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -428,8 +450,10 @@ class MatchScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  // 3. Witch Shop Overlay Panel
-                  if (state.phase == GamePhase.shop && human.isAlive)
+                  // 3. Witch Shop Overlay Panel (hides cleanly once local player clicks Ready so they can watch tabletop!)
+                  if (state.phase == GamePhase.shop &&
+                      human.isAlive &&
+                      !(human.shopState?.ready ?? false))
                     Positioned.fill(
                       child: Container(
                         color: const Color(0xC410181F),
@@ -444,6 +468,7 @@ class MatchScreen extends ConsumerWidget {
                           state: state,
                           human: human,
                           controller: controller,
+                          phaseDeadline: viewState.phaseDeadline,
                           maxWidth: shopMaxW,
                           maxHeight: shopMaxH,
                           scale: uiScale,
@@ -476,12 +501,14 @@ class MatchScreen extends ConsumerWidget {
                         player: human,
                         gameState: state,
                         controller: controller,
+                        phaseDeadline: viewState.phaseDeadline,
                       ),
                     ),
 
                   // 5. Round Settlement Modal
                   if (state.phase == GamePhase.roundSettlement &&
-                      state.lastSettlement != null)
+                      state.lastSettlement != null &&
+                      _dismissedSettlementRound != state.roundNumber)
                     Positioned.fill(
                       child: Builder(
                         builder: (_) {
@@ -489,21 +516,31 @@ class MatchScreen extends ConsumerWidget {
                               state.alivePlayers.length <= 1;
                           final requiredCount = state.players
                               .where(
-                                (p) =>
-                                    p.seatType == SeatType.human &&
-                                    (isMatchOver || p.isAlive),
+                                (p) => p.seatType == SeatType.human && p.isAlive,
                               )
                               .length;
+                          final localEliminated = !human.isAlive;
                           return SettlementOverlay(
                             settlement: state.lastSettlement!,
                             isMatchOver: isMatchOver,
                             localPlayerId: viewState.localPlayerId,
+                            isLocalEliminated: localEliminated,
                             hasAcknowledged:
                                 viewState.hasAcknowledgedSettlement,
                             acknowledgedCount:
                                 state.settlementReadyPlayerIds.length,
                             totalRequiredCount: requiredCount,
-                            onProceed: controller.proceedFromSettlement,
+                            phaseDeadline: viewState.phaseDeadline,
+                            onProceed: () {
+                              if (localEliminated && !isMatchOver) {
+                                setState(
+                                  () => _dismissedSettlementRound =
+                                      state.roundNumber,
+                                );
+                              } else {
+                                controller.proceedFromSettlement();
+                              }
+                            },
                           );
                         },
                       ),
@@ -642,7 +679,11 @@ class MatchScreen extends ConsumerWidget {
     );
   }
 
-  void _confirmQuit(BuildContext context, MatchController controller) {
+  void _confirmQuit(
+    BuildContext context,
+    MatchController controller, {
+    required String warningText,
+  }) {
     showDialog<void>(
       context: context,
       barrierColor: const Color(0xC410181F),
@@ -673,9 +714,9 @@ class MatchScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '当前牌桌进度将不会保存。',
-                        style: TextStyle(
+                      Text(
+                        warningText,
+                        style: const TextStyle(
                           fontSize: 12,
                           color: EndfieldColors.textBody,
                         ),
@@ -1072,6 +1113,7 @@ class _WitchShopOverlay extends StatelessWidget {
     required this.controller,
     required this.onOpenBlessings,
     required this.onOpenDeck,
+    this.phaseDeadline,
     this.maxWidth = 860,
     this.maxHeight = 350,
     this.scale = 1.0,
@@ -1082,6 +1124,7 @@ class _WitchShopOverlay extends StatelessWidget {
   final MatchController controller;
   final VoidCallback onOpenBlessings;
   final VoidCallback onOpenDeck;
+  final DateTime? phaseDeadline;
   final double maxWidth;
   final double maxHeight;
   final double scale;
@@ -1168,6 +1211,10 @@ class _WitchShopOverlay extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (phaseDeadline != null) ...[
+                    SizedBox(width: 8 * s),
+                    PhaseCountdownChip(deadline: phaseDeadline!, scale: s),
+                  ],
                   SizedBox(width: 8 * s),
                   Container(
                     padding: EdgeInsets.symmetric(
@@ -2445,96 +2492,6 @@ class _TriggerEffectRow extends StatelessWidget {
                 color: Colors.white,
                 height: 1.15,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Data-driven phase countdown badge rendered whenever [MatchViewState.phaseDeadline] is non-null.
-class _PhaseCountdownChip extends StatefulWidget {
-  const _PhaseCountdownChip({
-    required this.deadline,
-    this.scale = 1.0,
-  });
-
-  final DateTime deadline;
-  final double scale;
-
-  @override
-  State<_PhaseCountdownChip> createState() => _PhaseCountdownChipState();
-}
-
-class _PhaseCountdownChipState extends State<_PhaseCountdownChip> {
-  Timer? _ticker;
-  int _remainingSeconds = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _recompute();
-    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (!mounted) return;
-      final next = _calcRemaining();
-      if (next != _remainingSeconds) {
-        setState(() => _remainingSeconds = next);
-      }
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _PhaseCountdownChip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.deadline != widget.deadline) {
-      _recompute();
-    }
-  }
-
-  int _calcRemaining() {
-    final diffMs = widget.deadline.difference(DateTime.now()).inMilliseconds;
-    if (diffMs <= 0) return 0;
-    return (diffMs / 1000).ceil();
-  }
-
-  void _recompute() {
-    _remainingSeconds = _calcRemaining();
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.scale;
-    final urgent = _remainingSeconds <= 5;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 3 * s),
-      decoration: BoxDecoration(
-        color: urgent ? EndfieldColors.magenta : EndfieldColors.dialDark,
-        border: Border.all(
-          color: urgent ? EndfieldColors.ink : EndfieldColors.yellow,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.timer_outlined,
-            size: 11 * s,
-            color: urgent ? Colors.white : EndfieldColors.yellow,
-          ),
-          SizedBox(width: 3 * s),
-          Text(
-            '${_remainingSeconds}s',
-            style: TextStyle(
-              fontSize: 10 * s,
-              fontWeight: FontWeight.w900,
-              color: urgent ? Colors.white : EndfieldColors.yellow,
             ),
           ),
         ],

@@ -179,6 +179,8 @@ class PlayerState {
   int get totalExtraPoints => permanentExtraPoints + roundExtraPoints;
 
   PlayerState copyWith({
+    String? name,
+    SeatType? seatType,
     int? hp,
     int? gold,
     List<PlayingCard>? permanentDeck,
@@ -212,9 +214,9 @@ class PlayerState {
   }) {
     return PlayerState(
       id: id,
-      name: name,
+      name: name ?? this.name,
       seatIndex: seatIndex,
-      seatType: seatType,
+      seatType: seatType ?? this.seatType,
       hp: hp ?? this.hp,
       gold: gold ?? this.gold,
       permanentDeck: permanentDeck ?? this.permanentDeck,

@@ -7,6 +7,7 @@ import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../theme/endfield_theme.dart';
 import 'blessing_badge.dart';
+import 'phase_countdown_chip.dart';
 import 'playing_card_widget.dart';
 
 class SettlementOverlay extends StatelessWidget {
@@ -16,18 +17,22 @@ class SettlementOverlay extends StatelessWidget {
     required this.isMatchOver,
     required this.onProceed,
     this.localPlayerId = 'human',
+    this.isLocalEliminated = false,
     this.hasAcknowledged = false,
     this.acknowledgedCount,
     this.totalRequiredCount,
+    this.phaseDeadline,
   });
 
   final RoundSettlementRecord settlement;
   final bool isMatchOver;
   final VoidCallback onProceed;
   final String localPlayerId;
+  final bool isLocalEliminated;
   final bool hasAcknowledged;
   final int? acknowledgedCount;
   final int? totalRequiredCount;
+  final DateTime? phaseDeadline;
 
   @override
   Widget build(BuildContext context) {
@@ -111,16 +116,23 @@ class SettlementOverlay extends StatelessWidget {
                   vertical: 8 * s,
                 ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (hasAcknowledged &&
+                    if (phaseDeadline != null)
+                      PhaseCountdownChip(
+                        deadline: phaseDeadline!,
+                        scale: s,
+                        suffix: isMatchOver ? ' 后查看最终战果' : ' 后自动进入商店',
+                      ),
+                    const Spacer(),
+                    if (!isLocalEliminated &&
+                        hasAcknowledged &&
                         acknowledgedCount != null &&
                         totalRequiredCount != null &&
                         totalRequiredCount! > 1)
                       Padding(
                         padding: EdgeInsets.only(right: 12 * s),
                         child: Text(
-                          '已确认，等待其他玩家 ($acknowledgedCount/$totalRequiredCount)...',
+                          '已确认，等待存活玩家 ($acknowledgedCount/$totalRequiredCount)...',
                           style: TextStyle(
                             fontSize: 11 * s,
                             fontWeight: FontWeight.w800,
@@ -129,15 +141,21 @@ class SettlementOverlay extends StatelessWidget {
                         ),
                       ),
                     EndfieldButton(
-                      label: hasAcknowledged
-                          ? '等待继续...'
-                          : (isMatchOver ? '查看最终战果' : '进入巫术商店'),
-                      icon: hasAcknowledged
-                          ? Icons.hourglass_top
-                          : (isMatchOver
-                              ? Icons.emoji_events
-                              : Icons.storefront),
-                      onPressed: hasAcknowledged ? null : onProceed,
+                      label: isLocalEliminated && !isMatchOver
+                          ? '继续观战'
+                          : (hasAcknowledged && !isLocalEliminated
+                              ? '等待继续...'
+                              : (isMatchOver ? '查看最终战果' : '进入巫术商店')),
+                      icon: isLocalEliminated && !isMatchOver
+                          ? Icons.visibility_outlined
+                          : (hasAcknowledged && !isLocalEliminated
+                              ? Icons.hourglass_top
+                              : (isMatchOver
+                                  ? Icons.emoji_events
+                                  : Icons.storefront)),
+                      onPressed: (hasAcknowledged && !isLocalEliminated)
+                          ? null
+                          : onProceed,
                     ),
                   ],
                 ),
@@ -261,9 +279,10 @@ class _ResultRow extends StatelessWidget {
             ),
           ),
           SizedBox(width: 10 * s),
-          SizedBox(
-            width: 116 * s,
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: 116 * s),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Text(

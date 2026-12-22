@@ -13,6 +13,8 @@ class MatchUiMeta {
     this.phaseDeadline,
     this.seatPresence = const {},
     this.rematchLabel = '再来一局',
+    this.quitWarningText = '当前牌桌进度将不会保存。',
+    this.settingsAiManagedByHost = false,
   });
 
   /// Explicit local viewer player ID; when null, falls back to [GameState.humanPlayer].
@@ -27,6 +29,12 @@ class MatchUiMeta {
   /// Label for the primary post-match action button (e.g. '再来一局' or '返回房间').
   final String rematchLabel;
 
+  /// Body text shown inside the quit-match confirmation dialog.
+  final String quitWarningText;
+
+  /// When true, AI difficulty and fastAi are controlled by the room host/server.
+  final bool settingsAiManagedByHost;
+
   MatchUiMeta copyWith({
     String? localPlayerId,
     bool clearLocalPlayerId = false,
@@ -34,6 +42,8 @@ class MatchUiMeta {
     bool clearPhaseDeadline = false,
     Map<String, SeatPresence>? seatPresence,
     String? rematchLabel,
+    String? quitWarningText,
+    bool? settingsAiManagedByHost,
   }) {
     return MatchUiMeta(
       localPlayerId: clearLocalPlayerId
@@ -44,6 +54,9 @@ class MatchUiMeta {
           : (phaseDeadline ?? this.phaseDeadline),
       seatPresence: seatPresence ?? this.seatPresence,
       rematchLabel: rematchLabel ?? this.rematchLabel,
+      quitWarningText: quitWarningText ?? this.quitWarningText,
+      settingsAiManagedByHost:
+          settingsAiManagedByHost ?? this.settingsAiManagedByHost,
     );
   }
 }
@@ -57,6 +70,7 @@ class MatchViewState {
     this.phaseDeadline,
     this.seatPresence = const {},
     this.rematchLabel = '再来一局',
+    this.quitWarningText = '当前牌桌进度将不会保存。',
   });
 
   final GameState gameState;
@@ -65,6 +79,7 @@ class MatchViewState {
   final DateTime? phaseDeadline;
   final Map<String, SeatPresence> seatPresence;
   final String rematchLabel;
+  final String quitWarningText;
 
   PlayerState get localPlayer => gameState.playerByIdOrFallback(localPlayerId);
 

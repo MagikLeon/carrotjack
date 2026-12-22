@@ -110,6 +110,7 @@ final matchViewStateProvider = Provider<MatchViewState?>((ref) {
     phaseDeadline: meta.phaseDeadline,
     seatPresence: meta.seatPresence,
     rematchLabel: meta.rematchLabel,
+    quitWarningText: meta.quitWarningText,
   );
 });
 
@@ -196,6 +197,8 @@ class MatchController extends Notifier<GameState?> {
           MatchUiMeta(
             localPlayerId: localPlayerId,
             rematchLabel: rematchLabel,
+            quitWarningText: '确认离场后，本局席位将由 AI 接管，且无法重返本局。',
+            settingsAiManagedByHost: true,
           ),
         );
   }
