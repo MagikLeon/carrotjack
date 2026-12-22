@@ -1,6 +1,6 @@
 # AGENTS.md — 巫术乱斗 (`wushu_brawl`)
 
-单机 Android Flutter 4 人肉鸽构筑 21 点游戏（YHMX 白底工业图纸风格）。修改前请先核对本文约束与下方 `docs/` 索引。
+Android Flutter 4 人肉鸽构筑 21 点游戏（YHMX 白底工业图纸风格），支持单机离线对战、同 Wi-Fi/热点局域网联机与公网好友开房。修改前请先核对本文约束与下方 `docs/` 索引。
 
 ## 常用命令（Windows PowerShell 5.1，用 `;` 不要用 `&&`）
 
@@ -13,6 +13,8 @@ dart format --output=none --set-exit-if-changed lib test
 flutter test
 flutter test test/engine_test.dart
 flutter test test/layout_stress_test.dart --name "Upgraded HomeScreen"
+# 本机试跑公网联机房间服务端（纯 Dart）
+dart run bin/wushu_server.dart --port 8080
 # 构建 Debug APK
 flutter build apk --debug
 ```
@@ -23,7 +25,7 @@ flutter build apk --debug
 ## 目录与生成文件边界
 
 - **禁止手改的生成/缓存产物**：`.dart_tool/`、`build/`、`android/.gradle/`、`android/.kotlin/`、`.flutter-plugins-dependencies`、`.metadata`、`android/local.properties`、`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java`、`test_screenshots/`（依赖改动应经 `flutter pub` 更新 `pubspec.lock`，截图产物经运行布局测试重新生成）。
-- **纯 Dart 隔离**：`lib/engine/` 严禁引入 `package:flutter/*`、`package:material_ui/*` 或 `audioplayers`。
+- **纯 Dart 隔离**：`lib/engine/`、`lib/multiplayer/models/`、`lib/multiplayer/protocol/`、`lib/multiplayer/server/` 与 `bin/wushu_server.dart` 严禁引入 `package:flutter/*`、`package:material_ui/*`、`audioplayers` 或 `web_socket_channel`（保障云端独立 Dart 容器零第三方依赖编译）。
 - **资源打包**：`pubspec.yaml` 中声明的 `assets/`（图标、卡背、音效）全部为离线本地文件，不要改成外网 URL。
 
 ## 技术栈与依赖约定

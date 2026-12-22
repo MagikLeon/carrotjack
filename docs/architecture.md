@@ -3,21 +3,25 @@
 ## 1. 分层边界
 
 ```text
-UI (lib/ui/) ──调用方法──▶ MatchController (lib/state/) ──dispatch(GameAction)──▶ GameEngine (lib/engine/)
-      ▲                            │                                                       │
-      └──── watch GameState ◀──────┴── 逐条播放 TriggerEvent + SoundService/Haptics ◀──────┘
+UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) ──dispatch(GameAction)──▶ 本地 GameEngine / 远端 WsRoomServer
+      ▲                                        │                                                       │
+      └──── ConnectionOverlay (外层网络遮罩) ◀──┴── 逐条播放 TriggerEvent + SoundService/Haptics ◀──────┘
 ```
 
-- **`lib/engine/`（纯 Dart，无 Flutter 依赖）**：通过密封类 `GameAction`（`lib/engine/game_actions.dart`）驱动 `GameEngine.dispatch()`，每次返回不可变的新 `GameState`，为未来联机/回放预留命令边界。
-- **`lib/state/match_controller.dart`（Riverpod `Notifier`）**：持有单机 `GameEngine` 实例与 `_pendingEvents` 队列；`AppSettingsNotifier` 管理 AI 难度、震动、音效开关，以及双轨解耦的「AI 极速演算（`fastAi`）」与「动画速率（`animationSpeed`）」。
+- **`lib/engine/`（纯 Dart，无 Flutter 依赖）**：通过密封类 `GameAction`（`lib/engine/game_actions.dart`）驱动 `GameEngine.dispatch()`，每次返回不可变的新 `GameState`，配合手工 JSON 编解码（`lib/engine/serialization/engine_json.dart`）与视角防泄密投影（`lib/engine/projection/state_projector.dart`）供单机与联机服务端共用。
+- **`lib/multiplayer/`（共享协议与权威房间服务）**：`models/`、`protocol/` 与 `server/`（`RoomActor`、`RoomManager`、`WsRoomServer`）保持纯 Dart 零第三方依赖，同一套权威 WebSocket 房间服务既可直接内嵌于局域网房主 App 的 `dart:io` 进程，也可由 `bin/wushu_server.dart` / `server/Dockerfile` 独立部署至公网；`client/mp_client.dart` 封装跨端 `web_socket_channel` 与退避重连，`lan/lan_discovery.dart` 负责 UDP 局域网房间广播与发现。
+- **`lib/state/`（Riverpod 状态层）**：
+  - `match_controller.dart` + `match_view_state.dart`：通过统一的 `MatchViewState`（含 `localPlayerId`、`localSeatIndex`、`phaseDeadline`、`seatPresence`、`rematchLabel`）驱动牌桌与弹窗，确保局内 UI **零单/联机分支**；远程事件复用同一套 `_pendingEvents` 播放队列，并在低倍速滞后时自动临时加速追帧。
+  - `multiplayer_controller.dart` + `player_profile_provider.dart`：托管局域网建房/扫描、公网房间码连接、本地 `deviceToken`/昵称持久化及外层 `connectionStatusProvider`（单机恒为 `connected`，使 `ConnectionOverlay` 零开销隐身）。
+  - `AppSettingsNotifier` 管理 AI 难度、震动、音效开关，以及双轨解耦的「AI 极速演算（`fastAi`）」与「动画速率（`animationSpeed`）」。
 - **`lib/state/animation_timings.dart`（纯 Dart 时长真源）**：定义 `AnimationSpeed`（`0.5x / 1x / 2x`，默认 `1x`）与 `MatchAnimationTimings`，供 `MatchController`、`TabletopBoard` 与 `MatchScreen` 共用。
 - **`lib/audio/sound_service.dart`**：封装 `audioplayers` 4 路 `PlayerMode.lowLatency` 轮询播放池（`assets/audio/*.wav`），叠加触发不互相吞音。
 
 ## 2. 回合与商店生命周期
 
 - **第 1 回合自动发牌**：跳过决策阶段，按顺时针队列逐席通过 `AdvanceStepRevealAction` 发牌并转动中心指针；后续回合进入决策阶段。
-- **结算逐席播放**：先进入 `GamePhase.settlingEffects`，按顺时针逐席执行 `AdvanceSettlementStepAction` 触发结算祝福，队列清空后再进入 `GamePhase.roundSettlement` 排行弹窗。
-- **巫术商店**：支持购买、刷新、跨轮锁定与同时选效果+选牌的变化包（`ResolveChangeAction`）。人类玩家点「下一轮」前，控制器通过 `_flushAllAiShops` 自动结算未完成操作的 AI 商店。
+- **结算逐席播放**：先进入 `GamePhase.settlingEffects`，按顺时针逐席执行 `AdvanceSettlementStepAction` 触发结算祝福，队列清空后再进入 `GamePhase.roundSettlement` 排行弹窗；多人局需所有应确认真人提交 `ProceedFromSettlementAction`（或服务端超时 `force: true`）后统一进入商店/终局。
+- **巫术商店**：支持购买、刷新、跨轮锁定与同时选效果+选牌的变化包（`ResolveChangeAction`）。单机模式下人类点「下一轮」前由 `_flushAllAiShops` 补完 AI 商店；联机模式下由服务端 `RoomActor` 后台推进 AI 席位，待全员真人就绪或超时后统一开下一轮。
 
 ## 3. `TriggerEvent` 顺序播放队列
 
