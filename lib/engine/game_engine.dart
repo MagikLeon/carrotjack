@@ -665,11 +665,17 @@ class GameEngine {
       final actualGoldDelta = updated.gold - goldBefore;
 
       final eliminatedNow = hpAfter <= 0;
+      final nextBestRoundPoints = !updated.busted &&
+              (updated.bestRoundPoints == null ||
+                  sc.finalPoints > updated.bestRoundPoints!)
+          ? sc.finalPoints
+          : updated.bestRoundPoints;
       updated = updated.copyWith(
         hp: hpAfter,
         eliminated: eliminatedNow ? true : updated.eliminated,
         eliminatedRound:
             eliminatedNow ? _state.roundNumber : updated.eliminatedRound,
+        bestRoundPoints: nextBestRoundPoints,
       );
       players[idx] = updated;
 

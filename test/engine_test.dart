@@ -1560,5 +1560,149 @@ void main() {
         expect(guard, lessThan(4000));
       }
     });
+
+    test('Tracks per-player bestRoundPoints across non-busted settlements and leaves busted-only null', () {
+      const cTen = PlayingCard(id: 'bt1', suit: CardSuit.spade, rank: CardRank.ten);
+      const cNine = PlayingCard(id: 'bt2', suit: CardSuit.heart, rank: CardRank.nine);
+      const cEight = PlayingCard(id: 'bt3', suit: CardSuit.club, rank: CardRank.eight);
+      const cKing = PlayingCard(id: 'bt4', suit: CardSuit.diamond, rank: CardRank.king);
+
+      final round1State = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [],
+        settledScores: const {
+          'human': SettledScoreSnapshot(
+            basePoints: 19,
+            extraPoints: 3,
+            finalPoints: 22,
+            triggeredNotes: [],
+          ),
+          'ai_1': SettledScoreSnapshot(
+            basePoints: 18,
+            extraPoints: 0,
+            finalPoints: 18,
+            triggeredNotes: [],
+          ),
+          'ai_2': SettledScoreSnapshot(
+            basePoints: 28,
+            extraPoints: 0,
+            finalPoints: 28,
+            triggeredNotes: [],
+          ),
+          'ai_3': SettledScoreSnapshot(
+            basePoints: 20,
+            extraPoints: 0,
+            finalPoints: 20,
+            triggeredNotes: [],
+          ),
+        },
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [cTen, cNine],
+            hand: [cTen, cNine],
+            permanentExtraPoints: 3,
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [cTen, cEight],
+            hand: [cTen, cEight],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: 'AI2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [cTen, cKing, cEight],
+            hand: [cTen, cKing, cEight],
+            busted: true,
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: 'AI3',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [cTen, cKing],
+            hand: [cTen, cKing],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(round1State, seed: 42);
+      final afterR1 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(afterR1.phase, GamePhase.roundSettlement);
+      expect(afterR1.playerById('human').bestRoundPoints, 22);
+      expect(afterR1.playerById('ai_1').bestRoundPoints, 18);
+      // Busted seat must NOT record its overflow score as bestRoundPoints.
+      expect(afterR1.playerById('ai_2').bestRoundPoints, isNull);
+      expect(afterR1.playerById('ai_3').bestRoundPoints, 20);
+
+      // Next settlement with a lower score for human (17) keeps 22; higher score for ai_1 (21) updates to 21.
+      final round2State = afterR1.copyWith(
+        roundNumber: 2,
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [],
+        settledScores: const {
+          'human': SettledScoreSnapshot(
+            basePoints: 17,
+            extraPoints: 0,
+            finalPoints: 17,
+            triggeredNotes: [],
+          ),
+          'ai_1': SettledScoreSnapshot(
+            basePoints: 21,
+            extraPoints: 0,
+            finalPoints: 21,
+            triggeredNotes: [],
+          ),
+          'ai_2': SettledScoreSnapshot(
+            basePoints: 25,
+            extraPoints: 0,
+            finalPoints: 25,
+            triggeredNotes: [],
+          ),
+          'ai_3': SettledScoreSnapshot(
+            basePoints: 19,
+            extraPoints: 0,
+            finalPoints: 19,
+            triggeredNotes: [],
+          ),
+        },
+      );
+      final engine2 = GameEngine.fromState(round2State, seed: 42);
+      final afterR2 = engine2.dispatch(const AdvanceSettlementStepAction());
+      expect(afterR2.playerById('human').bestRoundPoints, 22);
+      expect(afterR2.playerById('ai_1').bestRoundPoints, 21);
+      expect(afterR2.playerById('ai_2').bestRoundPoints, isNull);
+      expect(afterR2.playerById('ai_3').bestRoundPoints, 20);
+    });
   });
 }

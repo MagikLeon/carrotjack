@@ -379,14 +379,26 @@ void main() {
         1250,
       );
 
-      // Uniform event holds & settlement beats at 1x
+      // Uniform event holds & settlement beats at 1x (plus bust/sweep timings & 2x safety margin)
       expect(
         MatchAnimationTimings.settlementEmptyBeatMs(AnimationSpeed.normal),
         240,
       );
       expect(
+        MatchAnimationTimings.bustFeedbackAnimMs(AnimationSpeed.normal),
+        260,
+      );
+      expect(
+        MatchAnimationTimings.winnerSweepAnimMs(AnimationSpeed.normal),
+        560,
+      );
+      expect(
         MatchAnimationTimings.settlementFinalBeatMs(AnimationSpeed.normal),
-        380,
+        590,
+      );
+      expect(
+        MatchAnimationTimings.settlementFinalBeatMs(AnimationSpeed.fast),
+        310,
       );
       expect(
         MatchAnimationTimings.bustPreventionHoldMs(AnimationSpeed.normal),
@@ -1334,5 +1346,273 @@ void main() {
     final effect2Rect = tester.getRect(effect2);
     expect(effect2Rect.bottom, lessThanOrEqualTo(scrollRect.bottom));
     expect(tester.takeException(), isNull);
+  });
+
+  group('Bust feedback, winner sector sweep, and MatchOver recap', () {
+    testWidgets('TabletopBoard animates bust shake/pulse and winner sector sweep cleanly',
+        (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const bustEvent = TriggerEvent(
+        id: 'ev_bust_human_1',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.bust,
+        sourceName: '爆牌',
+        sourceSubtitle: '点数超出上限',
+        effects: [
+          TriggerEffectItem(icon: TriggerEffectIcon.bust, label: '超出上限 21'),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 25,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: true,
+            ),
+          ),
+        ],
+      );
+
+      final bustState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 3,
+        stepNumber: 4,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        activePlaybackEvent: bustEvent,
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 8,
+            gold: 5,
+            permanentDeck: [],
+            blessings: [],
+            busted: true,
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 8,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 8,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+            stood: true,
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 8,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+            stood: true,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildEndfieldTheme(),
+          home: Scaffold(
+            body: TabletopBoard(gameState: bustState),
+          ),
+        ),
+      );
+      // Advance into mid-shake/pulse frame and then completion
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(tester.takeException(), isNull);
+
+      // Transition into final settlement beat -> triggers golden sector sweep for seat 1 (best non-busted)
+      final sweepState = bustState.copyWith(
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [],
+        clearActivePlaybackEvent: true,
+        settledScores: const {
+          'human': SettledScoreSnapshot(
+            basePoints: 25,
+            extraPoints: 0,
+            finalPoints: 25,
+            triggeredNotes: [],
+          ),
+          'ai_1': SettledScoreSnapshot(
+            basePoints: 21,
+            extraPoints: 2,
+            finalPoints: 23,
+            triggeredNotes: [],
+          ),
+          'ai_2': SettledScoreSnapshot(
+            basePoints: 19,
+            extraPoints: 0,
+            finalPoints: 19,
+            triggeredNotes: [],
+          ),
+          'ai_3': SettledScoreSnapshot(
+            basePoints: 20,
+            extraPoints: 0,
+            finalPoints: 20,
+            triggeredNotes: [],
+          ),
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildEndfieldTheme(),
+          home: Scaffold(
+            body: TabletopBoard(gameState: sweepState),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 420));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('MatchOverOverlay displays recap summary (rounds, best points, blessings, final deck)',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 360);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const deck = [
+        PlayingCard(
+          id: 'd1',
+          suit: CardSuit.spade,
+          rank: CardRank.ace,
+          enchantment: CardEnchantment.gold,
+        ),
+        PlayingCard(
+          id: 'd2',
+          suit: CardSuit.heart,
+          rank: CardRank.king,
+          enchantment: CardEnchantment.multicolor,
+        ),
+        PlayingCard(id: 'd3', suit: CardSuit.club, rank: CardRank.seven),
+        PlayingCard(id: 'd4', suit: CardSuit.diamond, rank: CardRank.ten),
+      ];
+
+      final matchOverState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.hard,
+        roundNumber: 7,
+        stepNumber: 4,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.matchOver,
+        winnerId: 'human',
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 4,
+            gold: 12,
+            bestRoundPoints: 29,
+            permanentDeck: deck,
+            blessings: [
+              OwnedBlessing(id: BlessingId.sanWeiMoWang),
+              OwnedBlessing(id: BlessingId.lieWang),
+            ],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 0,
+            eliminated: true,
+            eliminatedRound: 7,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 0,
+            eliminated: true,
+            eliminatedRound: 6,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 0,
+            eliminated: true,
+            eliminatedRound: 5,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          matchControllerProvider
+              .overrideWith(() => _FixedMatchController(matchOverState)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const MatchScreen(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('恭喜吃鸡！'), findsOneWidget);
+      expect(find.text('7 轮'), findsOneWidget);
+      expect(find.text('29 点'), findsOneWidget);
+      expect(find.text('核心祝福 2'), findsOneWidget);
+      expect(find.text('三位魔王'), findsOneWidget);
+      expect(find.text('列王'), findsOneWidget);
+      expect(find.text('最终牌库 · 4 张'), findsOneWidget);
+      expect(find.text('附术牌 2 张'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

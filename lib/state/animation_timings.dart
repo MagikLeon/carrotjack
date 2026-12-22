@@ -27,6 +27,7 @@ abstract final class MatchAnimationTimings {
   static const int discardWaitMarginMs = 30;
   static const int destroyWaitMarginMs = 30;
   static const int pointerTurnWaitMarginMs = 20;
+  static const int winnerSweepWaitMarginMs = 30;
 
   // Core UI animation base durations at 1x (ms).
   static const int dealFlightBaseMs = 270;
@@ -35,10 +36,11 @@ abstract final class MatchAnimationTimings {
   static const int destroyCardBaseMs = 440;
   static const int destroyStepBaseMs = 170;
   static const int pointerTurnBaseMs = 280;
+  static const int bustFeedbackBaseMs = 260;
+  static const int winnerSweepBaseMs = 560;
 
   // Controller pacing / event hold base durations at 1x (ms).
   static const int settlementEmptyBeatBaseMs = 240;
-  static const int settlementFinalBeatBaseMs = 380;
   static const int bustPreventionHoldBaseMs = 820;
   static const int bustHoldBaseMs = 640;
   static const int eventHoldBaseMs = 660;
@@ -95,6 +97,18 @@ abstract final class MatchAnimationTimings {
   static Duration pointerTurnAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: pointerTurnAnimMs(speed));
 
+  static int bustFeedbackAnimMs(AnimationSpeed speed) =>
+      scaleMs(bustFeedbackBaseMs, speed);
+
+  static Duration bustFeedbackAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: bustFeedbackAnimMs(speed));
+
+  static int winnerSweepAnimMs(AnimationSpeed speed) =>
+      scaleMs(winnerSweepBaseMs, speed);
+
+  static Duration winnerSweepAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: winnerSweepAnimMs(speed));
+
   // --- Controller wait durations (UI anim + unscaled safety margin) ---
   static int dealFlightWaitMs(AnimationSpeed speed) =>
       dealFlightAnimMs(speed) + flightWaitMarginMs;
@@ -134,7 +148,7 @@ abstract final class MatchAnimationTimings {
       Duration(milliseconds: settlementEmptyBeatMs(speed));
 
   static int settlementFinalBeatMs(AnimationSpeed speed) =>
-      scaleMs(settlementFinalBeatBaseMs, speed);
+      winnerSweepAnimMs(speed) + winnerSweepWaitMarginMs;
 
   static Duration settlementFinalBeatDuration(AnimationSpeed speed) =>
       Duration(milliseconds: settlementFinalBeatMs(speed));

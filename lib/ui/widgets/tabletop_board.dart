@@ -97,6 +97,15 @@ class _TabletopBoardState extends State<TabletopBoard>
   List<String> _activeDestroyIds = const [];
   final Set<String> _destroyedCardIds = {};
 
+  late final AnimationController _bustFeedbackController;
+  String? _lastBustEventId;
+  int? _activeBustSeatIndex;
+  bool _activeBustIsSelf = false;
+
+  late final AnimationController _winnerSweepController;
+  int? _lastWinnerSweepRound;
+  List<int> _winnerSweepSeats = const [];
+
   static double _baseAngleForSeat(int seatIndex) {
     return switch (seatIndex % 4) {
       0 => math.pi / 2,
@@ -211,10 +220,36 @@ class _TabletopBoardState extends State<TabletopBoard>
         }
       });
 
+    _bustFeedbackController = AnimationController(
+      vsync: this,
+      duration:
+          MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            _activeBustSeatIndex = null;
+            _activeBustIsSelf = false;
+          });
+        }
+      });
+
+    _winnerSweepController = AnimationController(
+      vsync: this,
+      duration:
+          MatchAnimationTimings.winnerSweepAnimDuration(widget.animationSpeed),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            _winnerSweepSeats = const [];
+          });
+        }
+      });
+
     _recordPreConsumeEnchantments(widget.gameState);
     _recordPendingDiscards(widget.gameState);
     _syncSeenCards(widget.gameState);
     _inspectActivePlaybackEvent(widget.gameState);
+    _inspectSettlementWinnerSweep(widget.gameState);
   }
 
   void _recordPreConsumeEnchantments(GameState s) {
@@ -330,6 +365,51 @@ class _TabletopBoardState extends State<TabletopBoard>
       );
       _destroyController.forward(from: 0.0);
     }
+
+    // Trigger bust micro-shake & vermilion pulse (local player stronger, opponent seats restrained)
+    if (ev.timing == TriggerTiming.bust && ev.id != _lastBustEventId) {
+      _lastBustEventId = ev.id;
+      _activeBustSeatIndex = ev.seatIndex;
+      _activeBustIsSelf = ev.playerId == s.humanPlayer.id;
+      _bustFeedbackController.duration =
+          MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed);
+      _bustFeedbackController.forward(from: 0.0);
+    }
+  }
+
+  List<int> _resolveFirstPlaceSeats(GameState s) {
+    final candidates = s.players
+        .where(
+          (p) =>
+              p.isAlive && !p.busted && s.settledScores.containsKey(p.id),
+        )
+        .toList();
+    if (candidates.isEmpty) return const [];
+    int bestScore = s.settledScores[candidates.first.id]!.finalPoints;
+    for (final p in candidates.skip(1)) {
+      final score = s.settledScores[p.id]!.finalPoints;
+      if (score > bestScore) bestScore = score;
+    }
+    return [
+      for (final p in candidates)
+        if (s.settledScores[p.id]!.finalPoints == bestScore) p.seatIndex,
+    ];
+  }
+
+  void _inspectSettlementWinnerSweep(GameState s) {
+    if (s.phase != GamePhase.settlingEffects ||
+        s.settleQueue.isNotEmpty ||
+        s.activePlaybackEvent != null ||
+        _lastWinnerSweepRound == s.roundNumber) {
+      return;
+    }
+    _lastWinnerSweepRound = s.roundNumber;
+    final winners = _resolveFirstPlaceSeats(s);
+    if (winners.isEmpty) return;
+    _winnerSweepSeats = List<int>.unmodifiable(winners);
+    _winnerSweepController.duration =
+        MatchAnimationTimings.winnerSweepAnimDuration(widget.animationSpeed);
+    _winnerSweepController.forward(from: 0.0);
   }
 
   @override
@@ -338,6 +418,8 @@ class _TabletopBoardState extends State<TabletopBoard>
     _consumeController.dispose();
     _discardController.dispose();
     _destroyController.dispose();
+    _bustFeedbackController.dispose();
+    _winnerSweepController.dispose();
     super.dispose();
   }
 
@@ -363,14 +445,24 @@ class _TabletopBoardState extends State<TabletopBoard>
         _activeDestroyIds.length,
         widget.animationSpeed,
       );
+      _bustFeedbackController.duration =
+          MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed);
+      _winnerSweepController.duration =
+          MatchAnimationTimings.winnerSweepAnimDuration(widget.animationSpeed);
     }
 
     if (widget.gameState.roundNumber != _lastRoundNumber) {
+      final prevRound = _lastRoundNumber;
       _lastRoundNumber = widget.gameState.roundNumber;
+      if (_lastRoundNumber < prevRound) {
+        _lastWinnerSweepRound = null;
+      }
       _flightController.stop();
       _consumeController.stop();
       _discardController.stop();
       _destroyController.stop();
+      _bustFeedbackController.stop();
+      _winnerSweepController.stop();
       _activeFlight = null;
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
@@ -379,6 +471,9 @@ class _TabletopBoardState extends State<TabletopBoard>
       _pendingDiscardsByEventId.clear();
       _completedDiscardEventIds.clear();
       _activeDestroyIds = const [];
+      _activeBustSeatIndex = null;
+      _activeBustIsSelf = false;
+      _winnerSweepSeats = const [];
       _preConsumeEnchantments.clear();
       _destroyedCardIds.clear();
       _syncSeenCards(widget.gameState);
@@ -419,6 +514,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     }
 
     _inspectActivePlaybackEvent(widget.gameState);
+    _inspectSettlementWinnerSweep(widget.gameState);
   }
 
   double _destroyProgressForCard(String cardId) {
@@ -585,7 +681,7 @@ class _TabletopBoardState extends State<TabletopBoard>
           );
         }
 
-        return Stack(
+        final boardStack = Stack(
           clipBehavior: Clip.none,
           children: [
             // 1. White-Model Architectural Table Plate + Blueprint Floor + Mats + Smoothly Rotating Elliptical Bezel Dial
@@ -594,33 +690,62 @@ class _TabletopBoardState extends State<TabletopBoard>
               top: tableTop,
               width: tableW,
               height: tableH,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: _clockwiseAngle),
-                duration: MatchAnimationTimings.pointerTurnAnimDuration(
-                  widget.animationSpeed,
-                ),
-                curve: Curves.easeOutCubic,
-                builder: (context, animatedAngle, _) {
-                  return CustomPaint(
-                    painter: _TabletopPainter(
-                      dialRx: dialRx,
-                      dialRy: dialRy,
-                      dialCenterYOffset: centerY - (tableTop + tableH / 2),
-                      pointerAngle: animatedAngle,
-                      isActivePhase: isPointerActive,
-                      handMats: [
-                        topHandRect,
-                        humanHandRect,
-                        leftHandRect,
-                        rightHandRect,
-                      ],
-                      deckSlots: [
-                        topDeckRect,
-                        rightDeckRect,
-                        leftDeckRect,
-                        humanDeckRect,
-                      ],
+              child: AnimatedBuilder(
+                animation: Listenable.merge([
+                  _bustFeedbackController,
+                  _winnerSweepController,
+                ]),
+                builder: (context, _) {
+                  final bustActive = _activeBustSeatIndex != null &&
+                      _bustFeedbackController.value > 0.0 &&
+                      _bustFeedbackController.value < 1.0;
+                  final bustT = bustActive ? _bustFeedbackController.value : 0.0;
+                  final bustPulse = !bustActive
+                      ? 0.0
+                      : (bustT <= 0.22
+                          ? Curves.easeOut.transform(bustT / 0.22)
+                          : (1.0 -
+                              Curves.easeOutCubic
+                                  .transform((bustT - 0.22) / 0.78)));
+                  final sweepActive = _winnerSweepSeats.isNotEmpty &&
+                      _winnerSweepController.value > 0.0 &&
+                      _winnerSweepController.value < 1.0;
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: _clockwiseAngle),
+                    duration: MatchAnimationTimings.pointerTurnAnimDuration(
+                      widget.animationSpeed,
                     ),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, animatedAngle, _) {
+                      return CustomPaint(
+                        painter: _TabletopPainter(
+                          dialRx: dialRx,
+                          dialRy: dialRy,
+                          dialCenterYOffset: centerY - (tableTop + tableH / 2),
+                          pointerAngle: animatedAngle,
+                          isActivePhase: isPointerActive,
+                          handMats: [
+                            topHandRect,
+                            humanHandRect,
+                            leftHandRect,
+                            rightHandRect,
+                          ],
+                          deckSlots: [
+                            topDeckRect,
+                            rightDeckRect,
+                            leftDeckRect,
+                            humanDeckRect,
+                          ],
+                          bustPulseStrength: bustPulse,
+                          bustSeatIndex: bustActive ? _activeBustSeatIndex : null,
+                          bustIsSelf: _activeBustIsSelf,
+                          winnerSweepSeats:
+                              sweepActive ? _winnerSweepSeats : const [],
+                          winnerSweepProgress:
+                              sweepActive ? _winnerSweepController.value : 0.0,
+                        ),
+                      );
+                    },
                   );
                 },
               ),
@@ -1041,6 +1166,27 @@ class _TabletopBoardState extends State<TabletopBoard>
                 cardGap: cardGap,
               ),
           ],
+        );
+
+        return AnimatedBuilder(
+          animation: _bustFeedbackController,
+          child: boardStack,
+          builder: (context, child) {
+            final t = _bustFeedbackController.value;
+            Offset shakeOffset = Offset.zero;
+            if (_activeBustSeatIndex != null && t > 0.0 && t < 1.0) {
+              final decay = (1.0 - t) * (1.0 - t);
+              final amp = _activeBustIsSelf ? 4.5 : 2.2;
+              shakeOffset = Offset(
+                math.sin(t * math.pi * 5.0) * amp * decay,
+                math.cos(t * math.pi * 4.0) * (amp * 0.45) * decay,
+              );
+            }
+            return Transform.translate(
+              offset: shakeOffset,
+              child: child,
+            );
+          },
         );
       },
     );
@@ -1589,6 +1735,11 @@ class _TabletopPainter extends CustomPainter {
     required this.isActivePhase,
     required this.handMats,
     required this.deckSlots,
+    this.bustPulseStrength = 0.0,
+    this.bustSeatIndex,
+    this.bustIsSelf = false,
+    this.winnerSweepSeats = const [],
+    this.winnerSweepProgress = 0.0,
   });
 
   final double dialRx;
@@ -1598,6 +1749,62 @@ class _TabletopPainter extends CustomPainter {
   final bool isActivePhase;
   final List<Rect> handMats;
   final List<Rect> deckSlots;
+  final double bustPulseStrength;
+  final int? bustSeatIndex;
+  final bool bustIsSelf;
+  final List<int> winnerSweepSeats;
+  final double winnerSweepProgress;
+
+  static double _sectorCenterAngle(int seatIndex) {
+    return switch (seatIndex % 4) {
+      0 => math.pi / 2,
+      1 => math.pi,
+      2 => 3 * math.pi / 2,
+      _ => 0.0,
+    };
+  }
+
+  static int _handMatIndexForSeat(int seatIndex) {
+    return switch (seatIndex % 4) {
+      0 => 1, // human bottom
+      1 => 2, // left
+      2 => 0, // top
+      _ => 3, // right
+    };
+  }
+
+  Path _buildDialSectorPath({
+    required Offset center,
+    required double outerRx,
+    required double outerRy,
+    required double innerRadius,
+    required int seatIndex,
+  }) {
+    final startAngle = _sectorCenterAngle(seatIndex) - math.pi / 4;
+    const sweepAngle = math.pi / 2;
+    final outerRect = Rect.fromCenter(
+      center: center,
+      width: outerRx * 2,
+      height: outerRy * 2,
+    );
+    final innerRect = Rect.fromCircle(center: center, radius: innerRadius);
+    return Path()
+      ..moveTo(
+        center.dx + math.cos(startAngle) * innerRadius,
+        center.dy + math.sin(startAngle) * innerRadius,
+      )
+      ..lineTo(
+        center.dx + math.cos(startAngle) * outerRx,
+        center.dy + math.sin(startAngle) * outerRy,
+      )
+      ..arcTo(outerRect, startAngle, sweepAngle, false)
+      ..lineTo(
+        center.dx + math.cos(startAngle + sweepAngle) * innerRadius,
+        center.dy + math.sin(startAngle + sweepAngle) * innerRadius,
+      )
+      ..arcTo(innerRect, startAngle + sweepAngle, -sweepAngle, false)
+      ..close();
+  }
 
   void _drawDashedLine(
     Canvas canvas,
@@ -1749,6 +1956,28 @@ class _TabletopPainter extends CustomPainter {
           humanAccentPaint,
         );
       }
+
+      // Vermilion pulse highlight on the busting seat's hand mat tray
+      if (bustPulseStrength > 0.001 &&
+          bustSeatIndex != null &&
+          _handMatIndexForSeat(bustSeatIndex!) == i) {
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = EndfieldColors.magenta.withValues(
+              alpha: (bustIsSelf ? 0.24 : 0.16) * bustPulseStrength,
+            ),
+        );
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..color = EndfieldColors.magenta.withValues(
+              alpha: (bustIsSelf ? 0.88 : 0.65) * bustPulseStrength,
+            )
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = bustIsSelf ? 2.2 : 1.6,
+        );
+      }
     }
 
     // 2e. Dashed deck drop-zone frames under all 4 corner decks
@@ -1783,6 +2012,33 @@ class _TabletopPainter extends CustomPainter {
     canvas.drawLine(bl, bl + const Offset(0, -bLen), bracketPaint);
     canvas.drawLine(br, br + const Offset(-bLen, 0), bracketPaint);
     canvas.drawLine(br, br + const Offset(0, -bLen), bracketPaint);
+
+    // 2g. Vermilion perimeter edge pulse across inner tabletop on bust
+    if (bustPulseStrength > 0.001) {
+      final edgeAlpha = (bustIsSelf ? 0.18 : 0.08) * bustPulseStrength;
+      final frameAlpha = (bustIsSelf ? 0.82 : 0.48) * bustPulseStrength;
+      canvas.drawRect(
+        innerRect,
+        Paint()
+          ..shader = RadialGradient(
+            center: Alignment.center,
+            radius: 0.92,
+            colors: [
+              EndfieldColors.magenta.withValues(alpha: 0.0),
+              EndfieldColors.magenta.withValues(alpha: edgeAlpha * 0.45),
+              EndfieldColors.magenta.withValues(alpha: edgeAlpha),
+            ],
+            stops: const [0.46, 0.78, 1.0],
+          ).createShader(innerRect),
+      );
+      canvas.drawRect(
+        innerRect.deflate(1.2),
+        Paint()
+          ..color = EndfieldColors.magenta.withValues(alpha: frameAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = bustIsSelf ? 2.6 : 1.6,
+      );
+    }
 
     canvas.restore();
 
@@ -1882,6 +2138,110 @@ class _TabletopPainter extends CustomPainter {
       );
     }
 
+    // 4a. Bust vermilion quadrant pulse inside center dial (underneath needle & ticks)
+    if (bustPulseStrength > 0.001 && bustSeatIndex != null) {
+      final bustSector = _buildDialSectorPath(
+        center: center,
+        outerRx: rx - 1.5,
+        outerRy: ry - 1.5,
+        innerRadius: minR * 0.24,
+        seatIndex: bustSeatIndex!,
+      );
+      canvas.drawPath(
+        bustSector,
+        Paint()
+          ..color = EndfieldColors.magenta.withValues(
+            alpha: (bustIsSelf ? 0.42 : 0.30) * bustPulseStrength,
+          ),
+      );
+    }
+
+    // 4b. Settlement 1st-place golden sector sweep inside center dial (underneath needle!)
+    if (winnerSweepSeats.isNotEmpty &&
+        winnerSweepProgress > 0.0 &&
+        winnerSweepProgress < 1.0) {
+      final envelope = math.sin(math.pi * winnerSweepProgress);
+      final eased = Curves.easeInOutCubic.transform(winnerSweepProgress);
+      const beamRect = Rect.fromLTRB(0.0, -0.44, 1.12, 0.44);
+
+      for (final seatIdx in winnerSweepSeats) {
+        final sectorPath = _buildDialSectorPath(
+          center: center,
+          outerRx: rx - 1.5,
+          outerRy: ry - 1.5,
+          innerRadius: minR * 0.24,
+          seatIndex: seatIdx,
+        );
+        final startAngle = _sectorCenterAngle(seatIdx) - math.pi / 4;
+        const sectorSpan = math.pi / 2;
+        final beamAngle = startAngle - 0.18 + (sectorSpan + 0.36) * eased;
+
+        canvas.save();
+        canvas.clipPath(sectorPath);
+
+        // Soft ambient gold wash across winning sector
+        canvas.drawPath(
+          sectorPath,
+          Paint()
+            ..color = EndfieldColors.yellow.withValues(alpha: 0.16 * envelope),
+        );
+
+        // Sweeping golden specular band mapped cleanly in normalized ellipse space
+        canvas.save();
+        canvas.translate(center.dx, center.dy);
+        canvas.scale(rx, ry);
+        canvas.rotate(beamAngle);
+        canvas.drawRect(
+          beamRect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                EndfieldColors.gold.withValues(alpha: 0.0),
+                EndfieldColors.gold.withValues(alpha: 0.42 * envelope),
+                EndfieldColors.yellow.withValues(alpha: 0.78 * envelope),
+                Colors.white.withValues(alpha: 0.88 * envelope),
+                EndfieldColors.yellow.withValues(alpha: 0.65 * envelope),
+                EndfieldColors.gold.withValues(alpha: 0.0),
+              ],
+              stops: const [0.0, 0.24, 0.43, 0.50, 0.60, 1.0],
+            ).createShader(beamRect),
+        );
+        canvas.restore();
+        canvas.restore();
+
+        // Crisp golden rim highlight arc along the winning sector's elliptical bezel
+        final sweepArcRect = Rect.fromCenter(
+          center: center,
+          width: (rx + 2.8) * 2,
+          height: (ry + 2.8) * 2,
+        );
+        canvas.drawArc(
+          sweepArcRect,
+          startAngle,
+          sectorSpan,
+          false,
+          Paint()
+            ..color = EndfieldColors.gold.withValues(alpha: 0.48 * envelope)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 6.2
+            ..strokeCap = StrokeCap.round,
+        );
+        canvas.drawArc(
+          sweepArcRect,
+          startAngle,
+          sectorSpan,
+          false,
+          Paint()
+            ..color = EndfieldColors.yellow.withValues(alpha: 0.95 * envelope)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.8
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
     // 36 fine perimeter instrument ticks pointing inward along the exact ellipse normal
     final tickPaint = Paint()
       ..color = EndfieldColors.dialRule
@@ -1943,6 +2303,37 @@ class _TabletopPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
+    // Bust vermilion rim flash arc on the busting seat's outer bezel
+    if (bustPulseStrength > 0.001 && bustSeatIndex != null) {
+      final bustStart = _sectorCenterAngle(bustSeatIndex!) - math.pi / 4;
+      canvas.drawArc(
+        arcRect,
+        bustStart,
+        math.pi / 2,
+        false,
+        Paint()
+          ..color = EndfieldColors.magenta.withValues(
+            alpha: (bustIsSelf ? 0.55 : 0.36) * bustPulseStrength,
+          )
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6.5
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawArc(
+        arcRect,
+        bustStart,
+        math.pi / 2,
+        false,
+        Paint()
+          ..color = EndfieldColors.magenta.withValues(
+            alpha: (bustIsSelf ? 0.95 : 0.78) * bustPulseStrength,
+          )
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
     // True-circle inner dashed orbit & rotating yellow compass needle
     final innerR = minR * 0.16;
     const segments = 14;
@@ -1989,8 +2380,22 @@ class _TabletopPainter extends CustomPainter {
       oldDelegate.dialCenterYOffset != dialCenterYOffset ||
       oldDelegate.pointerAngle != pointerAngle ||
       oldDelegate.isActivePhase != isActivePhase ||
+      oldDelegate.bustPulseStrength != bustPulseStrength ||
+      oldDelegate.bustSeatIndex != bustSeatIndex ||
+      oldDelegate.bustIsSelf != bustIsSelf ||
+      oldDelegate.winnerSweepProgress != winnerSweepProgress ||
+      !_intListsEqual(oldDelegate.winnerSweepSeats, winnerSweepSeats) ||
       !_rectListsEqual(oldDelegate.handMats, handMats) ||
       !_rectListsEqual(oldDelegate.deckSlots, deckSlots);
+
+  static bool _intListsEqual(List<int> a, List<int> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   static bool _rectListsEqual(List<Rect> a, List<Rect> b) {
     if (identical(a, b)) return true;

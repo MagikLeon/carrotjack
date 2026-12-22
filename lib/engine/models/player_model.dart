@@ -85,6 +85,7 @@ class PlayerState {
     this.mingJieUsedThisRound = false,
     this.eliminated = false,
     this.eliminatedRound,
+    this.bestRoundPoints,
     this.shopState,
     this.lockedShopSlots = const [],
     this.pendingInteractions = const [],
@@ -128,6 +129,9 @@ class PlayerState {
 
   final bool eliminated;
   final int? eliminatedRound;
+
+  /// Highest non-busted settled final points achieved by this player during the match.
+  final int? bestRoundPoints;
 
   final ShopState? shopState;
   final List<ShopSlot> lockedShopSlots;
@@ -179,6 +183,7 @@ class PlayerState {
     bool? mingJieUsedThisRound,
     bool? eliminated,
     int? eliminatedRound,
+    int? bestRoundPoints,
     ShopState? shopState,
     bool clearShopState = false,
     List<ShopSlot>? lockedShopSlots,
@@ -212,6 +217,7 @@ class PlayerState {
       mingJieUsedThisRound: mingJieUsedThisRound ?? this.mingJieUsedThisRound,
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
+      bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,
       shopState: clearShopState ? null : (shopState ?? this.shopState),
       lockedShopSlots: lockedShopSlots ?? this.lockedShopSlots,
       pendingInteractions: pendingInteractions ?? this.pendingInteractions,

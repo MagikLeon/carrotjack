@@ -27,6 +27,10 @@ class _FixedMatchController extends MatchController {
 
   @override
   GameState? build() => _fixedState;
+
+  void replaceState(GameState next) {
+    state = next;
+  }
 }
 
 Future<void> _loadPreviewFonts() async {
@@ -1426,6 +1430,220 @@ void main() {
           tester.view.resetPhysicalSize();
         }
       }
+    });
+
+    testWidgets('Bust vermilion pulse, winner golden sector sweep, and MatchOver recap PNGs (915x412 & 800x360)',
+        (tester) async {
+      final base = _buildStressState(handCount: 4);
+
+      // 1. Bust vermilion pulse mid-frame (human self-bust)
+      final bustPlayers = [...base.players];
+      bustPlayers[0] = bustPlayers[0].copyWith(busted: true, stood: true);
+      final bustState = base.copyWith(
+        phase: GamePhase.resolvingStep,
+        players: bustPlayers,
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: const TriggerEvent(
+          id: 'stress_bust_human',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bust,
+          sourceName: '爆牌',
+          sourceSubtitle: '当前点数超过上限',
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.bust, label: '超出上限'),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 26,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        try {
+          await tester.runAsync(() => _loadPreviewFonts());
+          final controller = _FixedMatchController(base);
+          final container = ProviderContainer(
+            overrides: [
+              matchControllerProvider.overrideWith(() => controller),
+            ],
+          );
+          addTearDown(container.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const MatchScreen(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          // Let existing hand cards finish initial fade-in before bust hits
+          await tester.pump(const Duration(milliseconds: 300));
+          controller.replaceState(bustState);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 65));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await tester.runAsync(() async {
+            final boundary = boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 2.0);
+            final byteData =
+                await image.toByteData(format: ui.ImageByteFormat.png);
+            final dir = Directory('test_screenshots');
+            if (!dir.existsSync()) dir.createSync(recursive: true);
+            await File('${dir.path}/preview_bust_pulse_915x412.png')
+                .writeAsBytes(byteData!.buffer.asUint8List());
+          });
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
+      }
+
+      // 2. Settlement 1st-place golden sector sweep mid-frame (human rank #1)
+      final sweepState = base.copyWith(
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [],
+        activePointerSeatIndex: 0,
+        settledScores: const {
+          'human': SettledScoreSnapshot(
+            basePoints: 21,
+            extraPoints: 6,
+            finalPoints: 27,
+            triggeredNotes: [],
+          ),
+          'ai_1': SettledScoreSnapshot(
+            basePoints: 19,
+            extraPoints: 4,
+            finalPoints: 23,
+            triggeredNotes: [],
+          ),
+          'ai_2': SettledScoreSnapshot(
+            basePoints: 18,
+            extraPoints: 3,
+            finalPoints: 21,
+            triggeredNotes: [],
+          ),
+          'ai_3': SettledScoreSnapshot(
+            basePoints: 17,
+            extraPoints: 0,
+            finalPoints: 17,
+            triggeredNotes: [],
+          ),
+        },
+      );
+      {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        try {
+          await tester.runAsync(() => _loadPreviewFonts());
+          final container = ProviderContainer(
+            overrides: [
+              matchControllerProvider
+                  .overrideWith(() => _FixedMatchController(sweepState)),
+            ],
+          );
+          addTearDown(container.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const MatchScreen(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 260));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await tester.runAsync(() async {
+            final boundary = boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 2.0);
+            final byteData =
+                await image.toByteData(format: ui.ImageByteFormat.png);
+            final dir = Directory('test_screenshots');
+            if (!dir.existsSync()) dir.createSync(recursive: true);
+            await File('${dir.path}/preview_winner_sweep_915x412.png')
+                .writeAsBytes(byteData!.buffer.asUint8List());
+          });
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
+      }
+
+      // 3. MatchOverOverlay recap summary on both 915x412 and 800x360
+      final overPlayers = [...base.players];
+      overPlayers[0] = overPlayers[0].copyWith(
+        hp: 6,
+        bestRoundPoints: 34,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
+          OwnedBlessing(id: BlessingId.guZhuYiZhi),
+        ],
+      );
+      for (int i = 1; i < overPlayers.length; i++) {
+        overPlayers[i] = overPlayers[i].copyWith(
+          hp: 0,
+          eliminated: true,
+          eliminatedRound: 5 + i,
+        );
+      }
+      final matchOverState = base.copyWith(
+        roundNumber: 8,
+        phase: GamePhase.matchOver,
+        winnerId: 'human',
+        players: overPlayers,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: matchOverState,
+        outputFileName: 'preview_match_over_915x412.png',
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: matchOverState,
+        outputFileName: 'preview_match_over_800x360.png',
+      );
     });
   });
 }
