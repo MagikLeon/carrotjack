@@ -124,7 +124,16 @@ class MatchController extends Notifier<GameState?> {
   bool _aiPumpRunning = false;
   final List<TriggerEvent> _pendingEvents = [];
 
+  // Remote session hooks (null in local single-player mode).
+  void Function(GameAction action)? _remoteActionDispatcher;
+  VoidCallback? _remoteRematchHandler;
+  VoidCallback? _remoteLeaveHandler;
+  GameState? _latestRemoteState;
+  int _latestRemoteSeq = 0;
+  bool _remotePlaybackRunning = false;
+
   String get localPlayerId => _localPlayerId;
+  bool get hasRemoteSession => _remoteActionDispatcher != null;
 
   @override
   GameState? build() => null;
@@ -136,6 +145,12 @@ class MatchController extends Notifier<GameState?> {
   }) {
     _sessionToken++;
     _aiPumpRunning = false;
+    _remotePlaybackRunning = false;
+    _remoteActionDispatcher = null;
+    _remoteRematchHandler = null;
+    _remoteLeaveHandler = null;
+    _latestRemoteState = null;
+    _latestRemoteSeq = 0;
     _pendingEvents.clear();
 
     final settings = ref.read(appSettingsProvider);
@@ -156,9 +171,125 @@ class MatchController extends Notifier<GameState?> {
     _scheduleAiPump();
   }
 
-  void quitMatch() {
+  /// Attaches a server-authoritative remote session (LAN or Cloud) so the exact
+  /// same [MatchScreen] and event playback queue drive multiplayer matches.
+  void attachRemoteSession({
+    required String localPlayerId,
+    required void Function(GameAction action) onDispatchAction,
+    required VoidCallback onRematch,
+    required VoidCallback onLeave,
+    String rematchLabel = '返回房间',
+  }) {
     _sessionToken++;
     _aiPumpRunning = false;
+    _remotePlaybackRunning = false;
+    _engine = null;
+    _pendingEvents.clear();
+    _latestRemoteState = null;
+    _latestRemoteSeq = 0;
+    _localPlayerId = localPlayerId;
+    _remoteActionDispatcher = onDispatchAction;
+    _remoteRematchHandler = onRematch;
+    _remoteLeaveHandler = onLeave;
+
+    ref.read(matchUiMetaProvider.notifier).update(
+          MatchUiMeta(
+            localPlayerId: localPlayerId,
+            rematchLabel: rematchLabel,
+          ),
+        );
+  }
+
+  /// Applies an authoritative snapshot + event batch pushed by the server.
+  void applyRemoteMatchUpdate({
+    required int seq,
+    required GameState authoritativeState,
+    required List<TriggerEvent> events,
+    required Map<String, SeatPresence> seatPresence,
+    DateTime? phaseDeadline,
+    String? rematchLabel,
+  }) {
+    if (_remoteActionDispatcher == null) return;
+    if (seq < _latestRemoteSeq) return;
+    _latestRemoteSeq = seq;
+    _latestRemoteState = authoritativeState;
+
+    final currentMeta = ref.read(matchUiMetaProvider);
+    ref.read(matchUiMetaProvider.notifier).update(
+          currentMeta.copyWith(
+            localPlayerId: _localPlayerId,
+            phaseDeadline: phaseDeadline,
+            clearPhaseDeadline: phaseDeadline == null,
+            seatPresence: seatPresence,
+            rematchLabel: rematchLabel ?? currentMeta.rematchLabel,
+          ),
+        );
+
+    if (events.isNotEmpty) {
+      _pendingEvents.addAll(events);
+      if (!_remotePlaybackRunning) {
+        final first = _pendingEvents.first;
+        final initialSnaps = <String, VisualSeatSnapshot>{};
+        for (final d in first.seatDeltas) {
+          if (d.snapshot != null) {
+            initialSnaps[d.playerId] = d.snapshot!;
+          }
+        }
+        state = authoritativeState.copyWith(
+          activePointerSeatIndex: first.seatIndex,
+          activePlaybackEvent: first,
+          playbackSeatSnapshots: initialSnaps,
+        );
+        _startRemotePlaybackLoop();
+      }
+      return;
+    }
+
+    if (!_remotePlaybackRunning && _pendingEvents.isEmpty) {
+      state = authoritativeState.copyWith(
+        clearActivePlaybackEvent: true,
+        playbackSeatSnapshots: const {},
+      );
+    }
+  }
+
+  /// Detaches a remote session cleanly (e.g. when returning to lobby for a rematch).
+  void detachRemoteSession({bool invokeLeaveCallback = false}) {
+    final leaveCb = invokeLeaveCallback ? _remoteLeaveHandler : null;
+    _sessionToken++;
+    _aiPumpRunning = false;
+    _remotePlaybackRunning = false;
+    _remoteActionDispatcher = null;
+    _remoteRematchHandler = null;
+    _remoteLeaveHandler = null;
+    _latestRemoteState = null;
+    _latestRemoteSeq = 0;
+    _engine = null;
+    _pendingEvents.clear();
+    _localPlayerId = 'human';
+    ref.read(matchUiMetaProvider.notifier).reset();
+    state = null;
+    leaveCb?.call();
+  }
+
+  void playAgainOrRematch() {
+    if (_remoteRematchHandler != null) {
+      _hapticLight();
+      _playSfx(GameSfx.uiClick);
+      _remoteRematchHandler!.call();
+      return;
+    }
+    startNewMatch();
+  }
+
+  void quitMatch() {
+    if (_remoteActionDispatcher != null) {
+      detachRemoteSession(invokeLeaveCallback: true);
+      return;
+    }
+    _sessionToken++;
+    _aiPumpRunning = false;
+    _remotePlaybackRunning = false;
     _pendingEvents.clear();
     _engine = null;
     _localPlayerId = 'human';
@@ -258,6 +389,10 @@ class MatchController extends Notifier<GameState?> {
   void shopReady() {
     _hapticMedium();
     _playSfx(GameSfx.uiClick);
+    if (_remoteActionDispatcher != null) {
+      _remoteActionDispatcher!(ShopReadyAction(playerId: _localPlayerId));
+      return;
+    }
     final engine = _engine;
     if (engine == null) return;
 
@@ -272,6 +407,12 @@ class MatchController extends Notifier<GameState?> {
 
   void proceedFromSettlement() {
     _hapticLight();
+    if (_remoteActionDispatcher != null) {
+      _remoteActionDispatcher!(
+        ProceedFromSettlementAction(playerId: _localPlayerId),
+      );
+      return;
+    }
     final engine = _engine;
     if (engine == null) return;
     final nextState = engine.dispatch(
@@ -282,12 +423,104 @@ class MatchController extends Notifier<GameState?> {
   }
 
   void _dispatchHuman(GameAction action) {
+    if (_remoteActionDispatcher != null) {
+      _remoteActionDispatcher!(action);
+      return;
+    }
     final engine = _engine;
     if (engine == null) return;
 
     final nextState = engine.dispatch(action);
     _commitEngineState(nextState);
     _scheduleAiPump();
+  }
+
+  void _startRemotePlaybackLoop() {
+    if (_remotePlaybackRunning) return;
+    final token = _sessionToken;
+    _remotePlaybackRunning = true;
+    unawaited(_playRemotePendingEvents(token));
+  }
+
+  Future<void> _playRemotePendingEvents(int token) async {
+    final snapshots = <String, VisualSeatSnapshot>{};
+    try {
+      while (_pendingEvents.isNotEmpty) {
+        if (token != _sessionToken || _remoteActionDispatcher == null) return;
+        final ev = _pendingEvents.removeAt(0);
+        final latest = _latestRemoteState;
+        if (latest == null) return;
+
+        // Smart catch-up: if client animationSpeed lags behind server backlog
+        // or the server has already moved to an actionable phase, accelerate to 2x.
+        final userSpeed = ref.read(appSettingsProvider).animationSpeed;
+        final needCatchUp = _pendingEvents.length >= 2 ||
+            latest.phase == GamePhase.stepDecision ||
+            latest.phase == GamePhase.shop ||
+            latest.phase == GamePhase.roundSettlement ||
+            latest.phase == GamePhase.matchOver;
+        final effectiveSpeed =
+            needCatchUp ? AnimationSpeed.fast : userSpeed;
+
+        for (final d in ev.seatDeltas) {
+          if (d.snapshot != null) {
+            snapshots[d.playerId] = d.snapshot!;
+          }
+        }
+
+        state = latest.copyWith(
+          activePointerSeatIndex: ev.seatIndex,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: Map<String, VisualSeatSnapshot>.unmodifiable(
+            Map<String, VisualSeatSnapshot>.from(snapshots),
+          ),
+        );
+
+        _playEventAudioAndHaptics(ev);
+
+        await Future<void>.delayed(
+          Duration(
+            milliseconds: _durationMsForEvent(ev, speed: effectiveSpeed),
+          ),
+        );
+        if (token != _sessionToken || _remoteActionDispatcher == null) return;
+      }
+
+      final latest = _latestRemoteState;
+      if (latest != null && token == _sessionToken) {
+        state = latest.copyWith(
+          clearActivePlaybackEvent: true,
+          playbackSeatSnapshots: const {},
+        );
+      }
+    } finally {
+      if (token == _sessionToken) {
+        _remotePlaybackRunning = false;
+      }
+    }
+  }
+
+  void _playEventAudioAndHaptics(TriggerEvent ev) {
+    final isSelfEvent = ev.playerId == _localPlayerId;
+    if (ev.timing == TriggerTiming.bust) {
+      if (isSelfEvent) _hapticBust();
+      _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
+    } else if (ev.discardedCard != null) {
+      _hapticLight();
+      _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.68);
+    } else if (ev.subjectCardId != null) {
+      _hapticLight();
+      _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 1.0 : 0.72);
+    } else if (ev.timing == TriggerTiming.cardDraw) {
+      _hapticLight();
+      _playSfx(GameSfx.cardDeal, volumeScale: isSelfEvent ? 0.85 : 0.65);
+    } else {
+      _hapticLight();
+      _playSfx(
+        GameSfx.blessingTrigger,
+        volumeScale: isSelfEvent ? 0.92 : 0.62,
+      );
+    }
   }
 
   /// Commits [engineState] to Riverpod state; if the transition emitted

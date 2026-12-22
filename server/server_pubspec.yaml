@@ -1,0 +1,7 @@
+name: wushu_brawl
+description: Standalone pure-Dart cloud room server for 巫术乱斗 (zero Flutter / third-party dependencies).
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: '>=3.11.0 <4.0.0'

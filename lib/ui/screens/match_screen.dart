@@ -516,7 +516,7 @@ class MatchScreen extends ConsumerWidget {
                         gameState: state,
                         localPlayerId: viewState.localPlayerId,
                         playAgainLabel: viewState.rematchLabel,
-                        onPlayAgain: () => controller.startNewMatch(),
+                        onPlayAgain: controller.playAgainOrRematch,
                         onBackHome: () {
                           controller.quitMatch();
                           Navigator.of(context).pop();

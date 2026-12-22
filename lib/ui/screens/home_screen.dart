@@ -11,6 +11,7 @@ import '../theme/endfield_theme.dart';
 import '../widgets/playing_card_widget.dart';
 import 'codex_screen.dart';
 import 'match_screen.dart';
+import 'multiplayer_entry_screen.dart';
 import 'rules_settings_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -192,21 +193,55 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             SizedBox(height: isCompact ? 12 : 18),
 
-                            // Primary CTA
-                            EndfieldButton(
-                              label: '开始 4 人对局',
-                              sublabel: '单机模拟 · 玩家 vs 3 位流派策略 AI',
-                              icon: Icons.play_arrow_rounded,
-                              onPressed: () {
-                                ref
-                                    .read(matchControllerProvider.notifier)
-                                    .startNewMatch(difficulty: settings.aiDifficulty);
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const MatchScreen(),
+                            // Primary CTA Row: Single-Player + Multiplayer Entry
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 58,
+                                  child: EndfieldButton(
+                                    label: '开始 4 人对局',
+                                    sublabel: '单机模拟 · 3 位策略 AI',
+                                    icon: Icons.play_arrow_rounded,
+                                    onPressed: () {
+                                      ref
+                                          .read(
+                                            matchControllerProvider.notifier,
+                                          )
+                                          .startNewMatch(
+                                            difficulty: settings.aiDifficulty,
+                                          );
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => const MatchScreen(),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                );
-                              },
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 42,
+                                  child: EndfieldButton(
+                                    label: '联机对战',
+                                    sublabel: '局域网 / 好友开房',
+                                    icon: Icons.groups_rounded,
+                                    backgroundColor: EndfieldColors.dialDark,
+                                    foregroundColor: Colors.white,
+                                    onPressed: () {
+                                      SoundService.instance.play(
+                                        GameSfx.uiClick,
+                                        enabled: settings.sfxEnabled,
+                                      );
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const MultiplayerEntryScreen(),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                             SizedBox(height: isCompact ? 9 : 12),
 

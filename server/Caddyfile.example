@@ -1,0 +1,4 @@
+# 将域名替换为你解析到云服务器的域名，Caddy 会自动申请并续期 HTTPS/WSS 证书
+play.your-domain.com {
+    reverse_proxy 127.0.0.1:8080
+}
