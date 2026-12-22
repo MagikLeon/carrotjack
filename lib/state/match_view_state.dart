@@ -1,9 +1,8 @@
 import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
+import '../multiplayer/models/room_models.dart';
 
-/// Online connectivity presence of a seat.
-/// Single-player seats and AI seats are always [SeatPresence.online].
-enum SeatPresence { online, offline }
+export '../multiplayer/models/room_models.dart' show SeatPresence;
 
 /// Auxiliary UI metadata attached to an active match session.
 /// Drives countdowns, seat online badges, and rematch action labels purely from
