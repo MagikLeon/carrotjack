@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
+import '../../engine/models/player_model.dart';
 import '../theme/endfield_theme.dart';
 import 'blessing_badge.dart';
 import 'playing_card_widget.dart';
@@ -14,11 +15,19 @@ class SettlementOverlay extends StatelessWidget {
     required this.settlement,
     required this.isMatchOver,
     required this.onProceed,
+    this.localPlayerId = 'human',
+    this.hasAcknowledged = false,
+    this.acknowledgedCount,
+    this.totalRequiredCount,
   });
 
   final RoundSettlementRecord settlement;
   final bool isMatchOver;
   final VoidCallback onProceed;
+  final String localPlayerId;
+  final bool hasAcknowledged;
+  final int? acknowledgedCount;
+  final int? totalRequiredCount;
 
   @override
   Widget build(BuildContext context) {
@@ -88,8 +97,11 @@ class SettlementOverlay extends StatelessWidget {
                   padding: EdgeInsets.all(12 * s),
                   itemCount: settlement.results.length,
                   separatorBuilder: (_, _) => SizedBox(height: 6 * s),
-                  itemBuilder: (_, idx) =>
-                      _ResultRow(result: settlement.results[idx], scale: s),
+                  itemBuilder: (_, idx) => _ResultRow(
+                    result: settlement.results[idx],
+                    localPlayerId: localPlayerId,
+                    scale: s,
+                  ),
                 ),
               ),
               Container(
@@ -101,10 +113,31 @@ class SettlementOverlay extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (hasAcknowledged &&
+                        acknowledgedCount != null &&
+                        totalRequiredCount != null &&
+                        totalRequiredCount! > 1)
+                      Padding(
+                        padding: EdgeInsets.only(right: 12 * s),
+                        child: Text(
+                          '已确认，等待其他玩家 ($acknowledgedCount/$totalRequiredCount)...',
+                          style: TextStyle(
+                            fontSize: 11 * s,
+                            fontWeight: FontWeight.w800,
+                            color: EndfieldColors.textSecondary,
+                          ),
+                        ),
+                      ),
                     EndfieldButton(
-                      label: isMatchOver ? '查看最终战果' : '进入巫术商店',
-                      icon: isMatchOver ? Icons.emoji_events : Icons.storefront,
-                      onPressed: onProceed,
+                      label: hasAcknowledged
+                          ? '等待继续...'
+                          : (isMatchOver ? '查看最终战果' : '进入巫术商店'),
+                      icon: hasAcknowledged
+                          ? Icons.hourglass_top
+                          : (isMatchOver
+                              ? Icons.emoji_events
+                              : Icons.storefront),
+                      onPressed: hasAcknowledged ? null : onProceed,
                     ),
                   ],
                 ),
@@ -120,15 +153,17 @@ class SettlementOverlay extends StatelessWidget {
 class _ResultRow extends StatelessWidget {
   const _ResultRow({
     required this.result,
+    this.localPlayerId = 'human',
     this.scale = 1.0,
   });
   final PlayerRoundResult result;
+  final String localPlayerId;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
     final s = scale;
-    final isHuman = result.playerId == 'human';
+    final isHuman = result.playerId == localPlayerId;
     final isFirst = result.rank == 1 && !result.busted;
 
     return Container(
@@ -272,11 +307,15 @@ class MatchOverOverlay extends StatelessWidget {
     required this.gameState,
     required this.onPlayAgain,
     required this.onBackHome,
+    this.localPlayerId,
+    this.playAgainLabel = '再来一局',
   });
 
   final GameState gameState;
   final VoidCallback onPlayAgain;
   final VoidCallback onBackHome;
+  final String? localPlayerId;
+  final String playAgainLabel;
 
   static const List<CardSuit> _suitOrder = [
     CardSuit.spade,
@@ -285,13 +324,12 @@ class MatchOverOverlay extends StatelessWidget {
     CardSuit.heart,
   ];
 
-  int? _resolveHumanBestPoints() {
-    final human = gameState.humanPlayer;
-    if (human.bestRoundPoints != null) return human.bestRoundPoints;
+  int? _resolveLocalBestPoints(PlayerState localPlayer) {
+    if (localPlayer.bestRoundPoints != null) return localPlayer.bestRoundPoints;
     final last = gameState.lastSettlement;
     if (last != null) {
       for (final r in last.results) {
-        if (r.playerId == human.id && !r.busted) {
+        if (r.playerId == localPlayer.id && !r.busted) {
           return r.finalPoints;
         }
       }
@@ -312,13 +350,15 @@ class MatchOverOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final human = gameState.humanPlayer;
+    final human = localPlayerId != null
+        ? gameState.playerByIdOrFallback(localPlayerId!)
+        : gameState.humanPlayer;
     final humanWon = gameState.winnerId == human.id;
     final winner = gameState.players.firstWhere(
       (p) => p.id == gameState.winnerId,
       orElse: () => gameState.players.first,
     );
-    final bestPoints = _resolveHumanBestPoints();
+    final bestPoints = _resolveLocalBestPoints(human);
     final sortedDeck = _sortedDeck(human.permanentDeck);
     final enchantedCount =
         sortedDeck.where((c) => c.enchantment != null).length;
@@ -621,7 +661,7 @@ class MatchOverOverlay extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     EndfieldButton(
-                      label: '再来一局',
+                      label: playAgainLabel,
                       icon: Icons.replay,
                       compact: true,
                       onPressed: onPlayAgain,

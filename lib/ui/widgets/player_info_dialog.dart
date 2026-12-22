@@ -19,6 +19,7 @@ void showPlayerInfoDialog(
   required PlayerState player,
   required GameState gameState,
   PlayerInfoTab initialTab = PlayerInfoTab.blessings,
+  String? localPlayerId,
 }) {
   showDialog<void>(
     context: context,
@@ -27,6 +28,7 @@ void showPlayerInfoDialog(
       player: player,
       gameState: gameState,
       initialTab: initialTab,
+      localPlayerId: localPlayerId,
     ),
   );
 }
@@ -36,11 +38,13 @@ class _PlayerInfoDialog extends StatefulWidget {
     required this.player,
     required this.gameState,
     required this.initialTab,
+    this.localPlayerId,
   });
 
   final PlayerState player;
   final GameState gameState;
   final PlayerInfoTab initialTab;
+  final String? localPlayerId;
 
   @override
   State<_PlayerInfoDialog> createState() => _PlayerInfoDialogState();
@@ -65,7 +69,10 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
     );
-    final isHuman = p.seatType == SeatType.human;
+    final isLocalSelf = widget.localPlayerId != null
+        ? p.id == widget.localPlayerId
+        : p.seatType == SeatType.human;
+    final isHumanSeat = p.seatType == SeatType.human;
     final isStarter = state.startingPlayerIndex == p.seatIndex;
 
     final screen = MediaQuery.sizeOf(context);
@@ -142,7 +149,7 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                       width: (202 * s).clamp(202.0, 256.0),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: isHuman
+                          color: isLocalSelf
                               ? const Color(0xFFEBF9FC)
                               : const Color(0xFFEEEFEA),
                           border: const Border(
@@ -190,11 +197,15 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                       horizontal: 4,
                                       vertical: 1,
                                     ),
-                                    color: isHuman
+                                    color: isLocalSelf
                                         ? EndfieldColors.yellow
-                                        : EndfieldColors.cyan,
+                                        : (isHumanSeat
+                                            ? EndfieldColors.emerald
+                                            : EndfieldColors.cyan),
                                     child: Text(
-                                      isHuman ? 'SELF' : 'AI',
+                                      isLocalSelf
+                                          ? 'SELF'
+                                          : (isHumanSeat ? 'PLAYER' : 'AI'),
                                       style: const TextStyle(
                                         fontSize: 9,
                                         fontWeight: FontWeight.w900,

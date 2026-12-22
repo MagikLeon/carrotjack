@@ -14,7 +14,15 @@ enum AiDifficulty {
   final String description;
 }
 
-enum StepDecision { none, draw, stand }
+enum StepDecision {
+  none,
+  draw,
+  stand,
+
+  /// Projected opponent state during stepDecision: choice is locked in,
+  /// while whether it is draw or stand stays hidden until reveal.
+  lockedHidden,
+}
 
 enum PendingInteractionKind {
   /// Drawn a card with 回溯 -> keep or discard
@@ -68,6 +76,7 @@ class PlayerState {
     required this.permanentDeck,
     required this.blessings,
     this.drawPile = const [],
+    this.topDrawEnchantment,
     this.hand = const [],
     this.discardedThisRound = const [],
     this.permanentLimitBonus = 0,
@@ -105,6 +114,11 @@ class PlayerState {
 
   // Per-round runtime state
   final List<PlayingCard> drawPile;
+
+  /// Optional explicit top-of-deck enchantment cue (populated by StateProjector
+  /// before sorting [drawPile] so clients see enchanted card backs without learning deck order).
+  final CardEnchantment? topDrawEnchantment;
+
   final List<PlayingCard> hand;
   final List<PlayingCard> discardedThisRound;
 
@@ -138,6 +152,10 @@ class PlayerState {
   final List<PendingInteraction> pendingInteractions;
   final List<String> roundLogs;
 
+  /// Visible enchantment on the top card back of [drawPile] (if any).
+  CardEnchantment? get visibleTopDrawEnchantment =>
+      drawPile.isEmpty ? null : (topDrawEnchantment ?? drawPile.first.enchantment);
+
   bool get isAlive => !eliminated && hp > 0;
   bool get hasPendingInteraction => pendingInteractions.isNotEmpty;
   PendingInteraction? get currentInteraction =>
@@ -166,6 +184,8 @@ class PlayerState {
     List<PlayingCard>? permanentDeck,
     List<OwnedBlessing>? blessings,
     List<PlayingCard>? drawPile,
+    CardEnchantment? topDrawEnchantment,
+    bool clearTopDrawEnchantment = false,
     List<PlayingCard>? hand,
     List<PlayingCard>? discardedThisRound,
     int? permanentLimitBonus,
@@ -200,6 +220,9 @@ class PlayerState {
       permanentDeck: permanentDeck ?? this.permanentDeck,
       blessings: blessings ?? this.blessings,
       drawPile: drawPile ?? this.drawPile,
+      topDrawEnchantment: clearTopDrawEnchantment
+          ? null
+          : (topDrawEnchantment ?? this.topDrawEnchantment),
       hand: hand ?? this.hand,
       discardedThisRound: discardedThisRound ?? this.discardedThisRound,
       permanentLimitBonus: permanentLimitBonus ?? this.permanentLimitBonus,

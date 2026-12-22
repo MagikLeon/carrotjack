@@ -13,6 +13,7 @@ import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
 import '../engine/models/trigger_event.dart';
 import 'animation_timings.dart';
+import 'match_view_state.dart';
 
 class AppSettings {
   const AppSettings({
@@ -74,20 +75,65 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
 final appSettingsProvider =
     NotifierProvider<AppSettingsNotifier, AppSettings>(AppSettingsNotifier.new);
 
+class MatchUiMetaNotifier extends Notifier<MatchUiMeta> {
+  @override
+  MatchUiMeta build() => const MatchUiMeta();
+
+  void update(MatchUiMeta meta) {
+    state = meta;
+  }
+
+  void reset() {
+    state = const MatchUiMeta();
+  }
+}
+
+final matchUiMetaProvider =
+    NotifierProvider<MatchUiMetaNotifier, MatchUiMeta>(MatchUiMetaNotifier.new);
+
+/// Unified perspective-aware view state for in-match UI.
+/// Works seamlessly with both live matches and widget tests overriding
+/// [matchControllerProvider] alone.
+final matchViewStateProvider = Provider<MatchViewState?>((ref) {
+  final gameState = ref.watch(matchControllerProvider);
+  if (gameState == null) return null;
+
+  final meta = ref.watch(matchUiMetaProvider);
+  final localPlayer = meta.localPlayerId != null
+      ? gameState.playerByIdOrFallback(meta.localPlayerId!)
+      : gameState.humanPlayer;
+
+  return MatchViewState(
+    gameState: gameState,
+    localPlayerId: localPlayer.id,
+    localSeatIndex: localPlayer.seatIndex,
+    phaseDeadline: meta.phaseDeadline,
+    seatPresence: meta.seatPresence,
+    rematchLabel: meta.rematchLabel,
+  );
+});
+
 /// Local single-player Riverpod controller wrapping the pure Dart [GameEngine].
 /// Structured around [GameAction] dispatch + sequential [TriggerEvent] playback
 /// so every draw, blessing, enchantment, bust rescue (e.g. 暴君), and settlement
 /// effect plays one-by-one cleanly with live dial delta popups.
 class MatchController extends Notifier<GameState?> {
   GameEngine? _engine;
+  String _localPlayerId = 'human';
   int _sessionToken = 0;
   bool _aiPumpRunning = false;
   final List<TriggerEvent> _pendingEvents = [];
 
+  String get localPlayerId => _localPlayerId;
+
   @override
   GameState? build() => null;
 
-  void startNewMatch({AiDifficulty? difficulty}) {
+  void startNewMatch({
+    AiDifficulty? difficulty,
+    List<SeatSetup>? seats,
+    String? localPlayerId,
+  }) {
     _sessionToken++;
     _aiPumpRunning = false;
     _pendingEvents.clear();
@@ -98,7 +144,12 @@ class MatchController extends Notifier<GameState?> {
     _engine = GameEngine(
       config: GameBalanceConfig.standard,
       aiDifficulty: diff,
+      seats: seats,
     );
+    _localPlayerId = localPlayerId ?? _engine!.state.humanPlayer.id;
+    ref.read(matchUiMetaProvider.notifier).update(
+          MatchUiMeta(localPlayerId: _localPlayerId),
+        );
     _commitEngineState(_engine!.state);
     _hapticLight();
     _playSfx(GameSfx.uiClick);
@@ -110,26 +161,28 @@ class MatchController extends Notifier<GameState?> {
     _aiPumpRunning = false;
     _pendingEvents.clear();
     _engine = null;
+    _localPlayerId = 'human';
+    ref.read(matchUiMetaProvider.notifier).reset();
     state = null;
   }
 
   void draw() {
     _hapticMedium();
     _playSfx(GameSfx.uiClick);
-    _dispatchHuman(const DrawCardAction(playerId: 'human'));
+    _dispatchHuman(DrawCardAction(playerId: _localPlayerId));
   }
 
   void stand() {
     _hapticHeavy();
     _playSfx(GameSfx.standLock);
-    _dispatchHuman(const StandAction(playerId: 'human'));
+    _dispatchHuman(StandAction(playerId: _localPlayerId));
   }
 
   void resolveRetrospect({required bool discard}) {
     _hapticLight();
     _playSfx(GameSfx.uiClick);
     _dispatchHuman(
-      ResolveRetrospectAction(playerId: 'human', discard: discard),
+      ResolveRetrospectAction(playerId: _localPlayerId, discard: discard),
     );
   }
 
@@ -137,7 +190,10 @@ class MatchController extends Notifier<GameState?> {
     _hapticLight();
     _playSfx(GameSfx.cardFlip);
     _dispatchHuman(
-      ResolveEnlistmentAction(playerId: 'human', chosenCardId: cardId),
+      ResolveEnlistmentAction(
+        playerId: _localPlayerId,
+        chosenCardId: cardId,
+      ),
     );
   }
 
@@ -145,7 +201,7 @@ class MatchController extends Notifier<GameState?> {
     _hapticLight();
     _playSfx(GameSfx.blessingTrigger);
     _dispatchHuman(
-      ResolveBlessingSuitAction(playerId: 'human', suit: suit),
+      ResolveBlessingSuitAction(playerId: _localPlayerId, suit: suit),
     );
   }
 
@@ -153,7 +209,10 @@ class MatchController extends Notifier<GameState?> {
     _hapticLight();
     _playSfx(cardId == null ? GameSfx.uiClick : GameSfx.cardFlip);
     _dispatchHuman(
-      ResolvePackCardAction(playerId: 'human', chosenCardId: cardId),
+      ResolvePackCardAction(
+        playerId: _localPlayerId,
+        chosenCardId: cardId,
+      ),
     );
   }
 
@@ -166,7 +225,7 @@ class MatchController extends Notifier<GameState?> {
     _playSfx(skip ? GameSfx.uiClick : GameSfx.blessingTrigger);
     _dispatchHuman(
       ResolveChangeAction(
-        playerId: 'human',
+        playerId: _localPlayerId,
         targetCardId: targetCardId,
         optionId: optionId,
         skip: skip,
@@ -178,7 +237,7 @@ class MatchController extends Notifier<GameState?> {
     _hapticMedium();
     _playSfx(GameSfx.shopBuy);
     _dispatchHuman(
-      ShopBuySlotAction(playerId: 'human', slotIndex: slotIndex),
+      ShopBuySlotAction(playerId: _localPlayerId, slotIndex: slotIndex),
     );
   }
 
@@ -186,14 +245,14 @@ class MatchController extends Notifier<GameState?> {
     _hapticLight();
     _playSfx(GameSfx.lockToggle);
     _dispatchHuman(
-      ShopToggleLockAction(playerId: 'human', slotIndex: slotIndex),
+      ShopToggleLockAction(playerId: _localPlayerId, slotIndex: slotIndex),
     );
   }
 
   void refreshShop() {
     _hapticLight();
     _playSfx(GameSfx.shopRefresh);
-    _dispatchHuman(const ShopRefreshAction(playerId: 'human'));
+    _dispatchHuman(ShopRefreshAction(playerId: _localPlayerId));
   }
 
   void shopReady() {
@@ -204,7 +263,9 @@ class MatchController extends Notifier<GameState?> {
 
     // Complete any unfinished AI shop actions instantly so next round starts seamlessly.
     _flushAllAiShops(engine);
-    final nextState = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+    final nextState = engine.dispatch(
+      ShopReadyAction(playerId: _localPlayerId),
+    );
     _commitEngineState(nextState);
     _scheduleAiPump();
   }
@@ -213,8 +274,9 @@ class MatchController extends Notifier<GameState?> {
     _hapticLight();
     final engine = _engine;
     if (engine == null) return;
-    final nextState =
-        engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+    final nextState = engine.dispatch(
+      ProceedFromSettlementAction(playerId: _localPlayerId),
+    );
     _commitEngineState(nextState);
     _scheduleAiPump();
   }
@@ -338,22 +400,23 @@ class MatchController extends Notifier<GameState?> {
         ),
       );
 
+      final isSelfEvent = ev.playerId == _localPlayerId;
       if (ev.timing == TriggerTiming.bust) {
-        if (ev.seatIndex == 0) _hapticBust();
-        _playSfx(GameSfx.bustAlarm, volumeScale: ev.seatIndex == 0 ? 1.0 : 0.65);
+        if (isSelfEvent) _hapticBust();
+        _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
       } else if (ev.discardedCard != null) {
         // Round discard animation (附术·回溯 / 裁军)
         _hapticLight();
-        _playSfx(GameSfx.cardFlip, volumeScale: ev.seatIndex == 0 ? 0.95 : 0.68);
+        _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.68);
       } else if (ev.subjectCardId != null) {
         // One-shot enchantment consume flip (黄金 / 王国)
         _hapticLight();
-        _playSfx(GameSfx.cardFlip, volumeScale: ev.seatIndex == 0 ? 1.0 : 0.72);
+        _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 1.0 : 0.72);
       } else if (ev.timing != TriggerTiming.cardDraw) {
         _hapticLight();
         _playSfx(
           GameSfx.blessingTrigger,
-          volumeScale: ev.seatIndex == 0 ? 0.92 : 0.62,
+          volumeScale: isSelfEvent ? 0.92 : 0.62,
         );
       }
 
@@ -412,8 +475,10 @@ class MatchController extends Notifier<GameState?> {
             continue;
           }
 
-          // Pause dealing queue while human resolves 回溯 or 入伍检查
-          if (s.humanPlayer.hasPendingInteraction) {
+          // Pause dealing queue while any human resolves 回溯 or 入伍检查
+          if (s.players.any(
+            (p) => p.seatType == SeatType.human && p.hasPendingInteraction,
+          )) {
             break;
           }
 
@@ -490,11 +555,11 @@ class MatchController extends Notifier<GameState?> {
             break;
           }
 
-          final human = s.humanPlayer;
-          final humanAlreadyDoneForStep = !human.isAlive ||
-              human.stood ||
-              human.busted ||
-              human.stepDecision != StepDecision.none;
+          final localHuman = s.playerByIdOrFallback(_localPlayerId);
+          final humanAlreadyDoneForStep = !localHuman.isAlive ||
+              localHuman.stood ||
+              localHuman.busted ||
+              localHuman.stepDecision != StepDecision.none;
 
           final delayMs = fastAi
               ? 60

@@ -86,8 +86,15 @@ class ShopReadyAction extends GameAction {
 }
 
 /// UI acknowledgment to advance from round settlement into shop (or match over).
+/// In multi-human rooms, transitions once all required human seats acknowledge,
+/// or immediately when [force] is true (e.g. server settlement timer expired).
 class ProceedFromSettlementAction extends GameAction {
-  const ProceedFromSettlementAction({required super.playerId});
+  const ProceedFromSettlementAction({
+    required super.playerId,
+    this.force = false,
+  });
+
+  final bool force;
 }
 
 /// Deals the next single seat in the clockwise [GameState.revealDrawQueue],

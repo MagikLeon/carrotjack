@@ -1,3 +1,52 @@
+/// Per-phase soft countdown presets for multiplayer rooms (unlimited in single-player).
+enum TurnTimerPreset {
+  standard(
+    label: '标准节奏',
+    description: '决策 20s · 交互 15s · 结算 10s · 商店 60s',
+    decisionSeconds: 20,
+    interactionSeconds: 15,
+    settlementSeconds: 10,
+    shopSeconds: 60,
+    disconnectGraceSeconds: 15,
+  ),
+  relaxed(
+    label: '宽松开黑',
+    description: '决策 35s · 交互 25s · 结算 15s · 商店 90s',
+    decisionSeconds: 35,
+    interactionSeconds: 25,
+    settlementSeconds: 15,
+    shopSeconds: 90,
+    disconnectGraceSeconds: 20,
+  ),
+  unlimited(
+    label: '无限时间',
+    description: '在线不限时（仅断线阻塞时启用 20s 兜底）',
+    decisionSeconds: null,
+    interactionSeconds: null,
+    settlementSeconds: null,
+    shopSeconds: null,
+    disconnectGraceSeconds: 20,
+  );
+
+  const TurnTimerPreset({
+    required this.label,
+    required this.description,
+    required this.decisionSeconds,
+    required this.interactionSeconds,
+    required this.settlementSeconds,
+    required this.shopSeconds,
+    required this.disconnectGraceSeconds,
+  });
+
+  final String label;
+  final String description;
+  final int? decisionSeconds;
+  final int? interactionSeconds;
+  final int? settlementSeconds;
+  final int? shopSeconds;
+  final int disconnectGraceSeconds;
+}
+
 /// Centralized tunable balance & economy configuration for 巫术乱斗.
 /// All prices, HP, round damages, and discount rules live here for 1-second tweaking.
 class GameBalanceConfig {
@@ -25,6 +74,7 @@ class GameBalanceConfig {
     this.changeInspectCount = 7,
     this.randomChangeEffectChoices = 4,
     this.turnTimerSeconds,
+    this.timerPreset = TurnTimerPreset.unlimited,
   });
 
   static const GameBalanceConfig standard = GameBalanceConfig();
@@ -67,6 +117,9 @@ class GameBalanceConfig {
 
   /// Optional turn timer (null in single-player; enabled for future multiplayer).
   final int? turnTimerSeconds;
+
+  /// Per-phase soft countdown preset used in multiplayer rooms.
+  final TurnTimerPreset timerPreset;
 
   /// Official round HP deduction for non-1st-place players:
   /// Round 1: -1, Round 2-3: -2, Round 4+: -3.

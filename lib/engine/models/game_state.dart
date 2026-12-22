@@ -97,6 +97,7 @@ class GameState {
     this.activePlaybackEvent,
     this.playbackSeatSnapshots = const {},
     this.lastSettlement,
+    this.settlementReadyPlayerIds = const [],
     this.winnerId,
     this.battleLog = const [],
   });
@@ -137,16 +138,27 @@ class GameState {
   final Map<String, VisualSeatSnapshot> playbackSeatSnapshots;
 
   final RoundSettlementRecord? lastSettlement;
+
+  /// Human player IDs that have acknowledged [GamePhase.roundSettlement] to proceed.
+  final List<String> settlementReadyPlayerIds;
+
   final String? winnerId;
   final List<String> battleLog;
 
-  PlayerState get humanPlayer =>
-      players.firstWhere((p) => p.seatType == SeatType.human);
+  PlayerState get humanPlayer => players.firstWhere(
+        (p) => p.seatType == SeatType.human,
+        orElse: () => players.first,
+      );
 
   List<PlayerState> get alivePlayers =>
       players.where((p) => p.isAlive).toList(growable: false);
 
   PlayerState playerById(String id) => players.firstWhere((p) => p.id == id);
+
+  PlayerState playerByIdOrFallback(String id) => players.firstWhere(
+        (p) => p.id == id,
+        orElse: () => humanPlayer,
+      );
 
   GameState copyWith({
     int? roundNumber,
@@ -166,6 +178,7 @@ class GameState {
     Map<String, VisualSeatSnapshot>? playbackSeatSnapshots,
     RoundSettlementRecord? lastSettlement,
     bool clearLastSettlement = false,
+    List<String>? settlementReadyPlayerIds,
     String? winnerId,
     List<String>? battleLog,
   }) {
@@ -194,6 +207,8 @@ class GameState {
       lastSettlement: clearLastSettlement
           ? null
           : (lastSettlement ?? this.lastSettlement),
+      settlementReadyPlayerIds:
+          settlementReadyPlayerIds ?? this.settlementReadyPlayerIds,
       winnerId: winnerId ?? this.winnerId,
       battleLog: battleLog ?? this.battleLog,
     );

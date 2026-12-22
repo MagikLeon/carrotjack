@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import '../../engine/models/trigger_event.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
+import '../../state/match_view_state.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/interaction_overlay.dart';
 import '../widgets/player_info_dialog.dart';
@@ -26,16 +28,17 @@ class MatchScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(matchControllerProvider);
+    final viewState = ref.watch(matchViewStateProvider);
     final controller = ref.read(matchControllerProvider.notifier);
 
-    if (state == null) {
+    if (viewState == null) {
       return const Scaffold(
         body: Center(child: Text('对局未启动')),
       );
     }
 
-    final human = state.humanPlayer;
+    final state = viewState.gameState;
+    final human = viewState.localPlayer;
     final animationSpeed = ref.watch(appSettingsProvider).animationSpeed;
     final roundDmg = state.config.damageForRound(state.roundNumber);
     final canAct = state.phase == GamePhase.stepDecision &&
@@ -211,6 +214,13 @@ class MatchScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                            if (viewState.phaseDeadline != null) ...[
+                              SizedBox(width: 6 * uiScale),
+                              _PhaseCountdownChip(
+                                deadline: viewState.phaseDeadline!,
+                                scale: uiScale,
+                              ),
+                            ],
                             const Spacer(),
                             ChamferPanel(
                               cut: 6,
@@ -283,6 +293,7 @@ class MatchScreen extends ConsumerWidget {
                                 player: human,
                                 gameState: state,
                                 initialTab: PlayerInfoTab.blessings,
+                                localPlayerId: viewState.localPlayerId,
                               ),
                             ),
                             SizedBox(width: 4 * uiScale),
@@ -329,6 +340,8 @@ class MatchScreen extends ConsumerWidget {
                                 child: TabletopBoard(
                                   gameState: state,
                                   animationSpeed: animationSpeed,
+                                  localSeatIndex: viewState.localSeatIndex,
+                                  localPlayerId: viewState.localPlayerId,
                                 ),
                               ),
                               SizedBox(width: 8 * uiScale),
@@ -342,6 +355,8 @@ class MatchScreen extends ConsumerWidget {
                                     // Upper-Right: All 4 Players Roster (tap any row -> PlayerInfoDialog!)
                                     _PlayerRosterPanel(
                                       gameState: state,
+                                      localPlayerId: viewState.localPlayerId,
+                                      seatPresence: viewState.seatPresence,
                                       scale: uiScale,
                                     ),
                                     SizedBox(height: 6 * uiScale),
@@ -396,6 +411,12 @@ class MatchScreen extends ConsumerWidget {
                                           onPressed: controller.stand,
                                         ),
                                       ),
+                                    ] else if (viewState.isSpectating) ...[
+                                      _SpectatorNoticeCard(
+                                        scale: uiScale,
+                                        onLeave: () =>
+                                            _confirmQuit(context, controller),
+                                      ),
                                     ],
                                   ],
                                 ),
@@ -431,12 +452,14 @@ class MatchScreen extends ConsumerWidget {
                             player: human,
                             gameState: state,
                             initialTab: PlayerInfoTab.blessings,
+                            localPlayerId: viewState.localPlayerId,
                           ),
                           onOpenDeck: () => showPlayerInfoDialog(
                             context,
                             player: human,
                             gameState: state,
                             initialTab: PlayerInfoTab.deck,
+                            localPlayerId: viewState.localPlayerId,
                           ),
                         ),
                       ),
@@ -460,10 +483,29 @@ class MatchScreen extends ConsumerWidget {
                   if (state.phase == GamePhase.roundSettlement &&
                       state.lastSettlement != null)
                     Positioned.fill(
-                      child: SettlementOverlay(
-                        settlement: state.lastSettlement!,
-                        isMatchOver: state.winnerId != null,
-                        onProceed: controller.proceedFromSettlement,
+                      child: Builder(
+                        builder: (_) {
+                          final isMatchOver = state.winnerId != null ||
+                              state.alivePlayers.length <= 1;
+                          final requiredCount = state.players
+                              .where(
+                                (p) =>
+                                    p.seatType == SeatType.human &&
+                                    (isMatchOver || p.isAlive),
+                              )
+                              .length;
+                          return SettlementOverlay(
+                            settlement: state.lastSettlement!,
+                            isMatchOver: isMatchOver,
+                            localPlayerId: viewState.localPlayerId,
+                            hasAcknowledged:
+                                viewState.hasAcknowledgedSettlement,
+                            acknowledgedCount:
+                                state.settlementReadyPlayerIds.length,
+                            totalRequiredCount: requiredCount,
+                            onProceed: controller.proceedFromSettlement,
+                          );
+                        },
                       ),
                     ),
 
@@ -472,6 +514,8 @@ class MatchScreen extends ConsumerWidget {
                     Positioned.fill(
                       child: MatchOverOverlay(
                         gameState: state,
+                        localPlayerId: viewState.localPlayerId,
+                        playAgainLabel: viewState.rematchLabel,
                         onPlayAgain: () => controller.startNewMatch(),
                         onBackHome: () {
                           controller.quitMatch();
@@ -679,9 +723,13 @@ class MatchScreen extends ConsumerWidget {
 class _PlayerRosterPanel extends StatelessWidget {
   const _PlayerRosterPanel({
     required this.gameState,
+    required this.localPlayerId,
+    this.seatPresence = const {},
     this.scale = 1.0,
   });
   final GameState gameState;
+  final String localPlayerId;
+  final Map<String, SeatPresence> seatPresence;
   final double scale;
 
   @override
@@ -728,6 +776,9 @@ class _PlayerRosterPanel extends StatelessWidget {
             _RosterRow(
               player: gameState.players[i],
               gameState: gameState,
+              isLocalPlayer: gameState.players[i].id == localPlayerId,
+              presence:
+                  seatPresence[gameState.players[i].id] ?? SeatPresence.online,
               stationCode: TabletopBoard.stationMeta[i].$1,
               stationColor: TabletopBoard.stationMeta[i].$2,
               isStarter: gameState.startingPlayerIndex == i,
@@ -737,6 +788,7 @@ class _PlayerRosterPanel extends StatelessWidget {
                 player: gameState.players[i],
                 gameState: gameState,
                 initialTab: PlayerInfoTab.blessings,
+                localPlayerId: localPlayerId,
               ),
             ),
           ],
@@ -750,6 +802,8 @@ class _RosterRow extends StatelessWidget {
   const _RosterRow({
     required this.player,
     required this.gameState,
+    required this.isLocalPlayer,
+    required this.presence,
     required this.stationCode,
     required this.stationColor,
     required this.isStarter,
@@ -759,6 +813,8 @@ class _RosterRow extends StatelessWidget {
 
   final PlayerState player;
   final GameState gameState;
+  final bool isLocalPlayer;
+  final SeatPresence presence;
   final String stationCode;
   final Color stationColor;
   final bool isStarter;
@@ -768,26 +824,46 @@ class _RosterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = scale;
-    final isHuman = player.seatType == SeatType.human;
     final status = resolveSeatStatus(player, gameState);
     final statusStyle = seatStatusStyle(status);
-    final (Color rosterTint, Color rosterFg) = switch (status) {
-      SeatStatusKind.bust => (EndfieldColors.magenta, EndfieldColors.magenta),
-      SeatStatusKind.stand => (EndfieldColors.ink, EndfieldColors.ink),
-      SeatStatusKind.draw => (EndfieldColors.yellowDark, EndfieldColors.ink),
-      SeatStatusKind.decided => (
-          EndfieldColors.emerald,
-          EndfieldColors.emerald,
-        ),
-      SeatStatusKind.eliminated => (
-          const Color(0xFF232930),
-          const Color(0xFF232930),
-        ),
-      SeatStatusKind.none => (
-          EndfieldColors.textSecondary,
-          EndfieldColors.textSecondary,
-        ),
-    };
+    final isOffline = player.isAlive && presence == SeatPresence.offline;
+    final isShopReady = player.isAlive &&
+        gameState.phase == GamePhase.shop &&
+        (player.shopState?.ready ?? false);
+
+    final String chipLabel;
+    final Color rosterTint;
+    final Color rosterFg;
+    if (isOffline) {
+      chipLabel = '离线';
+      rosterTint = EndfieldColors.magenta;
+      rosterFg = EndfieldColors.magenta;
+    } else if (isShopReady) {
+      chipLabel = '已就绪';
+      rosterTint = EndfieldColors.emerald;
+      rosterFg = EndfieldColors.emerald;
+    } else {
+      chipLabel = statusStyle.label;
+      final pair = switch (status) {
+        SeatStatusKind.bust => (EndfieldColors.magenta, EndfieldColors.magenta),
+        SeatStatusKind.stand => (EndfieldColors.ink, EndfieldColors.ink),
+        SeatStatusKind.draw => (EndfieldColors.yellowDark, EndfieldColors.ink),
+        SeatStatusKind.decided => (
+            EndfieldColors.emerald,
+            EndfieldColors.emerald,
+          ),
+        SeatStatusKind.eliminated => (
+            const Color(0xFF232930),
+            const Color(0xFF232930),
+          ),
+        SeatStatusKind.none => (
+            EndfieldColors.textSecondary,
+            EndfieldColors.textSecondary,
+          ),
+      };
+      rosterTint = pair.$1;
+      rosterFg = pair.$2;
+    }
 
     return GestureDetector(
       onTap: onTap,
@@ -795,7 +871,7 @@ class _RosterRow extends StatelessWidget {
       child: Opacity(
         opacity: player.isAlive ? 1.0 : 0.45,
         child: Container(
-          color: isHuman ? const Color(0xFFFFFDE6) : Colors.white,
+          color: isLocalPlayer ? const Color(0xFFFFFDE6) : Colors.white,
           padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 5 * s),
           child: Row(
             children: [
@@ -890,7 +966,7 @@ class _RosterRow extends StatelessWidget {
                 ),
                 color: rosterTint.withValues(alpha: 0.16),
                 child: Text(
-                  statusStyle.label,
+                  chipLabel,
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(
@@ -1160,17 +1236,18 @@ class _WitchShopOverlay extends StatelessWidget {
                     compact: true,
                     backgroundColor: Colors.white,
                     foregroundColor: EndfieldColors.ink,
-                    onPressed:
-                        human.gold >= refreshCost && !human.hasPendingInteraction
-                            ? controller.refreshShop
-                            : null,
+                    onPressed: !shop.ready &&
+                            human.gold >= refreshCost &&
+                            !human.hasPendingInteraction
+                        ? controller.refreshShop
+                        : null,
                   ),
                   SizedBox(width: 8 * s),
                   EndfieldButton(
-                    label: '下一轮',
-                    icon: Icons.play_arrow,
+                    label: shop.ready ? '已就绪 · 等待中' : '下一轮',
+                    icon: shop.ready ? Icons.hourglass_top : Icons.play_arrow,
                     compact: true,
-                    onPressed: !human.hasPendingInteraction
+                    onPressed: !shop.ready && !human.hasPendingInteraction
                         ? controller.shopReady
                         : null,
                   ),
@@ -1202,17 +1279,27 @@ class _WitchShopOverlay extends StatelessWidget {
                                 playerGold: human.gold,
                                 normalBlessingsFull: normalFull,
                                 scale: s,
-                                onBuy: () => controller.buyShopSlot(i),
-                                onToggleLock: () =>
-                                    controller.toggleShopSlotLock(i),
+                                onBuy: () {
+                                  if (!shop.ready) controller.buyShopSlot(i);
+                                },
+                                onToggleLock: () {
+                                  if (!shop.ready) {
+                                    controller.toggleShopSlotLock(i);
+                                  }
+                                },
                               )
                             : _PackShopCard(
                                 slot: shop.slots[i],
                                 playerGold: human.gold,
                                 scale: s,
-                                onBuy: () => controller.buyShopSlot(i),
-                                onToggleLock: () =>
-                                    controller.toggleShopSlotLock(i),
+                                onBuy: () {
+                                  if (!shop.ready) controller.buyShopSlot(i);
+                                },
+                                onToggleLock: () {
+                                  if (!shop.ready) {
+                                    controller.toggleShopSlotLock(i);
+                                  }
+                                },
                               ),
                       ),
                     ],
@@ -2359,6 +2446,165 @@ class _TriggerEffectRow extends StatelessWidget {
                 height: 1.15,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Data-driven phase countdown badge rendered whenever [MatchViewState.phaseDeadline] is non-null.
+class _PhaseCountdownChip extends StatefulWidget {
+  const _PhaseCountdownChip({
+    required this.deadline,
+    this.scale = 1.0,
+  });
+
+  final DateTime deadline;
+  final double scale;
+
+  @override
+  State<_PhaseCountdownChip> createState() => _PhaseCountdownChipState();
+}
+
+class _PhaseCountdownChipState extends State<_PhaseCountdownChip> {
+  Timer? _ticker;
+  int _remainingSeconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _recompute();
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted) return;
+      final next = _calcRemaining();
+      if (next != _remainingSeconds) {
+        setState(() => _remainingSeconds = next);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _PhaseCountdownChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deadline != widget.deadline) {
+      _recompute();
+    }
+  }
+
+  int _calcRemaining() {
+    final diffMs = widget.deadline.difference(DateTime.now()).inMilliseconds;
+    if (diffMs <= 0) return 0;
+    return (diffMs / 1000).ceil();
+  }
+
+  void _recompute() {
+    _remainingSeconds = _calcRemaining();
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.scale;
+    final urgent = _remainingSeconds <= 5;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 3 * s),
+      decoration: BoxDecoration(
+        color: urgent ? EndfieldColors.magenta : EndfieldColors.dialDark,
+        border: Border.all(
+          color: urgent ? EndfieldColors.ink : EndfieldColors.yellow,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.timer_outlined,
+            size: 11 * s,
+            color: urgent ? Colors.white : EndfieldColors.yellow,
+          ),
+          SizedBox(width: 3 * s),
+          Text(
+            '${_remainingSeconds}s',
+            style: TextStyle(
+              fontSize: 10 * s,
+              fontWeight: FontWeight.w900,
+              color: urgent ? Colors.white : EndfieldColors.yellow,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact spectator card shown in the lower-right rail once the local player is eliminated.
+class _SpectatorNoticeCard extends StatelessWidget {
+  const _SpectatorNoticeCard({
+    required this.onLeave,
+    this.scale = 1.0,
+  });
+
+  final VoidCallback onLeave;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    return Container(
+      padding: EdgeInsets.all(8 * s),
+      decoration: BoxDecoration(
+        color: EndfieldColors.dialDark,
+        border: Border.all(color: EndfieldColors.ink, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.visibility_outlined,
+                size: 12 * s,
+                color: EndfieldColors.yellow,
+              ),
+              SizedBox(width: 5 * s),
+              Expanded(
+                child: Text(
+                  '观战中 // SPECTATING',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10 * s,
+                    fontWeight: FontWeight.w900,
+                    color: EndfieldColors.yellow,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 4 * s),
+          Text(
+            '你已被淘汰，可继续观看剩余对局或随时离场。',
+            style: TextStyle(
+              fontSize: 9.5 * s,
+              color: Colors.white,
+              height: 1.25,
+            ),
+          ),
+          SizedBox(height: 7 * s),
+          EndfieldButton(
+            label: '离开对局',
+            icon: Icons.logout,
+            compact: true,
+            backgroundColor: EndfieldColors.magenta,
+            foregroundColor: Colors.white,
+            onPressed: onLeave,
           ),
         ],
       ),

@@ -21,16 +21,33 @@ class TabletopBoard extends StatefulWidget {
     super.key,
     required this.gameState,
     this.animationSpeed = AnimationSpeed.normal,
+    this.localSeatIndex = 0,
+    this.localPlayerId,
   });
 
   final GameState gameState;
   final AnimationSpeed animationSpeed;
 
+  /// Absolute seat index of the local viewer (always rotated to the bottom slot).
+  final int localSeatIndex;
+
+  /// Optional explicit local viewer player ID (falls back to seat at [localSeatIndex]).
+  final String? localPlayerId;
+
+  /// Maps an engine absolute seat index (0..3) to a visual tabletop slot:
+  /// 0 = Bottom (local viewer), 1 = Left, 2 = Top, 3 = Right.
+  static int toVisualSlot(int absoluteSeat, int localSeatIndex) =>
+      ((absoluteSeat - localSeatIndex) % 4 + 4) % 4;
+
+  /// Maps a visual tabletop slot (0..3) back to the engine absolute seat index.
+  static int toAbsoluteSeat(int visualSlot, int localSeatIndex) =>
+      ((localSeatIndex + visualSlot) % 4 + 4) % 4;
+
   static const List<(String code, Color color)> stationMeta = [
-    ('00', EndfieldColors.yellow), // Seat 0: Human (Bottom)
-    ('01', EndfieldColors.band01), // Seat 1: AI 1 (Left)
-    ('02', EndfieldColors.cyan), // Seat 2: AI 2 (Top)
-    ('03', EndfieldColors.magenta), // Seat 3: AI 3 (Right)
+    ('00', EndfieldColors.yellow), // Seat 0
+    ('01', EndfieldColors.band01), // Seat 1
+    ('02', EndfieldColors.cyan), // Seat 2
+    ('03', EndfieldColors.magenta), // Seat 3
   ];
 
   @override
@@ -71,7 +88,7 @@ class _PendingDiscardCard {
 
 class _TabletopBoardState extends State<TabletopBoard>
     with TickerProviderStateMixin {
-  late int _lastSeatIndex;
+  late int _lastVisualSlot;
   late double _clockwiseAngle;
   late int _lastRoundNumber;
   final Map<String, Set<String>> _seenHandCardIds = {};
@@ -106,8 +123,18 @@ class _TabletopBoardState extends State<TabletopBoard>
   int? _lastWinnerSweepRound;
   List<int> _winnerSweepSeats = const [];
 
-  static double _baseAngleForSeat(int seatIndex) {
-    return switch (seatIndex % 4) {
+  int _toVisualSlot(int absoluteSeat) =>
+      TabletopBoard.toVisualSlot(absoluteSeat, widget.localSeatIndex);
+
+  String get _resolvedLocalPlayerId {
+    if (widget.localPlayerId != null) return widget.localPlayerId!;
+    final players = widget.gameState.players;
+    final safeIdx = widget.localSeatIndex % players.length;
+    return players[safeIdx].id;
+  }
+
+  static double _baseAngleForSeat(int visualSlot) {
+    return switch (visualSlot % 4) {
       0 => math.pi / 2,
       1 => math.pi,
       2 => 3 * math.pi / 2,
@@ -158,8 +185,8 @@ class _TabletopBoardState extends State<TabletopBoard>
   @override
   void initState() {
     super.initState();
-    _lastSeatIndex = widget.gameState.activePointerSeatIndex;
-    _clockwiseAngle = _baseAngleForSeat(_lastSeatIndex);
+    _lastVisualSlot = _toVisualSlot(widget.gameState.activePointerSeatIndex);
+    _clockwiseAngle = _baseAngleForSeat(_lastVisualSlot);
     _lastRoundNumber = widget.gameState.roundNumber;
 
     _flightController = AnimationController(
@@ -370,7 +397,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     if (ev.timing == TriggerTiming.bust && ev.id != _lastBustEventId) {
       _lastBustEventId = ev.id;
       _activeBustSeatIndex = ev.seatIndex;
-      _activeBustIsSelf = ev.playerId == s.humanPlayer.id;
+      _activeBustIsSelf = ev.playerId == _resolvedLocalPlayerId;
       _bustFeedbackController.duration =
           MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed);
       _bustFeedbackController.forward(from: 0.0);
@@ -426,11 +453,15 @@ class _TabletopBoardState extends State<TabletopBoard>
   @override
   void didUpdateWidget(covariant TabletopBoard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final nextSeat = widget.gameState.activePointerSeatIndex;
-    if (nextSeat != _lastSeatIndex) {
-      final cwSteps = (nextSeat - _lastSeatIndex) % 4;
+    final nextVisualSlot =
+        _toVisualSlot(widget.gameState.activePointerSeatIndex);
+    if (widget.localSeatIndex != oldWidget.localSeatIndex) {
+      _lastVisualSlot = nextVisualSlot;
+      _clockwiseAngle = _baseAngleForSeat(_lastVisualSlot);
+    } else if (nextVisualSlot != _lastVisualSlot) {
+      final cwSteps = (nextVisualSlot - _lastVisualSlot) % 4;
       _clockwiseAngle += cwSteps * (math.pi / 2);
-      _lastSeatIndex = nextSeat;
+      _lastVisualSlot = nextVisualSlot;
     }
 
     if (widget.animationSpeed != oldWidget.animationSpeed) {
@@ -538,10 +569,14 @@ class _TabletopBoardState extends State<TabletopBoard>
   @override
   Widget build(BuildContext context) {
     final gameState = widget.gameState;
-    final human = gameState.players[0];
-    final leftAi = gameState.players[1];
-    final topAi = gameState.players[2];
-    final rightAi = gameState.players[3];
+    final human = gameState
+        .players[TabletopBoard.toAbsoluteSeat(0, widget.localSeatIndex)];
+    final leftAi = gameState
+        .players[TabletopBoard.toAbsoluteSeat(1, widget.localSeatIndex)];
+    final topAi = gameState
+        .players[TabletopBoard.toAbsoluteSeat(2, widget.localSeatIndex)];
+    final rightAi = gameState
+        .players[TabletopBoard.toAbsoluteSeat(3, widget.localSeatIndex)];
     final isPointerActive = gameState.phase == GamePhase.resolvingStep ||
         gameState.phase == GamePhase.settlingEffects ||
         gameState.activePlaybackEvent != null;
@@ -754,6 +789,7 @@ class _TabletopBoardState extends State<TabletopBoard>
             player: target,
             gameState: gameState,
             initialTab: tab,
+            localPlayerId: _resolvedLocalPlayerId,
           );
         }
 
@@ -814,10 +850,16 @@ class _TabletopBoardState extends State<TabletopBoard>
                             humanDeckRect,
                           ],
                           bustPulseStrength: bustPulse,
-                          bustSeatIndex: bustActive ? _activeBustSeatIndex : null,
+                          bustSeatIndex: bustActive
+                              ? _toVisualSlot(_activeBustSeatIndex!)
+                              : null,
                           bustIsSelf: _activeBustIsSelf,
-                          winnerSweepSeats:
-                              sweepActive ? _winnerSweepSeats : const [],
+                          winnerSweepSeats: sweepActive
+                              ? [
+                                  for (final s in _winnerSweepSeats)
+                                    _toVisualSlot(s),
+                                ]
+                              : const [],
                           winnerSweepProgress:
                               sweepActive ? _winnerSweepController.value : 0.0,
                         ),
@@ -839,8 +881,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alignment: Alignment.centerRight,
                 child: _SeatCornerAnchor(
                   player: human,
-                  stationCode: TabletopBoard.stationMeta[0].$1,
-                  stationColor: TabletopBoard.stationMeta[0].$2,
+                  stationCode: TabletopBoard.stationMeta[human.seatIndex % 4].$1,
+                  stationColor:
+                      TabletopBoard.stationMeta[human.seatIndex % 4].$2,
                   isStarter: gameState.startingPlayerIndex == human.seatIndex,
                   attachSide: _AnchorAttachSide.right,
                   highlight: true,
@@ -850,7 +893,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 ),
               ),
             ),
-            // Seat 1 (Left AI): hugs TOP edge of Left AI hand tray
+            // Visual Slot 1 (Left): hugs TOP edge of Left hand tray
             Positioned(
               left: tableLeft + sidePad,
               width: sideCardH,
@@ -860,8 +903,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alignment: Alignment.bottomCenter,
                 child: _SeatCornerAnchor(
                   player: leftAi,
-                  stationCode: TabletopBoard.stationMeta[1].$1,
-                  stationColor: TabletopBoard.stationMeta[1].$2,
+                  stationCode:
+                      TabletopBoard.stationMeta[leftAi.seatIndex % 4].$1,
+                  stationColor:
+                      TabletopBoard.stationMeta[leftAi.seatIndex % 4].$2,
                   isStarter: gameState.startingPlayerIndex == leftAi.seatIndex,
                   attachSide: _AnchorAttachSide.bottom,
                   compact: !isTall,
@@ -871,7 +916,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 ),
               ),
             ),
-            // Seat 2 (Top AI): hugs RIGHT edge of Top AI hand tray
+            // Visual Slot 2 (Top): hugs RIGHT edge of Top hand tray
             Positioned(
               left: tableLeft + topAnchorLeft,
               width: topAnchorWidth,
@@ -881,8 +926,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alignment: Alignment.centerLeft,
                 child: _SeatCornerAnchor(
                   player: topAi,
-                  stationCode: TabletopBoard.stationMeta[2].$1,
-                  stationColor: TabletopBoard.stationMeta[2].$2,
+                  stationCode:
+                      TabletopBoard.stationMeta[topAi.seatIndex % 4].$1,
+                  stationColor:
+                      TabletopBoard.stationMeta[topAi.seatIndex % 4].$2,
                   isStarter: gameState.startingPlayerIndex == topAi.seatIndex,
                   attachSide: _AnchorAttachSide.left,
                   compact: !isTall,
@@ -891,7 +938,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 ),
               ),
             ),
-            // Seat 3 (Right AI): hugs BOTTOM edge of Right AI hand tray (lifted off bottom baseline!)
+            // Visual Slot 3 (Right): hugs BOTTOM edge of Right hand tray (lifted off bottom baseline!)
             Positioned(
               left: tableLeft + tableW - sidePad - sideCardH,
               width: sideCardH,
@@ -901,8 +948,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alignment: Alignment.topCenter,
                 child: _SeatCornerAnchor(
                   player: rightAi,
-                  stationCode: TabletopBoard.stationMeta[3].$1,
-                  stationColor: TabletopBoard.stationMeta[3].$2,
+                  stationCode:
+                      TabletopBoard.stationMeta[rightAi.seatIndex % 4].$1,
+                  stationColor:
+                      TabletopBoard.stationMeta[rightAi.seatIndex % 4].$2,
                   isStarter: gameState.startingPlayerIndex == rightAi.seatIndex,
                   attachSide: _AnchorAttachSide.top,
                   compact: !isTall,
@@ -915,8 +964,8 @@ class _TabletopBoardState extends State<TabletopBoard>
 
             // 3. Four 1:1 Card-Matched Corner Deck Stacks — each on the player's RIGHT hand,
             // rotated radially outward so card back bottoms face each player:
-            // Seat 0 (Bottom/Human): 0°, Seat 1 (Left): 90° CW, Seat 2 (Top): 180°, Seat 3 (Right): 270° CW.
-            // If drawPile.first is enchanted, display that enchantment's official card back on top!
+            // Slot 0 (Bottom): 0°, Slot 1 (Left): 90° CW, Slot 2 (Top): 180°, Slot 3 (Right): 270° CW.
+            // If top draw card is enchanted, display that enchantment's official card back on top!
             Positioned(
               left: tableLeft + topDeckRect.left,
               top: tableTop + topDeckRect.top,
@@ -928,9 +977,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 deckHeight: topDeckRect.height,
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
-                topEnchantment: topAi.drawPile.isEmpty
-                    ? null
-                    : topAi.drawPile.first.enchantment,
+                topEnchantment: topAi.visibleTopDrawEnchantment,
                 onTap: () => openInfo(topAi, PlayerInfoTab.deck),
               ),
             ),
@@ -945,9 +992,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 deckHeight: rightDeckRect.height,
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
-                topEnchantment: rightAi.drawPile.isEmpty
-                    ? null
-                    : rightAi.drawPile.first.enchantment,
+                topEnchantment: rightAi.visibleTopDrawEnchantment,
                 onTap: () => openInfo(rightAi, PlayerInfoTab.deck),
               ),
             ),
@@ -962,9 +1007,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 deckHeight: leftDeckRect.height,
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
-                topEnchantment: leftAi.drawPile.isEmpty
-                    ? null
-                    : leftAi.drawPile.first.enchantment,
+                topEnchantment: leftAi.visibleTopDrawEnchantment,
                 onTap: () => openInfo(leftAi, PlayerInfoTab.deck),
               ),
             ),
@@ -980,9 +1023,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 deckHeight: humanDeckRect.height,
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
-                topEnchantment: human.drawPile.isEmpty
-                    ? null
-                    : human.drawPile.first.enchantment,
+                topEnchantment: human.visibleTopDrawEnchantment,
                 onTap: () => openInfo(human, PlayerInfoTab.deck),
               ),
             ),
@@ -1403,26 +1444,27 @@ class _TabletopBoardState extends State<TabletopBoard>
     required double cardGap,
   }) {
     final seat = discard.seatIndex;
+    final slot = _toVisualSlot(seat);
     final player = gameState.players[seat];
     final visualHand = _visualHandFor(player);
     final cardIdx = visualHand.indexWhere((c) => c.id == discard.card.id);
     if (cardIdx < 0) return const SizedBox.shrink();
 
     final geom = _resolveSeatCardGeometry(
-      seatIndex: seat,
+      seatIndex: slot,
       cardIndex: cardIdx,
       totalCount: visualHand.length,
       tableOffset: tableOffset,
-      handRect: handRects[seat],
-      cardSize: cardSizes[seat],
+      handRect: handRects[slot],
+      cardSize: cardSizes[slot],
       cardGap: cardGap,
     );
     final slotCenter = geom.center;
-    final deckCenter = deckRects[seat].shift(tableOffset).center;
+    final deckCenter = deckRects[slot].shift(tableOffset).center;
     final targetW = geom.width;
     final targetH = geom.height;
     final angle = geom.angle;
-    final inwardDir = switch (seat) {
+    final inwardDir = switch (slot) {
       0 => const Offset(0, -1),
       1 => const Offset(1, 0),
       2 => const Offset(0, 1),
@@ -1596,6 +1638,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     required double cardGap,
   }) {
     final player = gameState.players[seatIndex];
+    final slot = _toVisualSlot(seatIndex);
     final visualHand = _visualHandFor(player);
     final cardIdx = visualHand.indexWhere((c) => c.id == cardId);
     if (cardIdx < 0) return const SizedBox.shrink();
@@ -1606,20 +1649,20 @@ class _TabletopBoardState extends State<TabletopBoard>
     final accent = EndfieldColors.enchantmentColor(enchantment);
 
     final geom = _resolveSeatCardGeometry(
-      seatIndex: seatIndex,
+      seatIndex: slot,
       cardIndex: cardIdx,
       totalCount: visualHand.length,
       tableOffset: tableOffset,
-      handRect: handRects[seatIndex],
-      cardSize: cardSizes[seatIndex],
+      handRect: handRects[slot],
+      cardSize: cardSizes[slot],
       cardGap: cardGap,
     );
     final slotCenter = geom.center;
     final targetW = geom.width;
     final targetH = geom.height;
     final angle = geom.angle;
-    final screenHand = handRects[seatIndex].shift(tableOffset);
-    final showcaseCenter = switch (seatIndex) {
+    final screenHand = handRects[slot].shift(tableOffset);
+    final showcaseCenter = switch (slot) {
       0 => Offset(tableOffset.dx + tableW / 2, screenHand.center.dy - 20),
       1 => Offset(screenHand.center.dx + 22, tableOffset.dy + tableH / 2),
       2 => Offset(tableOffset.dx + tableW / 2, screenHand.center.dy + 20),
@@ -1716,21 +1759,22 @@ class _TabletopBoardState extends State<TabletopBoard>
     required Offset tableCenter,
   }) {
     final seat = flight.seatIndex;
+    final slot = _toVisualSlot(seat);
     final player = gameState.players[seat];
     final visualHand = _visualHandFor(player);
     final cardIdx = visualHand.indexWhere((c) => c.id == flight.card.id);
     if (cardIdx < 0) return const SizedBox.shrink();
 
     final geom = _resolveSeatCardGeometry(
-      seatIndex: seat,
+      seatIndex: slot,
       cardIndex: cardIdx,
       totalCount: visualHand.length,
       tableOffset: tableOffset,
-      handRect: handRects[seat],
-      cardSize: cardSizes[seat],
+      handRect: handRects[slot],
+      cardSize: cardSizes[slot],
       cardGap: cardGap,
     );
-    final startCenter = deckRects[seat].shift(tableOffset).center;
+    final startCenter = deckRects[slot].shift(tableOffset).center;
     final endCenter = geom.center;
     final targetW = geom.width;
     final targetH = geom.height;
@@ -1739,7 +1783,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     // Pull Bezier midpoint gently toward table center for a natural table-skim curve.
     final mid = Offset.lerp(startCenter, endCenter, 0.5)!;
     final controlPoint = Offset.lerp(mid, tableCenter, 0.20)!;
-    final startAngle = targetAngle + (flight.seatIndex.isEven ? 0.22 : -0.22);
+    final startAngle = targetAngle + (slot.isEven ? 0.22 : -0.22);
 
     return AnimatedBuilder(
       animation: _flightController,

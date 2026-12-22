@@ -14,6 +14,7 @@ import 'package:wushu_brawl/engine/models/player_model.dart';
 import 'package:wushu_brawl/engine/models/shop_model.dart';
 import 'package:wushu_brawl/engine/models/trigger_event.dart';
 import 'package:wushu_brawl/state/match_controller.dart';
+import 'package:wushu_brawl/state/match_view_state.dart';
 import 'package:wushu_brawl/ui/screens/home_screen.dart';
 import 'package:wushu_brawl/ui/screens/match_screen.dart';
 import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
@@ -223,11 +224,20 @@ GameState _buildStressState({
   );
 }
 
+class _FixedUiMetaNotifier extends MatchUiMetaNotifier {
+  _FixedUiMetaNotifier(this._fixedMeta);
+  final MatchUiMeta _fixedMeta;
+
+  @override
+  MatchUiMeta build() => _fixedMeta;
+}
+
 Future<void> _renderAndCapture(
   WidgetTester tester, {
   required Size size,
   required GameState state,
   required String outputFileName,
+  MatchUiMeta? uiMeta,
 }) async {
   final boundaryKey = GlobalKey();
   final errors = <FlutterErrorDetails>[];
@@ -245,6 +255,8 @@ Future<void> _renderAndCapture(
     final container = ProviderContainer(
       overrides: [
         matchControllerProvider.overrideWith(() => _FixedMatchController(state)),
+        if (uiMeta != null)
+          matchUiMetaProvider.overrideWith(() => _FixedUiMetaNotifier(uiMeta)),
       ],
     );
     addTearDown(container.dispose);
@@ -1742,6 +1754,44 @@ void main() {
           size: const Size(1280, 800),
           state: shopBase.copyWith(players: shopPlayers),
           outputFileName: 'tablet_shop_1280x800.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Rotated non-0 local perspective (Seat 2 at bottom) with countdown and offline HUD on 915x412',
+      (tester) async {
+        final base = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.stepDecision,
+        );
+        final players = [...base.players];
+        players[0] = players[0].copyWith(
+          stepDecision: StepDecision.lockedHidden,
+        );
+        players[2] = players[2].copyWith(
+          stepDecision: StepDecision.none,
+        );
+        final rotatedState = base.copyWith(
+          roundNumber: 2,
+          stepNumber: 3,
+          startingPlayerIndex: 2,
+          activePointerSeatIndex: 2,
+          players: players,
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: rotatedState,
+          outputFileName: 'mp_seat2_perspective_915x412.png',
+          uiMeta: MatchUiMeta(
+            localPlayerId: players[2].id,
+            phaseDeadline: DateTime.now().add(const Duration(seconds: 15)),
+            seatPresence: {
+              players[3].id: SeatPresence.offline,
+            },
+          ),
         );
       },
     );

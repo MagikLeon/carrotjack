@@ -11,6 +11,19 @@ import 'models/shop_model.dart';
 import 'rules/blessing_effects.dart';
 import 'rules/shop_generator.dart';
 
+/// Seat descriptor passed into [GameEngine] for single-player or multiplayer matches.
+class SeatSetup {
+  const SeatSetup({
+    required this.id,
+    required this.name,
+    required this.seatType,
+  });
+
+  final String id;
+  final String name;
+  final SeatType seatType;
+}
+
 /// Pure Dart authoritative state machine for 巫术乱斗.
 /// Zero Flutter imports — cleanly reusable for local single-player and future multiplayer servers.
 class GameEngine {
@@ -20,7 +33,12 @@ class GameEngine {
     int? seed,
     String humanName = '管理员',
     List<String> aiNames = const ['塞什卡信使', '卡兹戴尔巫师', '佩丽卡助手'],
+    List<SeatSetup>? seats,
   }) : _rng = Random(seed) {
+    assert(
+      seats == null || seats.length == config.playerCount,
+      'seats.length must equal config.playerCount (${config.playerCount})',
+    );
     _runtime = BlessingRuntime(
       config: config,
       rng: _rng,
@@ -31,6 +49,7 @@ class GameEngine {
       aiDifficulty: aiDifficulty,
       humanName: humanName,
       aiNames: aiNames,
+      seats: seats,
     );
   }
 
@@ -67,6 +86,7 @@ class GameEngine {
     required AiDifficulty aiDifficulty,
     required String humanName,
     required List<String> aiNames,
+    List<SeatSetup>? seats,
   }) {
     // Build one standard 52-card deck and deal 10 unique cards to each of the 4 players.
     final fullDeck = <PlayingCard>[
@@ -79,12 +99,14 @@ class GameEngine {
     for (int i = 0; i < config.playerCount; i++) {
       final start = i * config.initialDeckSize;
       final initialCards = fullDeck.sublist(start, start + config.initialDeckSize);
+      final seat = seats != null ? seats[i] : null;
       players.add(
         PlayerState(
-          id: i == 0 ? 'human' : 'ai_$i',
-          name: i == 0 ? humanName : aiNames[(i - 1) % aiNames.length],
+          id: seat?.id ?? (i == 0 ? 'human' : 'ai_$i'),
+          name: seat?.name ??
+              (i == 0 ? humanName : aiNames[(i - 1) % aiNames.length]),
           seatIndex: i,
-          seatType: i == 0 ? SeatType.human : SeatType.ai,
+          seatType: seat?.seatType ?? (i == 0 ? SeatType.human : SeatType.ai),
           hp: config.initialHp,
           gold: 0,
           permanentDeck: initialCards,
@@ -145,7 +167,7 @@ class GameEngine {
       case ShopReadyAction():
         _handleShopReady(action.playerId);
       case ProceedFromSettlementAction():
-        _handleProceedFromSettlement();
+        _handleProceedFromSettlement(action.playerId, force: action.force);
       case AdvanceStepRevealAction():
         _handleAdvanceStepReveal();
       case AdvanceSettlementStepAction():
@@ -226,6 +248,7 @@ class GameEngine {
       settledScores: const {},
       clearActiveSettlementBanner: true,
       clearLastSettlement: true,
+      settlementReadyPlayerIds: const [],
       battleLog: [
         ..._state.battleLog,
         '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===',
@@ -723,16 +746,44 @@ class GameEngine {
         roundNumber: _state.roundNumber,
         results: results,
       ),
+      settlementReadyPlayerIds: const [],
       winnerId: winnerId,
       battleLog: logs,
     );
   }
 
-  void _handleProceedFromSettlement() {
+  void _handleProceedFromSettlement(String playerId, {required bool force}) {
     if (_state.phase != GamePhase.roundSettlement) return;
 
+    if (!force) {
+      final idx = _playerIndex(playerId);
+      if (idx < 0) return;
+      final readyIds = <String>{
+        ..._state.settlementReadyPlayerIds,
+        playerId,
+      };
+
+      final isMatchOver =
+          _state.winnerId != null || _state.alivePlayers.length <= 1;
+      final requiredHumans = _state.players.where(
+        (p) => p.seatType == SeatType.human && (isMatchOver || p.isAlive),
+      );
+      final allConfirmed = requiredHumans.isEmpty ||
+          requiredHumans.every((p) => readyIds.contains(p.id));
+
+      if (!allConfirmed) {
+        _state = _state.copyWith(
+          settlementReadyPlayerIds: List<String>.unmodifiable(readyIds),
+        );
+        return;
+      }
+    }
+
     if (_state.winnerId != null || _state.alivePlayers.length <= 1) {
-      _state = _state.copyWith(phase: GamePhase.matchOver);
+      _state = _state.copyWith(
+        phase: GamePhase.matchOver,
+        settlementReadyPlayerIds: const [],
+      );
       return;
     }
 
@@ -758,6 +809,7 @@ class GameEngine {
     _state = _state.copyWith(
       phase: GamePhase.shop,
       players: players,
+      settlementReadyPlayerIds: const [],
       battleLog: [..._state.battleLog, '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'],
     );
   }

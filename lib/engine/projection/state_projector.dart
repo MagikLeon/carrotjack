@@ -1,0 +1,87 @@
+import '../models/card_model.dart';
+import '../models/game_state.dart';
+import '../models/player_model.dart';
+import '../models/shop_model.dart';
+
+/// Projects an authoritative [GameState] into a viewer-safe snapshot for [viewerId].
+///
+/// Security invariants:
+/// 1. Every seat's [PlayerState.drawPile] (including [viewerId]'s own) is sorted
+///    deterministically by `(suit, rank, id)` so clients can inspect remaining deck
+///    composition without ever learning real draw order.
+/// 2. Non-viewer seats never receive hidden [StepDecision] values (`draw`/`stand`
+///    are mapped to [StepDecision.lockedHidden] during [GamePhase.stepDecision]).
+/// 3. Non-viewer seats never receive shop slot contents, locked slots, or
+///    [PendingInteraction] candidates (e.g. 入伍检查 top-3, 回溯, pack choices).
+abstract final class StateProjector {
+  static int _compareCardsDeterministically(PlayingCard a, PlayingCard b) {
+    final suitCmp = a.suit.index.compareTo(b.suit.index);
+    if (suitCmp != 0) return suitCmp;
+    final rankCmp = a.rank.index.compareTo(b.rank.index);
+    if (rankCmp != 0) return rankCmp;
+    final enchA = a.enchantment?.index ?? -1;
+    final enchB = b.enchantment?.index ?? -1;
+    if (enchA != enchB) return enchA.compareTo(enchB);
+    return a.id.compareTo(b.id);
+  }
+
+  static List<PlayingCard> _sanitizedDrawPile(List<PlayingCard> pile) {
+    if (pile.length <= 1) return List<PlayingCard>.unmodifiable(pile);
+    final sorted = [...pile]..sort(_compareCardsDeterministically);
+    return List<PlayingCard>.unmodifiable(sorted);
+  }
+
+  static GameState projectForViewer(GameState raw, String viewerId) {
+    final projectedPlayers = <PlayerState>[
+      for (final p in raw.players) _projectPlayer(p, raw.phase, viewerId),
+    ];
+
+    return raw.copyWith(
+      players: List<PlayerState>.unmodifiable(projectedPlayers),
+    );
+  }
+
+  static PlayerState _projectPlayer(
+    PlayerState p,
+    GamePhase phase,
+    String viewerId,
+  ) {
+    final topEnch = p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
+    final sanitizedPile = _sanitizedDrawPile(p.drawPile);
+    if (p.id == viewerId) {
+      return p.copyWith(
+        drawPile: sanitizedPile,
+        topDrawEnchantment: topEnch,
+        clearTopDrawEnchantment: topEnch == null,
+      );
+    }
+
+    // Hide draw vs stand choice during simultaneous decision phase while
+    // preserving whether the opponent has locked in a decision.
+    final projectedDecision =
+        phase == GamePhase.stepDecision && p.stepDecision != StepDecision.none
+        ? StepDecision.lockedHidden
+        : p.stepDecision;
+
+    // Preserve only opponent shop readiness so the UI can show who is still shopping.
+    final projectedShop = p.shopState == null
+        ? null
+        : ShopState(
+            slots: const [],
+            blessingDiscountActive: false,
+            refreshesDone: 0,
+            ready: p.shopState!.ready,
+          );
+
+    return p.copyWith(
+      drawPile: sanitizedPile,
+      topDrawEnchantment: topEnch,
+      clearTopDrawEnchantment: topEnch == null,
+      stepDecision: projectedDecision,
+      shopState: projectedShop,
+      clearShopState: projectedShop == null,
+      lockedShopSlots: const [],
+      pendingInteractions: const [],
+    );
+  }
+}
