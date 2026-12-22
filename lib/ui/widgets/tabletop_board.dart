@@ -560,18 +560,24 @@ class _TabletopBoardState extends State<TabletopBoard>
         // Strict clearance budget: rim strips moved into symmetric corner pockets,
         // freeing vertical & horizontal space for full-size side cards + 1:1 corner decks.
         final isTall = tableH >= 320;
-        final topPad = isTall ? 9.0 : 8.0;
-        final bottomPad = isTall ? 11.0 : 9.0;
-        const sidePad = 10.0;
-        final sideVertPad = isTall ? 59.0 : 52.0;
-        final cardGap = isTall ? 4.0 : 3.0;
+        // Continuous responsive scale: 1.0 on phone viewports (800x360 / 915x412),
+        // smoothly scaling up to 1.52x on tablets while preserving 15-card clearance.
+        final double uiScale = isTall
+            ? math.min(tableW / 564.0, tableH / 360.0).clamp(1.0, 1.52)
+            : 1.0;
+
+        final topPad = (isTall ? 9.0 : 8.0) * uiScale;
+        final bottomPad = (isTall ? 11.0 : 9.0) * uiScale;
+        final sidePad = 10.0 * uiScale;
+        final sideVertPad = (isTall ? 59.0 : 52.0) * uiScale;
+        final cardGap = (isTall ? 4.0 : 3.0) * uiScale;
         const rowOffsetRatio = 0.26;
         const twoRowFactor = 1.0 + rowOffsetRatio;
 
-        final topCardW = isTall ? 34.0 : 28.0;
-        final topCardH = isTall ? 46.0 : 38.0;
-        final humanCardW = isTall ? 44.0 : 38.0;
-        final humanCardH = isTall ? 58.0 : 48.0;
+        final topCardW = (isTall ? 34.0 : 28.0) * uiScale;
+        final topCardH = (isTall ? 46.0 : 38.0) * uiScale;
+        final humanCardW = (isTall ? 44.0 : 38.0) * uiScale;
+        final humanCardH = (isTall ? 58.0 : 48.0) * uiScale;
         final sideCardW = humanCardW;
         final sideCardH = humanCardH;
 
@@ -591,10 +597,18 @@ class _TabletopBoardState extends State<TabletopBoard>
             visualRightHand.length > 8 ? sideCardH * twoRowFactor : sideCardH;
         final maxSideDepth = sideCardH * twoRowFactor;
 
-        final topSpanW = math.min(tableW - 180.0, 5 * topCardW + 4 * cardGap);
-        final humanSpanW =
-            math.min(tableW - 180.0, 5 * humanCardW + 4 * cardGap);
-        final sideSpanH = (tableH - sideVertPad * 2).clamp(140.0, tableH);
+        final horizSideReserve = 180.0 * uiScale;
+        final topSpanW = math.min(
+          tableW - horizSideReserve,
+          5 * topCardW + 4 * cardGap,
+        );
+        final humanSpanW = math.min(
+          tableW - horizSideReserve,
+          5 * humanCardW + 4 * cardGap,
+        );
+        final maxSideSpanH = (tableH - sideVertPad * 2).clamp(140.0, tableH);
+        final sideSpanH = math.min(maxSideSpanH, 5 * sideCardW + 4 * cardGap);
+        final sideTop = (tableH - sideSpanH) / 2;
 
         // Single-source local hand zone rects (0..tableW, 0..tableH)
         final topHandRect = Rect.fromLTWH(
@@ -611,25 +625,47 @@ class _TabletopBoardState extends State<TabletopBoard>
         );
         final leftHandRect = Rect.fromLTWH(
           sidePad,
-          sideVertPad,
+          sideTop,
           leftBandDepth,
           sideSpanH,
         );
         final rightHandRect = Rect.fromLTWH(
           tableW - sidePad - rightBandDepth,
-          sideVertPad,
+          sideTop,
           rightBandDepth,
           sideSpanH,
         );
 
         // Single-source 1:1 corner deck rects (each on player's RIGHT hand, matching card size)
-        final leftMaxRight = sidePad + maxSideDepth + 4.0;
+        final leftMaxRight = sidePad + maxSideDepth + 4.0 * uiScale;
         final rightMaxLeft = tableW - leftMaxRight;
         final topDeckLeft = math.max(
-          leftMaxRight + 6.0,
-          topHandRect.left - (isTall ? 16.0 : 14.0) - topCardW,
+          leftMaxRight + 6.0 * uiScale,
+          topHandRect.left - (isTall ? 16.0 : 14.0) * uiScale - topCardW,
         );
-        final humanDeckLeft = (humanHandRect.right + 4.0 + rightMaxLeft - humanCardW) / 2;
+        final desiredHumanDeckLeft =
+            humanHandRect.right + (isTall ? 16.0 : 14.0) * uiScale;
+        final maxHumanDeckLeft = rightMaxLeft - humanCardW - 4.0 * uiScale;
+        final humanDeckLeft = uiScale > 1.01
+            ? math
+                .min(desiredHumanDeckLeft, maxHumanDeckLeft)
+                .clamp(
+                  humanHandRect.right + 4.0 * uiScale,
+                  tableW - sidePad - humanCardW,
+                )
+                .toDouble()
+            : (humanHandRect.right + 4.0 + rightMaxLeft - humanCardW) / 2;
+
+        final sideEdgePad = (isTall ? 8.0 : 7.5) * uiScale;
+        final sideDeckGap = (isTall ? 14.0 : 12.0) * uiScale;
+        final rightDeckTop = math.max(
+          sideEdgePad,
+          rightHandRect.top - sideDeckGap - sideCardW,
+        );
+        final leftDeckTop = math.min(
+          tableH - sideEdgePad - sideCardW,
+          leftHandRect.bottom + sideDeckGap,
+        );
 
         final topDeckRect = Rect.fromLTWH(
           topDeckLeft,
@@ -639,13 +675,13 @@ class _TabletopBoardState extends State<TabletopBoard>
         );
         final rightDeckRect = Rect.fromLTWH(
           tableW - sidePad - sideCardH,
-          isTall ? 8.0 : 7.5,
+          rightDeckTop,
           sideCardH,
           sideCardW,
         );
         final leftDeckRect = Rect.fromLTWH(
           sidePad,
-          tableH - (isTall ? 8.0 : 7.5) - sideCardW,
+          leftDeckTop,
           sideCardH,
           sideCardW,
         );
@@ -658,19 +694,59 @@ class _TabletopBoardState extends State<TabletopBoard>
 
         final topZoneBottom = topPad + topBandH;
         final bottomZoneTop = tableH - bottomPad - humanBandH;
-        final freeCenterH =
-            (bottomZoneTop - topZoneBottom - 12.0).clamp(124.0, 232.0);
-        final freeCenterW =
-            (tableW - 2 * sidePad - leftBandDepth - rightBandDepth - 32.0)
-                .clamp(160.0, tableW);
+        final actualCenterGapH = math.max(
+          124.0,
+          bottomZoneTop - topZoneBottom - 12.0 * uiScale,
+        );
+        final freeCenterW = (tableW -
+                2 * sidePad -
+                leftBandDepth -
+                rightBandDepth -
+                32.0 * uiScale)
+            .clamp(160.0, tableW);
 
         // Scheme A: gentle horizontal elliptical dial (w:h ≈ 1.24) with true-circle center needle pod
-        final dialRy = (freeCenterH / 2).clamp(64.0, isTall ? 104.0 : 90.0);
+        final maxDialRy = (isTall ? 104.0 : 90.0) * uiScale;
+        final maxDialRx = (isTall ? 132.0 : 114.0) * uiScale;
+        final dialRy = math
+            .min(actualCenterGapH / 2, freeCenterW / (2 * 1.12))
+            .clamp(64.0, maxDialRy)
+            .toDouble();
         final dialRx = math
             .min(freeCenterW / 2, dialRy * 1.24)
-            .clamp(dialRy * 1.10, isTall ? 132.0 : 114.0);
+            .clamp(math.min(freeCenterW / 2, dialRy * 1.10), maxDialRx)
+            .toDouble();
+        final dialScale = (dialRy / 104.0).clamp(1.0, 1.52);
         final centerX = tableLeft + tableW / 2;
-        final centerY = tableTop + topZoneBottom + 6.0 + freeCenterH / 2;
+        final centerY = tableTop + (topZoneBottom + bottomZoneTop) / 2;
+
+        final anchorGap = 6.0 * uiScale;
+        final sideAnchorGap = 5.5 * uiScale;
+        final humanAnchorMinLeft = leftDeckRect.right + 4.0 * uiScale;
+        final humanAnchorRight = humanHandRect.left - anchorGap;
+        final humanAnchorLeft = math.max(
+          humanAnchorMinLeft,
+          humanAnchorRight - 120.0 * uiScale,
+        );
+        final humanAnchorWidth = math.max(
+          46.0 * uiScale,
+          humanAnchorRight - humanAnchorLeft,
+        );
+        final leftAnchorBottom = leftHandRect.top - sideAnchorGap;
+        final leftAnchorTop = math.max(
+          7.0 * uiScale,
+          leftAnchorBottom - 60.0 * uiScale,
+        );
+        final leftAnchorHeight = math.max(
+          32.0 * uiScale,
+          leftAnchorBottom - leftAnchorTop,
+        );
+        final topAnchorLeft = topHandRect.right + anchorGap;
+        final topAnchorWidth = (rightDeckRect.left - 4.0 * uiScale - topAnchorLeft)
+            .clamp(46.0 * uiScale, 120.0 * uiScale);
+        final rightAnchorTop = rightHandRect.bottom + sideAnchorGap;
+        final rightAnchorHeight = (tableH - 7.0 * uiScale - rightAnchorTop)
+            .clamp(32.0 * uiScale, 60.0 * uiScale);
 
         void openInfo(PlayerState target, PlayerInfoTab tab) {
           showPlayerInfoDialog(
@@ -724,6 +800,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                           dialCenterYOffset: centerY - (tableTop + tableH / 2),
                           pointerAngle: animatedAngle,
                           isActivePhase: isPointerActive,
+                          uiScale: uiScale,
                           handMats: [
                             topHandRect,
                             humanHandRect,
@@ -754,9 +831,8 @@ class _TabletopBoardState extends State<TabletopBoard>
             // 2. Fixed-Size Two-Row Station Plates hugging each seat's own hand tray (never shrink on starter flag!)
             // Seat 0 (Human): hugs LEFT edge of Human hand tray
             Positioned(
-              left: tableLeft + leftDeckRect.right + 4,
-              width: (humanHandRect.left - 6 - (leftDeckRect.right + 4))
-                  .clamp(46.0, 120.0),
+              left: tableLeft + humanAnchorLeft,
+              width: humanAnchorWidth,
               top: tableTop + tableH - bottomPad - humanCardH,
               height: humanCardH,
               child: Align(
@@ -769,6 +845,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   attachSide: _AnchorAttachSide.right,
                   highlight: true,
                   compact: !isTall,
+                  scale: uiScale,
                   onTapBlessings: () => openInfo(human, PlayerInfoTab.blessings),
                 ),
               ),
@@ -777,8 +854,8 @@ class _TabletopBoardState extends State<TabletopBoard>
             Positioned(
               left: tableLeft + sidePad,
               width: sideCardH,
-              top: tableTop + 7.0,
-              height: (leftHandRect.top - 12.5).clamp(32.0, 60.0),
+              top: tableTop + leftAnchorTop,
+              height: leftAnchorHeight,
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: _SeatCornerAnchor(
@@ -788,6 +865,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   isStarter: gameState.startingPlayerIndex == leftAi.seatIndex,
                   attachSide: _AnchorAttachSide.bottom,
                   compact: !isTall,
+                  scale: uiScale,
                   onTapBlessings: () =>
                       openInfo(leftAi, PlayerInfoTab.blessings),
                 ),
@@ -795,9 +873,8 @@ class _TabletopBoardState extends State<TabletopBoard>
             ),
             // Seat 2 (Top AI): hugs RIGHT edge of Top AI hand tray
             Positioned(
-              left: tableLeft + topHandRect.right + 6,
-              width: (rightDeckRect.left - 4 - (topHandRect.right + 6))
-                  .clamp(46.0, 120.0),
+              left: tableLeft + topAnchorLeft,
+              width: topAnchorWidth,
               top: tableTop + topPad,
               height: topCardH,
               child: Align(
@@ -809,6 +886,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   isStarter: gameState.startingPlayerIndex == topAi.seatIndex,
                   attachSide: _AnchorAttachSide.left,
                   compact: !isTall,
+                  scale: uiScale,
                   onTapBlessings: () => openInfo(topAi, PlayerInfoTab.blessings),
                 ),
               ),
@@ -817,9 +895,8 @@ class _TabletopBoardState extends State<TabletopBoard>
             Positioned(
               left: tableLeft + tableW - sidePad - sideCardH,
               width: sideCardH,
-              top: tableTop + rightHandRect.bottom + 5.5,
-              height:
-                  (tableH - 7.0 - (rightHandRect.bottom + 5.5)).clamp(32.0, 60.0),
+              top: tableTop + rightAnchorTop,
+              height: rightAnchorHeight,
               child: Align(
                 alignment: Alignment.topCenter,
                 child: _SeatCornerAnchor(
@@ -829,6 +906,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   isStarter: gameState.startingPlayerIndex == rightAi.seatIndex,
                   attachSide: _AnchorAttachSide.top,
                   compact: !isTall,
+                  scale: uiScale,
                   onTapBlessings: () =>
                       openInfo(rightAi, PlayerInfoTab.blessings),
                 ),
@@ -848,6 +926,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 quarterTurns: 2,
                 deckWidth: topDeckRect.width,
                 deckHeight: topDeckRect.height,
+                uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: topAi.drawPile.isEmpty
                     ? null
@@ -864,6 +943,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 quarterTurns: 3,
                 deckWidth: rightDeckRect.width,
                 deckHeight: rightDeckRect.height,
+                uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: rightAi.drawPile.isEmpty
                     ? null
@@ -880,6 +960,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 quarterTurns: 1,
                 deckWidth: leftDeckRect.width,
                 deckHeight: leftDeckRect.height,
+                uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: leftAi.drawPile.isEmpty
                     ? null
@@ -897,6 +978,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 quarterTurns: 0,
                 deckWidth: humanDeckRect.width,
                 deckHeight: humanDeckRect.height,
+                uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: human.drawPile.isEmpty
                     ? null
@@ -1007,52 +1089,56 @@ class _TabletopBoardState extends State<TabletopBoard>
 
             // 5. Central Graphite Elliptical Dial Liquid-Fill Progress Score Meters
             Positioned(
-              left: centerX - 35,
-              top: centerY - dialRy * 0.60 - 21,
-              width: 70,
+              left: centerX - 35 * dialScale,
+              top: centerY - dialRy * 0.60 - 21 * dialScale,
+              width: 70 * dialScale,
               child: _CenterScoreNode(
                 player: topAi,
                 gameState: gameState,
                 compact: true,
+                scale: dialScale,
                 animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == topAi.seatIndex,
               ),
             ),
             Positioned(
-              left: centerX - 38,
-              top: centerY + dialRy * 0.58 - 23,
-              width: 76,
+              left: centerX - 38 * dialScale,
+              top: centerY + dialRy * 0.58 - 23 * dialScale,
+              width: 76 * dialScale,
               child: _CenterScoreNode(
                 player: human,
                 gameState: gameState,
                 isHuman: true,
+                scale: dialScale,
                 animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == human.seatIndex,
               ),
             ),
             Positioned(
-              left: centerX - dialRx * 0.60 - 31,
-              top: centerY - 21,
-              width: 62,
+              left: centerX - dialRx * 0.60 - 31 * dialScale,
+              top: centerY - 21 * dialScale,
+              width: 62 * dialScale,
               child: _CenterScoreNode(
                 player: leftAi,
                 gameState: gameState,
                 compact: true,
+                scale: dialScale,
                 animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == leftAi.seatIndex,
               ),
             ),
             Positioned(
-              left: centerX + dialRx * 0.60 - 31,
-              top: centerY - 21,
-              width: 62,
+              left: centerX + dialRx * 0.60 - 31 * dialScale,
+              top: centerY - 21 * dialScale,
+              width: 62 * dialScale,
               child: _CenterScoreNode(
                 player: rightAi,
                 gameState: gameState,
                 compact: true,
+                scale: dialScale,
                 animationSpeed: widget.animationSpeed,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == rightAi.seatIndex,
@@ -1071,14 +1157,15 @@ class _TabletopBoardState extends State<TabletopBoard>
                   resolveSeatStatus(seatPlayer, gameState) !=
                       SeatStatusKind.eliminated)
                 Positioned(
-                  left: handRect.center.dx - 42,
-                  top: handRect.center.dy - 14,
-                  width: 84,
-                  height: 28,
+                  left: handRect.center.dx - 42 * uiScale,
+                  top: handRect.center.dy - 14 * uiScale,
+                  width: 84 * uiScale,
+                  height: 28 * uiScale,
                   child: IgnorePointer(
                     child: Center(
                       child: _SeatStatusBadge(
                         status: resolveSeatStatus(seatPlayer, gameState),
+                        scale: uiScale,
                       ),
                     ),
                   ),
@@ -1735,6 +1822,7 @@ class _TabletopPainter extends CustomPainter {
     required this.isActivePhase,
     required this.handMats,
     required this.deckSlots,
+    this.uiScale = 1.0,
     this.bustPulseStrength = 0.0,
     this.bustSeatIndex,
     this.bustIsSelf = false,
@@ -1749,6 +1837,7 @@ class _TabletopPainter extends CustomPainter {
   final bool isActivePhase;
   final List<Rect> handMats;
   final List<Rect> deckSlots;
+  final double uiScale;
   final double bustPulseStrength;
   final int? bustSeatIndex;
   final bool bustIsSelf;
@@ -1883,11 +1972,19 @@ class _TabletopPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.85;
     canvas.drawOval(
-      Rect.fromCenter(center: center, width: (rx + 28) * 2, height: (ry + 24) * 2),
+      Rect.fromCenter(
+        center: center,
+        width: (rx + 28 * uiScale) * 2,
+        height: (ry + 24 * uiScale) * 2,
+      ),
       locatorRingPaint,
     );
     canvas.drawOval(
-      Rect.fromCenter(center: center, width: (rx + 68) * 2, height: (ry + 58) * 2),
+      Rect.fromCenter(
+        center: center,
+        width: (rx + 68 * uiScale) * 2,
+        height: (ry + 58 * uiScale) * 2,
+      ),
       locatorRingPaint,
     );
 
@@ -1924,7 +2021,8 @@ class _TabletopPainter extends CustomPainter {
       ..color = EndfieldColors.yellow.withValues(alpha: 0.75)
       ..strokeWidth = 1.6;
     for (int i = 0; i < handMats.length; i++) {
-      final matRect = handMats[i].inflate(4.0).intersect(innerRect.deflate(2));
+      final matRect =
+          handMats[i].inflate(4.0 * uiScale).intersect(innerRect.deflate(2));
       final rrect = RRect.fromRectAndRadius(matRect, const Radius.circular(3.0));
       canvas.drawRRect(rrect, matFillPaint);
       canvas.drawRRect(rrect, matStrokePaint);
@@ -2353,18 +2451,19 @@ class _TabletopPainter extends CustomPainter {
       );
     }
 
+    final needleHalfW = 3.5 * uiScale;
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(pointerAngle);
     final needle = Path()
-      ..moveTo(innerR * 0.30, -3.5)
+      ..moveTo(innerR * 0.30, -needleHalfW)
       ..lineTo(innerR * 1.38, 0)
-      ..lineTo(innerR * 0.30, 3.5)
+      ..lineTo(innerR * 0.30, needleHalfW)
       ..close();
     canvas.drawPath(needle, Paint()..color = EndfieldColors.yellow);
     canvas.drawCircle(
       Offset.zero,
-      3.5,
+      needleHalfW,
       Paint()
         ..color = EndfieldColors.yellow
         ..style = PaintingStyle.stroke
@@ -2380,6 +2479,7 @@ class _TabletopPainter extends CustomPainter {
       oldDelegate.dialCenterYOffset != dialCenterYOffset ||
       oldDelegate.pointerAngle != pointerAngle ||
       oldDelegate.isActivePhase != isActivePhase ||
+      oldDelegate.uiScale != uiScale ||
       oldDelegate.bustPulseStrength != bustPulseStrength ||
       oldDelegate.bustSeatIndex != bustSeatIndex ||
       oldDelegate.bustIsSelf != bustIsSelf ||
@@ -2419,6 +2519,7 @@ class _SeatCornerAnchor extends StatelessWidget {
     required this.onTapBlessings,
     this.highlight = false,
     this.compact = false,
+    this.scale = 1.0,
   });
 
   final PlayerState player;
@@ -2429,25 +2530,27 @@ class _SeatCornerAnchor extends StatelessWidget {
   final VoidCallback onTapBlessings;
   final bool highlight;
   final bool compact;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
+    final s = scale;
     final accent = player.isAlive ? stationColor : EndfieldColors.borderBright;
     final thin = BorderSide(
       color: highlight ? EndfieldColors.ink : EndfieldColors.border,
       width: highlight ? 1.0 : 0.85,
     );
-    final edge = BorderSide(color: accent, width: 2.2);
+    final edge = BorderSide(color: accent, width: 2.2 * (1 + (s - 1) * 0.4));
 
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: GestureDetector(
         onTap: onTapBlessings,
         child: Container(
-          constraints: BoxConstraints(minWidth: compact ? 42 : 46),
+          constraints: BoxConstraints(minWidth: (compact ? 42 : 46) * s),
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 3.5 : 4.0,
-            vertical: compact ? 2.5 : 3.0,
+            horizontal: (compact ? 3.5 : 4.0) * s,
+            vertical: (compact ? 2.5 : 3.0) * s,
           ),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.94),
@@ -2466,8 +2569,8 @@ class _SeatCornerAnchor extends StatelessWidget {
                 children: [
                   Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: compact ? 3.5 : 4.0,
-                      vertical: 1.0,
+                      horizontal: (compact ? 3.5 : 4.0) * s,
+                      vertical: 1.0 * s,
                     ),
                     decoration: BoxDecoration(
                       color: player.isAlive
@@ -2478,7 +2581,7 @@ class _SeatCornerAnchor extends StatelessWidget {
                     child: Text(
                       stationCode,
                       style: TextStyle(
-                        fontSize: compact ? 8.5 : 9.0,
+                        fontSize: (compact ? 8.5 : 9.0) * s,
                         fontWeight: FontWeight.w900,
                         color: EndfieldColors.ink,
                         height: 1.05,
@@ -2486,11 +2589,11 @@ class _SeatCornerAnchor extends StatelessWidget {
                     ),
                   ),
                   if (isStarter) ...[
-                    const SizedBox(width: 2.5),
+                    SizedBox(width: 2.5 * s),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 2.5,
-                        vertical: 1.0,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 2.5 * s,
+                        vertical: 1.0 * s,
                       ),
                       decoration: BoxDecoration(
                         color: EndfieldColors.yellow,
@@ -2501,19 +2604,20 @@ class _SeatCornerAnchor extends StatelessWidget {
                       ),
                       child: Icon(
                         Icons.flag,
-                        size: compact ? 8.5 : 9.5,
+                        size: (compact ? 8.5 : 9.5) * s,
                         color: EndfieldColors.ink,
                       ),
                     ),
                   ],
                 ],
               ),
-              SizedBox(height: compact ? 2.0 : 2.5),
+              SizedBox(height: (compact ? 2.0 : 2.5) * s),
               _BlessingIconChip(
                 count: player.blessings.length,
                 onTap: onTapBlessings,
                 highlight: highlight,
                 compact: true,
+                scale: s,
               ),
             ],
           ),
@@ -2529,22 +2633,25 @@ class _BlessingIconChip extends StatelessWidget {
     required this.onTap,
     this.highlight = false,
     this.compact = false,
+    this.scale = 1.0,
   });
 
   final int count;
   final VoidCallback onTap;
   final bool highlight;
   final bool compact;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
+    final s = scale;
     final active = count > 0;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 3.5 : 5.5,
-          vertical: compact ? 1.5 : 2,
+          horizontal: (compact ? 3.5 : 5.5) * s,
+          vertical: (compact ? 1.5 : 2.0) * s,
         ),
         decoration: BoxDecoration(
           color: active ? EndfieldColors.ink : Colors.white,
@@ -2555,14 +2662,14 @@ class _BlessingIconChip extends StatelessWidget {
           children: [
             Icon(
               Icons.auto_awesome,
-              size: compact ? 8.5 : 10.5,
+              size: (compact ? 8.5 : 10.5) * s,
               color: active ? EndfieldColors.yellow : EndfieldColors.textMuted,
             ),
-            const SizedBox(width: 2),
+            SizedBox(width: 2 * s),
             Text(
               '$count',
               style: TextStyle(
-                fontSize: compact ? 8.5 : 10,
+                fontSize: (compact ? 8.5 : 10.0) * s,
                 fontWeight: FontWeight.w900,
                 color: active ? EndfieldColors.yellow : EndfieldColors.textSecondary,
               ),
@@ -2581,6 +2688,7 @@ class _CornerDeckStack extends StatefulWidget {
     required this.quarterTurns,
     required this.deckWidth,
     required this.deckHeight,
+    this.uiScale = 1.0,
     this.isHuman = false,
     this.animationSpeed = AnimationSpeed.normal,
     this.topEnchantment,
@@ -2592,6 +2700,7 @@ class _CornerDeckStack extends StatefulWidget {
   final int quarterTurns;
   final double deckWidth;
   final double deckHeight;
+  final double uiScale;
   final bool isHuman;
   final AnimationSpeed animationSpeed;
   final CardEnchantment? topEnchantment;
@@ -2737,8 +2846,8 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
           },
           child: Container(
             padding: EdgeInsets.symmetric(
-              horizontal: widget.count > 0 ? 4.5 : 4,
-              vertical: widget.count > 0 ? 1.5 : 1,
+              horizontal: (widget.count > 0 ? 4.5 : 4.0) * widget.uiScale,
+              vertical: (widget.count > 0 ? 1.5 : 1.0) * widget.uiScale,
             ),
             decoration: widget.count > 0
                 ? BoxDecoration(
@@ -2757,17 +2866,17 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
                   Text(
                     '${widget.count}',
                     style: TextStyle(
-                      fontSize: isHuman ? 11 : 9,
+                      fontSize: (isHuman ? 11.0 : 9.0) * widget.uiScale,
                       fontWeight: FontWeight.w900,
                       color: (isHuman || widget.count > 0)
                           ? EndfieldColors.yellow
                           : EndfieldColors.ink,
                     ),
                   ),
-                  const SizedBox(width: 2),
+                  SizedBox(width: 2 * widget.uiScale),
                   Icon(
                     Icons.style,
-                    size: isHuman ? 9.5 : 8,
+                    size: (isHuman ? 9.5 : 8.0) * widget.uiScale,
                     color: (isHuman || widget.count > 0)
                         ? Colors.white
                         : EndfieldColors.textSecondary,
@@ -3194,13 +3303,17 @@ SeatStatusStyle seatStatusStyle(SeatStatusKind status) {
 }
 
 class _SeatStatusBadge extends StatelessWidget {
-  const _SeatStatusBadge({required this.status});
+  const _SeatStatusBadge({
+    required this.status,
+    this.scale = 1.0,
+  });
 
   static const double _bgAlpha = 0.58;
   static const double _borderAlpha = 0.72;
   static const double _fgAlpha = 0.92;
 
   final SeatStatusKind status;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
@@ -3208,6 +3321,7 @@ class _SeatStatusBadge extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final sc = scale;
     final s = seatStatusStyle(status);
     final fgColor = s.fg.withValues(alpha: _fgAlpha);
     final isLightFg = s.fg.computeLuminance() > 0.5;
@@ -3221,7 +3335,7 @@ class _SeatStatusBadge extends StatelessWidget {
         : null;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      padding: EdgeInsets.symmetric(horizontal: 8 * sc, vertical: 2.5 * sc),
       decoration: BoxDecoration(
         color: s.bg.withValues(alpha: _bgAlpha),
         border: Border.all(
@@ -3233,15 +3347,15 @@ class _SeatStatusBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (s.icon != null) ...[
-            Icon(s.icon, size: 10.5, color: fgColor, shadows: fgShadows),
-            const SizedBox(width: 3),
+            Icon(s.icon, size: 10.5 * sc, color: fgColor, shadows: fgShadows),
+            SizedBox(width: 3 * sc),
           ],
           Text(
             s.label,
             maxLines: 1,
             softWrap: false,
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 10 * sc,
               fontWeight: FontWeight.w900,
               color: fgColor,
               shadows: fgShadows,
@@ -3261,6 +3375,7 @@ class _CenterScoreNode extends StatelessWidget {
     this.compact = false,
     this.isHuman = false,
     this.isHighlighted = false,
+    this.scale = 1.0,
     this.animationSpeed = AnimationSpeed.normal,
   });
 
@@ -3269,15 +3384,17 @@ class _CenterScoreNode extends StatelessWidget {
   final bool compact;
   final bool isHuman;
   final bool isHighlighted;
+  final double scale;
   final AnimationSpeed animationSpeed;
 
   @override
   Widget build(BuildContext context) {
+    final s = scale;
     if (!player.isAlive) {
       final elim = seatStatusStyle(SeatStatusKind.eliminated);
       return Center(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+          padding: EdgeInsets.symmetric(horizontal: 7 * s, vertical: 2.5 * s),
           decoration: BoxDecoration(
             color: elim.bg,
             border: Border.all(color: elim.border),
@@ -3285,7 +3402,7 @@ class _CenterScoreNode extends StatelessWidget {
           child: Text(
             elim.label,
             style: TextStyle(
-              fontSize: 9.5,
+              fontSize: 9.5 * s,
               fontWeight: FontWeight.w800,
               color: elim.fg,
             ),
@@ -3327,9 +3444,9 @@ class _CenterScoreNode extends StatelessWidget {
     final filledTextColor = busted ? Colors.white : EndfieldColors.ink;
     final labelText = busted ? '爆' : '$displayedPoints';
 
-    final boxW = compact ? 34.0 : 40.0;
-    final boxH = compact ? 26.0 : 32.0;
-    final fontSize = compact ? 13.5 : 16.5;
+    final boxW = (compact ? 34.0 : 40.0) * s;
+    final boxH = (compact ? 26.0 : 32.0) * s;
+    final fontSize = (compact ? 13.5 : 16.5) * s;
 
     final scoreDeltaIsNegative = (seatDelta?.scoreDelta ?? 0) < 0;
     final limitDeltaIsNegative = (seatDelta?.limitDelta ?? 0) < 0;
@@ -3437,18 +3554,18 @@ class _CenterScoreNode extends StatelessWidget {
             ),
             if (extra > 0 && !busted)
               Positioned(
-                right: -18,
-                top: -6,
+                right: -18 * s,
+                top: -6 * s,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1),
+                  padding: EdgeInsets.symmetric(horizontal: 3.5 * s, vertical: 1 * s),
                   decoration: BoxDecoration(
                     color: extraBadge != null ? EndfieldColors.yellow : Colors.white,
                     border: Border.all(color: EndfieldColors.ink, width: 1.0),
                   ),
                   child: Text(
                     '+$extra',
-                    style: const TextStyle(
-                      fontSize: 9,
+                    style: TextStyle(
+                      fontSize: 9 * s,
                       fontWeight: FontWeight.w900,
                       color: EndfieldColors.ink,
                     ),
@@ -3458,37 +3575,39 @@ class _CenterScoreNode extends StatelessWidget {
             // Floating Current-Score Delta Pill (e.g. "+8", "+10", "→66", "×2")
             if (scoreBadge != null && activeEvent != null)
               Positioned(
-                bottom: -7,
+                bottom: -7 * s,
                 child: _DialDeltaBadge(
                   key: ValueKey('${activeEvent.id}_sc_${player.id}'),
                   text: scoreBadge,
                   isNegative: scoreDeltaIsNegative,
+                  scale: s,
                   animationSpeed: animationSpeed,
                 ),
               ),
             // Floating Extra-Score Delta Pill (e.g. "+3")
             if (extraBadge != null && activeEvent != null)
               Positioned(
-                right: -24,
-                top: -19,
+                right: -24 * s,
+                top: -19 * s,
                 child: _DialDeltaBadge(
                   key: ValueKey('${activeEvent.id}_ex_${player.id}'),
                   text: '额外$extraBadge',
                   isNegative: false,
                   accentColor: EndfieldColors.cyan,
+                  scale: s,
                   animationSpeed: animationSpeed,
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 3),
+        SizedBox(height: 3 * s),
         Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: [
             AnimatedContainer(
               duration: MatchAnimationTimings.limitBoxDuration(animationSpeed),
-              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 1),
+              padding: EdgeInsets.symmetric(horizontal: 3.5 * s, vertical: 1 * s),
               decoration: BoxDecoration(
                 color: const Color(0xEB181C21),
                 border: Border.all(
@@ -3506,7 +3625,7 @@ class _CenterScoreNode extends StatelessWidget {
                   '点数上限 $limit',
                   maxLines: 1,
                   style: TextStyle(
-                    fontSize: compact ? 8.5 : 9.5,
+                    fontSize: (compact ? 8.5 : 9.5) * s,
                     fontWeight: FontWeight.w800,
                     color: limitBadge != null
                         ? (limitDeltaIsNegative
@@ -3520,12 +3639,13 @@ class _CenterScoreNode extends StatelessWidget {
             // Floating Point-Limit Delta Pill (e.g. "+1", "+10", "-5") right beside 点数上限!
             if (limitBadge != null && activeEvent != null)
               Positioned(
-                right: -24,
-                top: -3,
+                right: -24 * s,
+                top: -3 * s,
                 child: _DialDeltaBadge(
                   key: ValueKey('${activeEvent.id}_lm_${player.id}'),
                   text: limitBadge,
                   isNegative: limitDeltaIsNegative,
+                  scale: s,
                   animationSpeed: animationSpeed,
                 ),
               ),
@@ -3542,12 +3662,14 @@ class _DialDeltaBadge extends StatelessWidget {
     required this.text,
     required this.isNegative,
     this.accentColor,
+    this.scale = 1.0,
     this.animationSpeed = AnimationSpeed.normal,
   });
 
   final String text;
   final bool isNegative;
   final Color? accentColor;
+  final double scale;
   final AnimationSpeed animationSpeed;
 
   @override
@@ -3563,7 +3685,7 @@ class _DialDeltaBadge extends StatelessWidget {
       curve: Curves.easeOutBack,
       builder: (context, t, child) {
         return Transform.translate(
-          offset: Offset(0, (1.0 - t) * 5.0),
+          offset: Offset(0, (1.0 - t) * 5.0 * scale),
           child: Transform.scale(
             scale: 0.72 + 0.28 * t,
             child: child,
@@ -3571,7 +3693,10 @@ class _DialDeltaBadge extends StatelessWidget {
         );
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+        padding: EdgeInsets.symmetric(
+          horizontal: 4.5 * scale,
+          vertical: 1 * scale,
+        ),
         decoration: BoxDecoration(
           color: bg,
           border: Border.all(color: EndfieldColors.ink, width: 1.0),
@@ -3586,7 +3711,7 @@ class _DialDeltaBadge extends StatelessWidget {
           text,
           maxLines: 1,
           style: TextStyle(
-            fontSize: 8.5,
+            fontSize: 8.5 * scale,
             fontWeight: FontWeight.w900,
             color: fg,
             height: 1.05,

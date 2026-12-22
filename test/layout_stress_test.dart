@@ -1645,5 +1645,105 @@ void main() {
         outputFileName: 'preview_match_over_800x360.png',
       );
     });
+
+    testWidgets(
+      'Tablet landscape adaptation (1280x800 16:10 & 1024x768 4:3, 1-card / 15-card / shop)',
+      (tester) async {
+        // 1. 1280x800 early round (1 card each, matching user tablet screenshot scenario)
+        final earlyBase = _buildStressState(handCount: 1);
+        final earlyPlayers = [...earlyBase.players];
+        earlyPlayers[1] = earlyPlayers[1].copyWith(
+          stood: false,
+          stepDecision: StepDecision.draw,
+        );
+        earlyPlayers[2] = earlyPlayers[2].copyWith(
+          stepDecision: StepDecision.stand,
+        );
+        earlyPlayers[3] = earlyPlayers[3].copyWith(
+          busted: false,
+          stepDecision: StepDecision.draw,
+        );
+        final earlyState = earlyBase.copyWith(
+          roundNumber: 1,
+          stepNumber: 2,
+          startingPlayerIndex: 3,
+          players: earlyPlayers,
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: earlyState,
+          outputFileName: 'tablet_1card_1280x800.png',
+        );
+
+        // 2. 1280x800 15-card full stress
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: _buildStressState(handCount: 15),
+          outputFileName: 'tablet_15cards_1280x800.png',
+        );
+
+        // 3. 1024x768 (4:3) 15-card full stress
+        await _renderAndCapture(
+          tester,
+          size: const Size(1024, 768),
+          state: _buildStressState(handCount: 15),
+          outputFileName: 'tablet_15cards_1024x768.png',
+        );
+
+        // 4. 1280x800 Witch Shop overlay
+        final shopBase = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+        );
+        final shopPlayers = [...shopBase.players];
+        shopPlayers[0] = shopPlayers[0].copyWith(
+          shopState: const ShopState(
+            blessingDiscountActive: true,
+            refreshesDone: 0,
+            ready: false,
+            slots: [
+              ShopSlot(
+                slotIndex: 0,
+                kind: ShopItemKind.blessing,
+                blessingId: BlessingId.sanWeiMoWang,
+                basePrice: 8,
+                purchased: false,
+                locked: true,
+              ),
+              ShopSlot(
+                slotIndex: 1,
+                kind: ShopItemKind.blessing,
+                blessingId: BlessingId.guZhuYiZhi,
+                basePrice: 12,
+                purchased: false,
+                isExtraBlessing: true,
+              ),
+              ShopSlot(
+                slotIndex: 2,
+                kind: ShopItemKind.cardPack,
+                cardPackType: CardPackType.enchanted,
+                basePrice: 6,
+                purchased: false,
+              ),
+              ShopSlot(
+                slotIndex: 3,
+                kind: ShopItemKind.changePack,
+                changePackType: ChangePackType.random,
+                basePrice: 5,
+                purchased: false,
+              ),
+            ],
+          ),
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: shopBase.copyWith(players: shopPlayers),
+          outputFileName: 'tablet_shop_1280x800.png',
+        );
+      },
+    );
   });
 }

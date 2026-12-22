@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/catalog/blessing_catalog.dart';
@@ -66,11 +68,21 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
     final isHuman = p.seatType == SeatType.human;
     final isStarter = state.startingPlayerIndex == p.seatIndex;
 
+    final screen = MediaQuery.sizeOf(context);
+    final isTablet = screen.width >= 900 && screen.height >= 500;
+    final s = isTablet
+        ? math.min(screen.width / 860.0, screen.height / 460.0).clamp(1.0, 1.24)
+        : 1.0;
+    final dialogMaxW =
+        isTablet ? (screen.width * 0.86).clamp(840.0, 1100.0) : 840.0;
+    final dialogMaxH =
+        isTablet ? (screen.height * 0.78).clamp(390.0, 620.0) : 390.0;
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 840, maxHeight: 390),
+        constraints: BoxConstraints(maxWidth: dialogMaxW, maxHeight: dialogMaxH),
         child: Container(
           decoration: const BoxDecoration(
             color: EndfieldColors.bgPanelLight,
@@ -87,19 +99,22 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
               // Top Dark Header Bar
               Container(
                 color: EndfieldColors.dialDark,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14 * s,
+                  vertical: 8 * s,
+                ),
                 child: Row(
                   children: [
-                    const YhDiagonalStripes(
-                      width: 20,
-                      height: 9,
+                    YhDiagonalStripes(
+                      width: 20 * s,
+                      height: 9 * s,
                       color: EndfieldColors.yellow,
                     ),
-                    const SizedBox(width: 8),
-                    const Text(
+                    SizedBox(width: 8 * s),
+                    Text(
                       '玩家信息 // PLAYER DOSSIER',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 13 * s,
                         fontWeight: FontWeight.w900,
                         color: Colors.white,
                         letterSpacing: 0.6,
@@ -124,7 +139,7 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                   children: [
                     // Left Player Profile Card (mirrors Fig 1 & Fig 2 sidebar)
                     SizedBox(
-                      width: 202,
+                      width: (202 * s).clamp(202.0, 256.0),
                       child: Container(
                         decoration: BoxDecoration(
                           color: isHuman

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/models/card_model.dart';
@@ -20,12 +22,20 @@ class SettlementOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final isTablet = screen.width >= 900 && screen.height >= 500;
+    final s = isTablet
+        ? math.min(screen.width / 860.0, screen.height / 460.0).clamp(1.0, 1.28)
+        : 1.0;
+    final maxW = isTablet ? (screen.width * 0.80).clamp(740.0, 1020.0) : 740.0;
+    final maxH = isTablet ? (screen.height * 0.72).clamp(350.0, 540.0) : 350.0;
+
     return Container(
       color: const Color(0xC410181F),
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: EdgeInsets.symmetric(horizontal: 20 * s, vertical: 12 * s),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 740, maxHeight: 350),
+        constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
         child: Container(
           decoration: const BoxDecoration(
             color: EndfieldColors.bgPanelLight,
@@ -41,25 +51,32 @@ class SettlementOverlay extends StatelessWidget {
             children: [
               Container(
                 color: EndfieldColors.dialDark,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14 * s,
+                  vertical: 10 * s,
+                ),
                 child: Row(
                   children: [
-                    Container(width: 5, height: 18, color: EndfieldColors.yellow),
-                    const SizedBox(width: 8),
+                    Container(
+                      width: 5 * s,
+                      height: 18 * s,
+                      color: EndfieldColors.yellow,
+                    ),
+                    SizedBox(width: 8 * s),
                     Text(
                       '第 ${settlement.roundNumber} 轮决算 // SETTLEMENT',
-                      style: const TextStyle(
-                        fontSize: 14.5,
+                      style: TextStyle(
+                        fontSize: 14.5 * s,
                         fontWeight: FontWeight.w900,
                         color: Colors.white,
                         letterSpacing: 0.6,
                       ),
                     ),
                     const Spacer(),
-                    const Text(
+                    Text(
                       '第一名保住萝卜点，其余按轮次扣点',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 11 * s,
                         color: EndfieldColors.dialMuted,
                       ),
                     ),
@@ -68,16 +85,19 @@ class SettlementOverlay extends StatelessWidget {
               ),
               Expanded(
                 child: ListView.separated(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.all(12 * s),
                   itemCount: settlement.results.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  separatorBuilder: (_, _) => SizedBox(height: 6 * s),
                   itemBuilder: (_, idx) =>
-                      _ResultRow(result: settlement.results[idx]),
+                      _ResultRow(result: settlement.results[idx], scale: s),
                 ),
               ),
               Container(
                 color: EndfieldColors.bgSubtle,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14 * s,
+                  vertical: 8 * s,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -98,16 +118,21 @@ class SettlementOverlay extends StatelessWidget {
 }
 
 class _ResultRow extends StatelessWidget {
-  const _ResultRow({required this.result});
+  const _ResultRow({
+    required this.result,
+    this.scale = 1.0,
+  });
   final PlayerRoundResult result;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
+    final s = scale;
     final isHuman = result.playerId == 'human';
     final isFirst = result.rank == 1 && !result.busted;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: 10 * s, vertical: 6 * s),
       decoration: BoxDecoration(
         color: isHuman ? const Color(0xFFFFFCE0) : Colors.white,
         border: Border.all(
@@ -118,8 +143,8 @@ class _ResultRow extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 28,
-            height: 28,
+            width: 28 * s,
+            height: 28 * s,
             alignment: Alignment.center,
             color: isFirst
                 ? EndfieldColors.yellow
@@ -127,15 +152,15 @@ class _ResultRow extends StatelessWidget {
             child: Text(
               result.busted ? '爆' : '0${result.rank}',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 11.5 * s,
                 fontWeight: FontWeight.w900,
                 color: isFirst ? EndfieldColors.ink : Colors.white,
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: 10 * s),
           SizedBox(
-            width: 84,
+            width: 84 * s,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -143,16 +168,16 @@ class _ResultRow extends StatelessWidget {
                   result.playerName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: TextStyle(
+                    fontSize: 12 * s,
                     fontWeight: FontWeight.w900,
                     color: EndfieldColors.ink,
                   ),
                 ),
                 Text(
                   '上限 ${result.pointLimit}',
-                  style: const TextStyle(
-                    fontSize: 10,
+                  style: TextStyle(
+                    fontSize: 10 * s,
                     color: EndfieldColors.textMuted,
                   ),
                 ),
@@ -161,29 +186,29 @@ class _ResultRow extends StatelessWidget {
           ),
           Expanded(
             child: SizedBox(
-              height: 44,
+              height: 44 * s,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: result.handSnapshot.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 3),
+                separatorBuilder: (_, _) => SizedBox(width: 3 * s),
                 itemBuilder: (_, i) => PlayingCardWidget(
                   card: result.handSnapshot[i],
-                  width: 31,
-                  height: 44,
+                  width: 31 * s,
+                  height: 44 * s,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: 10 * s),
           SizedBox(
-            width: 90,
+            width: 90 * s,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
                   result.busted ? '爆牌' : '${result.finalPoints} 点',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 15 * s,
                     fontWeight: FontWeight.w900,
                     color: result.busted ? EndfieldColors.magenta : EndfieldColors.ink,
                   ),
@@ -191,8 +216,8 @@ class _ResultRow extends StatelessWidget {
                 if (!result.busted && result.extraPoints > 0)
                   Text(
                     '${result.basePoints} + 额外${result.extraPoints}',
-                    style: const TextStyle(
-                      fontSize: 9.5,
+                    style: TextStyle(
+                      fontSize: 9.5 * s,
                       color: EndfieldColors.emerald,
                       fontWeight: FontWeight.w800,
                     ),
@@ -200,16 +225,16 @@ class _ResultRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: 10 * s),
           SizedBox(
-            width: 116,
+            width: 116 * s,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Text(
                   result.hpDelta == 0 ? '♥保住' : '♥${result.hpDelta}',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11.5 * s,
                     fontWeight: FontWeight.w900,
                     color: result.hpDelta == 0
                         ? EndfieldColors.emerald
@@ -218,16 +243,16 @@ class _ResultRow extends StatelessWidget {
                 ),
                 Text(
                   '(${result.hpAfter})',
-                  style: const TextStyle(
-                    fontSize: 10,
+                  style: TextStyle(
+                    fontSize: 10 * s,
                     color: EndfieldColors.textSecondary,
                   ),
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: 8 * s),
                 Text(
                   '+${result.goldDelta}金',
-                  style: const TextStyle(
-                    fontSize: 11.5,
+                  style: TextStyle(
+                    fontSize: 11.5 * s,
                     fontWeight: FontWeight.w900,
                     color: EndfieldColors.gold,
                   ),
@@ -298,12 +323,19 @@ class MatchOverOverlay extends StatelessWidget {
     final enchantedCount =
         sortedDeck.where((c) => c.enchantment != null).length;
 
+    final screen = MediaQuery.sizeOf(context);
+    final isTablet = screen.width >= 900 && screen.height >= 500;
+    final overMaxW =
+        isTablet ? (screen.width * 0.78).clamp(740.0, 980.0) : 740.0;
+    final overMaxH =
+        isTablet ? (screen.height * 0.76).clamp(352.0, 560.0) : 352.0;
+
     return Container(
       color: const Color(0xC410181F),
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 740, maxHeight: 352),
+        constraints: BoxConstraints(maxWidth: overMaxW, maxHeight: overMaxH),
         child: Container(
           decoration: const BoxDecoration(
             color: EndfieldColors.bgPanelLight,

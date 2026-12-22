@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/models/card_model.dart';
@@ -27,17 +29,28 @@ class InteractionOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final isTablet = screen.width >= 900 && screen.height >= 500;
+    final s = isTablet
+        ? math.min(screen.width / 860.0, screen.height / 460.0).clamp(1.0, 1.26)
+        : 1.0;
     final isSimultaneousChange =
         interaction.kind == PendingInteractionKind.chooseChangeCardAndEffect;
+    final maxW = isSimultaneousChange
+        ? (isTablet ? (screen.width * 0.84).clamp(780.0, 1040.0) : 780.0)
+        : (isTablet ? (screen.width * 0.74).clamp(660.0, 880.0) : 660.0);
+    final maxH = isSimultaneousChange
+        ? (isTablet ? (screen.height * 0.76).clamp(360.0, 560.0) : 360.0)
+        : (isTablet ? (screen.height * 0.66).clamp(330.0, 480.0) : 330.0);
 
     return Container(
       color: const Color(0xC410181F),
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      padding: EdgeInsets.symmetric(horizontal: 18 * s, vertical: 12 * s),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: isSimultaneousChange ? 780 : 660,
-          maxHeight: isSimultaneousChange ? 360 : 330,
+          maxWidth: maxW,
+          maxHeight: maxH,
         ),
         child: Container(
           decoration: const BoxDecoration(
@@ -57,27 +70,34 @@ class InteractionOverlay extends StatelessWidget {
               // YHMX dark graphite header strip
               Container(
                 color: EndfieldColors.dialDark,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14 * s,
+                  vertical: 9 * s,
+                ),
                 child: Row(
                   children: [
-                    Container(width: 5, height: 20, color: EndfieldColors.yellow),
-                    const SizedBox(width: 10),
+                    Container(
+                      width: 5 * s,
+                      height: 20 * s,
+                      color: EndfieldColors.yellow,
+                    ),
+                    SizedBox(width: 10 * s),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             interaction.title,
-                            style: const TextStyle(
-                              fontSize: 14.5,
+                            style: TextStyle(
+                              fontSize: 14.5 * s,
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                             ),
                           ),
                           Text(
                             interaction.subtitle,
-                            style: const TextStyle(
-                              fontSize: 10.5,
+                            style: TextStyle(
+                              fontSize: 10.5 * s,
                               color: EndfieldColors.dialMuted,
                             ),
                           ),
@@ -97,8 +117,8 @@ class InteractionOverlay extends StatelessWidget {
               ),
               Flexible(
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: _buildBody(),
+                  padding: EdgeInsets.all(14 * s),
+                  child: _buildBody(s),
                 ),
               ),
             ],
@@ -108,7 +128,7 @@ class InteractionOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(double s) {
     switch (interaction.kind) {
       case PendingInteractionKind.retrospectDiscard:
         final card = interaction.cardCandidates.first;
@@ -121,8 +141,8 @@ class InteractionOverlay extends StatelessWidget {
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            PlayingCardWidget(card: card, width: 84, height: 118),
-            const SizedBox(width: 24),
+            PlayingCardWidget(card: card, width: 84 * s, height: 118 * s),
+            SizedBox(width: 24 * s),
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,14 +152,14 @@ class InteractionOverlay extends StatelessWidget {
                       ? '若保留：点数变为 ${sim.currentPoints} / $limit（将触发爆牌！）'
                       : '若保留：点数变为 ${sim.currentPoints} / $limit',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13 * s,
                     fontWeight: FontWeight.w900,
                     color: sim.isBusted
                         ? EndfieldColors.magenta
                         : EndfieldColors.emerald,
                   ),
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14 * s),
                 Row(
                   children: [
                     EndfieldButton(
@@ -149,7 +169,7 @@ class InteractionOverlay extends StatelessWidget {
                       foregroundColor: EndfieldColors.ink,
                       onPressed: () => controller.resolveRetrospect(discard: false),
                     ),
-                    const SizedBox(width: 12),
+                    SizedBox(width: 12 * s),
                     EndfieldButton(
                       label: '回溯丢弃',
                       icon: Icons.undo,
@@ -170,17 +190,17 @@ class InteractionOverlay extends StatelessWidget {
           children: [
             for (final c in interaction.cardCandidates)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: EdgeInsets.symmetric(horizontal: 10 * s),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     PlayingCardWidget(
                       card: c,
-                      width: 82,
-                      height: 116,
+                      width: 82 * s,
+                      height: 116 * s,
                       onTap: () => controller.resolveEnlistment(c.id),
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: 8 * s),
                     EndfieldButton(
                       label: '抽这张',
                       compact: true,
@@ -199,11 +219,11 @@ class InteractionOverlay extends StatelessWidget {
             for (final suit in CardSuit.values) ...[
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: EdgeInsets.symmetric(horizontal: 6 * s),
                   child: GestureDetector(
                     onTap: () => controller.resolveBlessingSuit(suit),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      padding: EdgeInsets.symmetric(vertical: 16 * s),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         border: Border.all(
@@ -217,26 +237,26 @@ class InteractionOverlay extends StatelessWidget {
                           Text(
                             suit.symbol,
                             style: TextStyle(
-                              fontSize: 32,
+                              fontSize: 32 * s,
                               color: suit.isRed
                                   ? EndfieldColors.magenta
                                   : EndfieldColors.ink,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          SizedBox(height: 4 * s),
                           Text(
                             suit.label,
-                            style: const TextStyle(
-                              fontSize: 14,
+                            style: TextStyle(
+                              fontSize: 14 * s,
                               fontWeight: FontWeight.w900,
                               color: EndfieldColors.ink,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          SizedBox(height: 2 * s),
                           Text(
                             '牌库已有 ${player.permanentDeck.where((c) => c.matchesSuit(suit)).length} 张',
-                            style: const TextStyle(
-                              fontSize: 10.5,
+                            style: TextStyle(
+                              fontSize: 10.5 * s,
                               color: EndfieldColors.textSecondary,
                             ),
                           ),
@@ -259,17 +279,17 @@ class InteractionOverlay extends StatelessWidget {
               children: [
                 for (final c in interaction.cardCandidates)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: EdgeInsets.symmetric(horizontal: 12 * s),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         PlayingCardWidget(
                           card: c,
-                          width: 80,
-                          height: 112,
+                          width: 80 * s,
+                          height: 112 * s,
                           onTap: () => controller.resolvePackCard(c.id),
                         ),
-                        const SizedBox(height: 6),
+                        SizedBox(height: 6 * s),
                         EndfieldButton(
                           label: '收入牌库',
                           compact: true,
@@ -280,7 +300,7 @@ class InteractionOverlay extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: 10 * s),
             EndfieldButton(
               label: '跳过不拿',
               compact: true,
@@ -296,6 +316,7 @@ class InteractionOverlay extends StatelessWidget {
         return _SimultaneousChangeBody(
           interaction: interaction,
           player: player,
+          scale: s,
           onConfirm: (cardId, optionId) => controller.resolveChange(
             targetCardId: cardId,
             optionId: optionId,
@@ -311,11 +332,13 @@ class _SimultaneousChangeBody extends StatefulWidget {
     required this.interaction,
     required this.player,
     required this.onConfirm,
+    this.scale = 1.0,
   });
 
   final PendingInteraction interaction;
   final PlayerState player;
   final void Function(String cardId, String optionId) onConfirm;
+  final double scale;
 
   @override
   State<_SimultaneousChangeBody> createState() => _SimultaneousChangeBodyState();
@@ -357,23 +380,23 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
       children: [
         // Left Column: 4 Change Effect Options
         SizedBox(
-          width: 196,
+          width: 196 * widget.scale,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 '01 · 选择变化效果（4选1）',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 11 * widget.scale,
                   fontWeight: FontWeight.w900,
                   color: EndfieldColors.textSecondary,
                 ),
               ),
-              const SizedBox(height: 6),
+              SizedBox(height: 6 * widget.scale),
               Expanded(
                 child: ListView.separated(
                   itemCount: options.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  separatorBuilder: (_, _) => SizedBox(height: 6 * widget.scale),
                   itemBuilder: (_, idx) {
                     final opt = options[idx];
                     final active = opt.id == _selectedOptionId;
@@ -381,9 +404,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                     return GestureDetector(
                       onTap: () => setState(() => _selectedOptionId = opt.id),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 10 * widget.scale,
+                          vertical: 8 * widget.scale,
                         ),
                         decoration: BoxDecoration(
                           color: active
@@ -402,19 +425,19 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                           children: [
                             Icon(
                               _iconForOption(opt),
-                              size: 15,
+                              size: 15 * widget.scale,
                               color: active
                                   ? (isDelete ? Colors.white : EndfieldColors.ink)
                                   : (isDelete
                                       ? EndfieldColors.magenta
                                       : EndfieldColors.ink),
                             ),
-                            const SizedBox(width: 8),
+                            SizedBox(width: 8 * widget.scale),
                             Expanded(
                               child: Text(
                                 opt.label,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12 * widget.scale,
                                   fontWeight: FontWeight.w900,
                                   color: active
                                       ? (isDelete
@@ -433,7 +456,7 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
               ),
               if (selectedOption != null && selectedCard != null)
                 Container(
-                  padding: const EdgeInsets.all(7),
+                  padding: EdgeInsets.all(7 * widget.scale),
                   decoration: const BoxDecoration(
                     color: EndfieldColors.bgSubtle,
                     border: Border(
@@ -442,8 +465,8 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                   ),
                   child: Text(
                     '将 ${selectedCard.suit.symbol}${selectedCard.displayLabel} → ${selectedOption.label}',
-                    style: const TextStyle(
-                      fontSize: 10.5,
+                    style: TextStyle(
+                      fontSize: 10.5 * widget.scale,
                       fontWeight: FontWeight.w800,
                       color: EndfieldColors.ink,
                     ),
@@ -452,7 +475,7 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
             ],
           ),
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: 14 * widget.scale),
 
         // Right Column: Up to 7 Deck Cards (4 top + 3 bottom) + Deck Summary + Confirm CTA
         Expanded(
@@ -541,6 +564,7 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
   }
 
   Widget _selectableCard(PlayingCard card) {
+    final s = widget.scale;
     final isSelected = card.id == _selectedCardId;
     return Stack(
       clipBehavior: Clip.none,
@@ -548,21 +572,21 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
       children: [
         PlayingCardWidget(
           card: card,
-          width: 60,
-          height: 82,
+          width: 60 * s,
+          height: 82 * s,
           selected: isSelected,
           onTap: () => setState(() => _selectedCardId = card.id),
         ),
         if (isSelected)
           Positioned(
-            bottom: -4,
+            bottom: -4 * s,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              padding: EdgeInsets.symmetric(horizontal: 5 * s, vertical: 1 * s),
               color: EndfieldColors.yellow,
-              child: const Text(
+              child: Text(
                 '已选',
                 style: TextStyle(
-                  fontSize: 8.5,
+                  fontSize: 8.5 * s,
                   fontWeight: FontWeight.w900,
                   color: EndfieldColors.ink,
                 ),
