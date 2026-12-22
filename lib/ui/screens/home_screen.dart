@@ -436,13 +436,14 @@ class _HeroCardStageState extends State<_HeroCardStage> {
         );
       }
       final c = _revealedCard!;
-      final rabbit = switch (c.rank) {
+      final rankTag = switch (c.rank) {
+        CardRank.ace => ' · 王牌',
         CardRank.jack => ' · 侍从兔',
         CardRank.queen => ' · 王后兔',
         CardRank.king => ' · 国王兔',
         _ => '',
       };
-      final title = '${c.suit.label}${c.rank.label}$rabbit';
+      final title = '${c.suit.label}${c.rank.label}$rankTag';
       final ench = c.enchantment;
       if (ench == null) {
         return (
@@ -470,7 +471,8 @@ class _HeroCardStageState extends State<_HeroCardStage> {
         hint: '点击翻回',
       );
     }
-    final rabbit = switch (c.rank) {
+    final rankTag = switch (c.rank) {
+      CardRank.ace => ' · 王牌',
       CardRank.jack => ' · 侍从兔',
       CardRank.queen => ' · 王后兔',
       CardRank.king => ' · 国王兔',
@@ -478,7 +480,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
     };
     return (
       tag: '附术·${ench.label}',
-      title: '${c.suit.label}${c.rank.label}$rabbit',
+      title: '${c.suit.label}${c.rank.label}$rankTag',
       body: ench.description,
       hint: '点击看卡背',
     );

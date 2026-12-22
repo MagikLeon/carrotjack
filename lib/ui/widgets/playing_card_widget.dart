@@ -212,6 +212,8 @@ class _CardFace extends StatelessWidget {
             : EndfieldColors.borderBright);
 
     final isFaceCard = card.rank.isFace;
+    final isAceCard = card.rank.isAce;
+    final hasSpecialEmblem = isFaceCard || isAceCard;
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -237,6 +239,18 @@ class _CardFace extends StatelessWidget {
           if (ench != null)
             Positioned.fill(
               child: _EnchantmentAnimatedSurface(enchantment: ench),
+            ),
+
+          // Precision YHMX compass reticle + oversized suit emblem for Ace (王牌)
+          if (isAceCard)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _AceEmblemPainter(
+                  suit: card.suit,
+                  inkColor: suitColor.withValues(alpha: compact ? 0.92 : 0.96),
+                  compact: compact,
+                ),
+              ),
             ),
 
           // Royal Endfield rabbit silhouette for face cards (J / Q / K)
@@ -280,8 +294,8 @@ class _CardFace extends StatelessWidget {
             ),
           ),
 
-          // Subtle top-right court mark on J/Q/K so face cards stay recognizable even in tight stacks
-          if (isFaceCard && !card.isTemporary)
+          // Subtle top-right emblem pip on A / J / Q / K so special cards stay recognizable even in tight stacks
+          if (hasSpecialEmblem && !card.isTemporary)
             Positioned(
               right: compact ? 3 : 5,
               top: compact ? 3 : 5,
@@ -289,14 +303,14 @@ class _CardFace extends StatelessWidget {
                 size: Size.square(compact ? 6.5 : 9.0),
                 painter: _CourtCornerPipPainter(
                   rank: card.rank,
-                  color: suitColor.withValues(alpha: 0.68),
+                  color: suitColor.withValues(alpha: isAceCard ? 0.62 : 0.68),
                 ),
               ),
             ),
 
-          // Bold pure-vector bottom-right suit mark (tight-bounded flush to right edge across all platforms);
-          // lower-left anchor suit for J/Q/K face cards.
-          if (!isFaceCard)
+          // Bold pure-vector bottom-right suit mark for number cards;
+          // lower-left anchor suit for J/Q/K face cards; A renders its own centered compass emblem.
+          if (!hasSpecialEmblem)
             Positioned(
               right: (width * 0.03).clamp(1.0, 2.5),
               bottom: (height * 0.03).clamp(1.0, 3.0),
@@ -308,7 +322,7 @@ class _CardFace extends StatelessWidget {
                 ),
               ),
             )
-          else
+          else if (isFaceCard)
             Positioned(
               left: compact ? 3.5 : 6,
               bottom: compact ? 3.5 : 7,
@@ -357,14 +371,20 @@ class _SuitPipPainter extends CustomPainter {
   final CardSuit suit;
   final Color color;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
+  /// Reusable pure-vector suit path painter. When [centerDiamond] is true,
+  /// diamonds are centered symmetrically inside [rect] (used inside the Ace
+  /// compass emblem); otherwise flush-right aligned for bottom-right corner pips.
+  static void drawSuit(
+    Canvas canvas,
+    Rect rect,
+    CardSuit suit,
+    Paint paint, {
+    bool centerDiamond = false,
+  }) {
+    canvas.save();
+    canvas.translate(rect.left, rect.top);
+    final w = rect.width;
+    final h = rect.height;
 
     switch (suit) {
       case CardSuit.heart:
@@ -399,8 +419,7 @@ class _SuitPipPainter extends CustomPainter {
         canvas.drawPath(stem, paint);
 
       case CardSuit.diamond:
-        // Architectural diamond right-aligned flush to x = w so it never looks inset
-        final cx = w * 0.58;
+        final cx = centerDiamond ? w * 0.50 : w * 0.58;
         final rx = w * 0.42;
         final path = Path()
           ..moveTo(cx, 0.0)
@@ -425,6 +444,17 @@ class _SuitPipPainter extends CustomPainter {
           ..close();
         canvas.drawPath(stem, paint);
     }
+
+    canvas.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    drawSuit(canvas, Offset.zero & size, suit, paint);
   }
 
   @override
@@ -432,7 +462,138 @@ class _SuitPipPainter extends CustomPainter {
       oldDelegate.suit != suit || oldDelegate.color != color;
 }
 
-/// Tiny top-right geometric pip distinguishing J (diamond), Q (petal crown), and K (3-peak crown).
+/// Restrained YHMX precision compass crosshair ring + subtle oversized watermark suit
+/// framing a centered pure-vector primary suit for Ace (王牌) cards.
+class _AceEmblemPainter extends CustomPainter {
+  const _AceEmblemPainter({
+    required this.suit,
+    required this.inkColor,
+    required this.compact,
+  });
+
+  final CardSuit suit;
+  final Color inkColor;
+  final bool compact;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final center = Offset(w * 0.56, h * 0.62);
+    final outerR = math.min(w * 0.355, h * 0.275);
+    final innerR = outerR * 0.78;
+
+    // 1. Subtle drafting rule along lower-left edge echoing face cards
+    canvas.drawLine(
+      Offset(w * 0.08, h * 0.94),
+      Offset(w * 0.26, h * 0.94),
+      Paint()
+        ..color = inkColor.withValues(alpha: 0.20)
+        ..strokeWidth = (w * 0.018).clamp(0.6, 1.2),
+    );
+
+    // 2. Oversized faint watermark suit behind the compass reticle
+    final watermarkSize = outerR * 1.92;
+    _SuitPipPainter.drawSuit(
+      canvas,
+      Rect.fromCenter(
+        center: center,
+        width: watermarkSize,
+        height: watermarkSize,
+      ),
+      suit,
+      Paint()
+        ..color = inkColor.withValues(alpha: compact ? 0.065 : 0.08)
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+      centerDiamond: true,
+    );
+
+    // 3. Precision segmented outer compass ring (4 clean arcs leaving gaps at cardinal axes)
+    final outerStroke = Paint()
+      ..color = inkColor.withValues(alpha: compact ? 0.36 : 0.34)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (w * 0.016).clamp(0.7, 1.35)
+      ..strokeCap = StrokeCap.butt
+      ..isAntiAlias = true;
+    final outerRect = Rect.fromCircle(center: center, radius: outerR);
+    const gapRad = 0.22; // ~12.6 deg gap at each cardinal axis
+    const sweepRad = math.pi / 2 - gapRad * 2;
+    for (int i = 0; i < 4; i++) {
+      final start = i * (math.pi / 2) + gapRad;
+      canvas.drawArc(outerRect, start, sweepRad, false, outerStroke);
+    }
+
+    // 4. Inner hairline calibration circle + 45-deg micro ticks (omitted on very tiny cards)
+    if (!compact) {
+      final innerStroke = Paint()
+        ..color = inkColor.withValues(alpha: 0.17)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (w * 0.010).clamp(0.55, 0.95)
+        ..isAntiAlias = true;
+      canvas.drawCircle(center, innerR, innerStroke);
+
+      final diagTickPaint = Paint()
+        ..color = inkColor.withValues(alpha: 0.32)
+        ..strokeWidth = (w * 0.012).clamp(0.6, 1.0)
+        ..strokeCap = StrokeCap.round;
+      for (int i = 0; i < 4; i++) {
+        final angle = (i * 2 + 1) * math.pi / 4;
+        final cosA = math.cos(angle);
+        final sinA = math.sin(angle);
+        canvas.drawLine(
+          center + Offset(cosA * (outerR * 0.88), sinA * (outerR * 0.88)),
+          center + Offset(cosA * (outerR * 1.02), sinA * (outerR * 1.02)),
+          diagTickPaint,
+        );
+      }
+    }
+
+    // 5. Four cardinal crosshair ticks (N / E / S / W) anchoring the compass
+    final tickPaint = Paint()
+      ..color = inkColor.withValues(alpha: compact ? 0.46 : 0.44)
+      ..strokeWidth = (w * 0.018).clamp(0.75, 1.45)
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    final tickInner = outerR * (compact ? 0.82 : 0.78);
+    final tickOuter = outerR * 1.13;
+    for (int i = 0; i < 4; i++) {
+      final angle = i * math.pi / 2;
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      canvas.drawLine(
+        center + Offset(cosA * tickInner, sinA * tickInner),
+        center + Offset(cosA * tickOuter, sinA * tickOuter),
+        tickPaint,
+      );
+    }
+
+    // 6. Crisp centered pure-vector primary suit pip inside the compass
+    final suitScale = suit == CardSuit.diamond
+        ? (compact ? 1.30 : 1.24)
+        : (compact ? 1.24 : 1.18);
+    final suitSize = outerR * suitScale;
+    _SuitPipPainter.drawSuit(
+      canvas,
+      Rect.fromCenter(center: center, width: suitSize, height: suitSize),
+      suit,
+      Paint()
+        ..color = inkColor
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+      centerDiamond: true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AceEmblemPainter oldDelegate) =>
+      oldDelegate.suit != suit ||
+      oldDelegate.inkColor != inkColor ||
+      oldDelegate.compact != compact;
+}
+
+/// Tiny top-right geometric pip distinguishing A (4-point compass star),
+/// J (diamond), Q (petal crown), and K (3-peak crown).
 class _CourtCornerPipPainter extends CustomPainter {
   const _CourtCornerPipPainter({
     required this.rank,
@@ -448,9 +609,22 @@ class _CourtCornerPipPainter extends CustomPainter {
     final h = size.height;
     final paint = Paint()
       ..color = color
-      ..style = PaintingStyle.fill;
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
 
     switch (rank) {
+      case CardRank.ace:
+        // Sharp 4-point compass star echoing the Ace reticle
+        final cx = w * 0.5;
+        final cy = h * 0.5;
+        final path = Path()
+          ..moveTo(cx, 0)
+          ..quadraticBezierTo(cx + w * 0.08, cy - h * 0.08, w, cy)
+          ..quadraticBezierTo(cx + w * 0.08, cy + h * 0.08, cx, h)
+          ..quadraticBezierTo(cx - w * 0.08, cy + h * 0.08, 0, cy)
+          ..quadraticBezierTo(cx - w * 0.08, cy - h * 0.08, cx, 0)
+          ..close();
+        canvas.drawPath(path, paint);
       case CardRank.jack:
         final path = Path()
           ..moveTo(w * 0.5, 0)
@@ -493,13 +667,15 @@ class _CourtCornerPipPainter extends CustomPainter {
       oldDelegate.rank != rank || oldDelegate.color != color;
 }
 
-/// Official Endfield-inspired monochrome geometric rabbit silhouettes for face cards:
-/// - J (侍从兔): jaunty knight/page cap, perked + bent ears, winking sparkle eyes, diamond cravat
-/// - Q (王后兔): graceful twin ears, arched pearl tiara, lashed sparkle eyes, ribbon bow collar
-/// - K (国王兔): iconic card-back mustache rabbit, royal 3-peak crown, star eye + monocle, bowtie
+/// Official Endfield-inspired monochrome geometric rabbit silhouettes for face cards,
+/// matching the card-back (`normal_back.jpg`) half-head-body proportions (~72% tall-eared
+/// blocky head : ~28% slim torso, tiny feet & detached floating hands):
+/// - J (侍从兔): jaunty angled beret, upright + bent ear, big star eye + wink, diamond cravat, asymmetric salute/tucked hands
+/// - Q (王后兔): sleek tall ears, arched pearl tiara, twin big oval-star eyes, ribbon bow, mini-gown torso, poised star-pip hands
+/// - K (国王兔): iconic card-back mustache rabbit, broad tall ears + 3-peak crown, oval-star eye + monocle with stem, sharp bowtie, crosshair `+` floating hands
 ///
 /// Uses `saveLayer` + `BlendMode.clear` for crisp interior cutouts so the real paper stock
-/// or animated enchantment foil shines straight through the eyes, mustache, crown, and bowtie!
+/// or animated enchantment foil shines straight through the eyes, mustache, crown, and hand marks!
 class _FaceCardRabbitPainter extends CustomPainter {
   const _FaceCardRabbitPainter({
     required this.rank,
@@ -511,15 +687,78 @@ class _FaceCardRabbitPainter extends CustomPainter {
   final Color inkColor;
   final Color subtleLineColor;
 
-  void _drawStarEye(Canvas canvas, Offset center, double rx, double ry, Paint p) {
+  /// Sharp 4-point star path (used for eyes & hand emblems).
+  void _drawFourPointStar(
+    Canvas canvas,
+    Offset center,
+    double rx,
+    double ry,
+    Paint p, {
+    double pinch = 0.24,
+  }) {
     final path = Path()
       ..moveTo(center.dx, center.dy - ry)
-      ..quadraticBezierTo(center.dx + rx * 0.22, center.dy - ry * 0.22, center.dx + rx, center.dy)
-      ..quadraticBezierTo(center.dx + rx * 0.22, center.dy + ry * 0.22, center.dx, center.dy + ry)
-      ..quadraticBezierTo(center.dx - rx * 0.22, center.dy + ry * 0.22, center.dx - rx, center.dy)
-      ..quadraticBezierTo(center.dx - rx * 0.22, center.dy - ry * 0.22, center.dx, center.dy - ry)
+      ..quadraticBezierTo(
+          center.dx + rx * pinch, center.dy - ry * pinch, center.dx + rx, center.dy)
+      ..quadraticBezierTo(
+          center.dx + rx * pinch, center.dy + ry * pinch, center.dx, center.dy + ry)
+      ..quadraticBezierTo(
+          center.dx - rx * pinch, center.dy + ry * pinch, center.dx - rx, center.dy)
+      ..quadraticBezierTo(
+          center.dx - rx * pinch, center.dy - ry * pinch, center.dx, center.dy - ry)
       ..close();
     canvas.drawPath(path, p);
+  }
+
+  /// Card-back style big vertical oval eye with crisp 4-point star pupil inside.
+  void _drawCardBackStarEye(
+    Canvas canvas,
+    Offset center,
+    double rx,
+    double ry,
+    Paint cut,
+    Paint fill,
+  ) {
+    canvas.drawOval(
+      Rect.fromCenter(center: center, width: rx * 2, height: ry * 2),
+      cut,
+    );
+    _drawFourPointStar(canvas, center, rx * 0.78, ry * 0.78, fill, pinch: 0.26);
+  }
+
+  /// Compact slim card-back torso column splitting into two tiny stubby rounded feet at bottom.
+  void _drawSlimBodyAndFeet(
+    Canvas canvas, {
+    required double cx,
+    required double topY,
+    required double bottomY,
+    required double colW,
+    required double footSpanW,
+    required Paint fill,
+    required Paint cut,
+  }) {
+    final h = bottomY - topY;
+    final body = Path()
+      ..moveTo(cx - colW * 0.5, topY)
+      ..lineTo(cx + colW * 0.5, topY)
+      ..lineTo(cx + colW * 0.54, bottomY - h * 0.24)
+      ..quadraticBezierTo(
+          cx + footSpanW * 0.52, bottomY - h * 0.20, cx + footSpanW * 0.50, bottomY)
+      ..lineTo(cx - footSpanW * 0.50, bottomY)
+      ..quadraticBezierTo(
+          cx - footSpanW * 0.52, bottomY - h * 0.20, cx - colW * 0.54, bottomY - h * 0.24)
+      ..close();
+    canvas.drawPath(body, fill);
+
+    // Iconic center slit separating the two tiny feet (matching normal_back.jpg)
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(cx, bottomY - h * 0.14),
+        width: colW * 0.26,
+        height: h * 0.34,
+      ),
+      cut,
+    );
   }
 
   @override
@@ -530,7 +769,7 @@ class _FaceCardRabbitPainter extends CustomPainter {
     // Subtle thin drafting corner rule framing the portrait area
     canvas.drawLine(
       Offset(w * 0.08, h * 0.94),
-      Offset(w * 0.28, h * 0.94),
+      Offset(w * 0.26, h * 0.94),
       Paint()
         ..color = subtleLineColor
         ..strokeWidth = (w * 0.018).clamp(0.6, 1.2),
@@ -542,6 +781,12 @@ class _FaceCardRabbitPainter extends CustomPainter {
     final fill = Paint()
       ..color = inkColor
       ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    final fillStroke = Paint()
+      ..color = inkColor
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
     final cut = Paint()
       ..blendMode = BlendMode.clear
@@ -556,7 +801,7 @@ class _FaceCardRabbitPainter extends CustomPainter {
 
     switch (rank) {
       case CardRank.king:
-        _paintKing(canvas, w, h, fill, cut, cutStroke);
+        _paintKing(canvas, w, h, fill, fillStroke, cut, cutStroke);
       case CardRank.queen:
         _paintQueen(canvas, w, h, fill, cut, cutStroke);
       case CardRank.jack:
@@ -568,120 +813,165 @@ class _FaceCardRabbitPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// K: Iconic Endfield mustache rabbit echoing `normal_back.jpg`!
+  /// K: Iconic Endfield card-back mustache rabbit — tall broad ears, sharp boxy head
+  /// with cheek notch, big star-oval eye + monocle with stem, sharp bowtie, slim torso
+  /// & tiny feet, plus twin detached floating crosshair (`+`) circle hands!
   void _paintKing(
     Canvas canvas,
     double w,
     double h,
     Paint fill,
+    Paint fillStroke,
     Paint cut,
     Paint cutStroke,
   ) {
-    // 1. Royal shoulders / tuxedo bust
-    final bust = Path()
-      ..moveTo(w * 0.30, h * 1.04)
-      ..lineTo(w * 0.38, h * 0.84)
-      ..quadraticBezierTo(w * 0.42, h * 0.78, w * 0.56, h * 0.77)
-      ..lineTo(w * 0.82, h * 0.77)
-      ..quadraticBezierTo(w * 0.96, h * 0.78, w * 1.04, h * 0.86)
-      ..lineTo(w * 1.04, h * 1.04)
+    // 1. Slim card-back body: large crisp bowtie + narrow torso + tiny twin feet
+    final bodyCx = w * 0.65;
+    final bowtie = Path()
+      ..moveTo(bodyCx - w * 0.145, h * 0.785)
+      ..lineTo(bodyCx, h * 0.832)
+      ..lineTo(bodyCx + w * 0.145, h * 0.785)
+      ..lineTo(bodyCx + w * 0.135, h * 0.885)
+      ..lineTo(bodyCx, h * 0.850)
+      ..lineTo(bodyCx - w * 0.135, h * 0.885)
       ..close();
-    canvas.drawPath(bust, fill);
+    canvas.drawPath(bowtie, fill);
 
-    // 2. Slightly tilted blocky Endfield head + tall ears + royal 3-peak crown
+    _drawSlimBodyAndFeet(
+      canvas,
+      cx: bodyCx,
+      topY: h * 0.84,
+      bottomY: h * 1.005,
+      colW: w * 0.115,
+      footSpanW: w * 0.25,
+      fill: fill,
+      cut: cut,
+    );
+
+    // K's signature card-back floating crosshair (`+`) circle hands
+    final handR = w * 0.064;
+    cutStroke.strokeWidth = (w * 0.018).clamp(0.7, 1.4);
+    for (final hand in [
+      (Offset(w * 0.455, h * 0.898), -0.10),
+      (Offset(w * 0.845, h * 0.905), 0.10),
+    ]) {
+      canvas.save();
+      canvas.translate(hand.$1.dx, hand.$1.dy);
+      canvas.rotate(hand.$2);
+      canvas.drawCircle(Offset.zero, handR, fill);
+      final arm = handR * 0.58;
+      canvas.drawLine(Offset(-arm, 0), Offset(arm, 0), cutStroke);
+      canvas.drawLine(Offset(0, -arm), Offset(0, arm), cutStroke);
+      canvas.restore();
+    }
+
+    // 2. Big tilted boxy Endfield head + tall broad ears + nestled 3-peak crown (~72% of character height)
     canvas.save();
-    canvas.translate(w * 0.68, h * 0.62);
-    canvas.rotate(-0.07);
+    canvas.translate(w * 0.64, h * 0.635);
+    canvas.rotate(0.06);
 
-    // Left tall upright rabbit ear
+    // Broad tall card-back left ear (flat outer slope, curved asymmetric tip)
     final leftEar = Path()
-      ..moveTo(-w * 0.21, -h * 0.08)
-      ..lineTo(-w * 0.20, -h * 0.33)
-      ..quadraticBezierTo(-w * 0.14, -h * 0.40, -w * 0.09, -h * 0.30)
-      ..lineTo(-w * 0.07, -h * 0.08)
+      ..moveTo(-w * 0.235, -h * 0.11)
+      ..lineTo(-w * 0.21, -h * 0.38)
+      ..quadraticBezierTo(-w * 0.125, -h * 0.405, -w * 0.08, -h * 0.305)
+      ..lineTo(-w * 0.075, -h * 0.11)
       ..close();
     canvas.drawPath(leftEar, fill);
 
-    // Right tall upright rabbit ear
+    // Broad tall right ear
     final rightEar = Path()
-      ..moveTo(w * 0.06, -h * 0.08)
-      ..lineTo(w * 0.08, -h * 0.29)
-      ..quadraticBezierTo(w * 0.14, -h * 0.37, w * 0.20, -h * 0.28)
-      ..lineTo(w * 0.20, -h * 0.08)
+      ..moveTo(w * 0.075, -h * 0.11)
+      ..lineTo(w * 0.09, -h * 0.30)
+      ..quadraticBezierTo(w * 0.145, -h * 0.39, w * 0.225, -h * 0.355)
+      ..lineTo(w * 0.235, -h * 0.11)
       ..close();
     canvas.drawPath(rightEar, fill);
 
-    // Blocky geometric rabbit head
+    // Sharp geometric blocky head (minimal rounding to match card back)
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset.zero,
           width: w * 0.49,
-          height: h * 0.29,
+          height: h * 0.275,
         ),
-        Radius.circular(w * 0.065),
+        Radius.circular(w * 0.032),
       ),
       fill,
     );
 
-    // Chunky royal 3-peak crown nestled across the forehead
+    // Iconic small geometric cheek tab on lower-left jaw (echoing normal_back.jpg!)
+    canvas.drawRect(
+      Rect.fromLTWH(-w * 0.275, h * 0.045, w * 0.045, h * 0.034),
+      fill,
+    );
+
+    // Crisp 3-peak royal crown nestled cleanly between the tall ears
     final crown = Path()
-      ..moveTo(-w * 0.17, -h * 0.13)
-      ..lineTo(-w * 0.19, -h * 0.26)
-      ..lineTo(-w * 0.07, -h * 0.19)
-      ..lineTo(0, -h * 0.31)
-      ..lineTo(w * 0.07, -h * 0.19)
-      ..lineTo(w * 0.19, -h * 0.26)
-      ..lineTo(w * 0.17, -h * 0.13)
+      ..moveTo(-w * 0.135, -h * 0.135)
+      ..lineTo(-w * 0.15, -h * 0.245)
+      ..lineTo(-w * 0.06, -h * 0.185)
+      ..lineTo(0, -h * 0.275)
+      ..lineTo(w * 0.06, -h * 0.185)
+      ..lineTo(w * 0.15, -h * 0.245)
+      ..lineTo(w * 0.135, -h * 0.135)
       ..close();
+    // Halo clear stroke around crown so it separates cleanly from the broad ears
+    cutStroke.strokeWidth = (w * 0.024).clamp(0.8, 1.7);
+    canvas.drawPath(crown, cutStroke);
     canvas.drawPath(crown, fill);
-    // Clean outline notch separating crown band from head
-    cutStroke.strokeWidth = (w * 0.022).clamp(0.7, 1.6);
-    canvas.drawLine(Offset(-w * 0.18, -h * 0.13), Offset(w * 0.18, -h * 0.13), cutStroke);
-    // 3 tiny cutout diamond jewels on crown peaks
-    canvas.drawCircle(Offset(-w * 0.16, -h * 0.23), w * 0.017, cut);
-    canvas.drawCircle(Offset(0, -h * 0.265), w * 0.020, cut);
-    canvas.drawCircle(Offset(w * 0.16, -h * 0.23), w * 0.017, cut);
-
-    // Cutout left Endfield 4-point star sparkle eye
-    _drawStarEye(canvas, Offset(-w * 0.105, -h * 0.01), w * 0.062, h * 0.056, cut);
-
-    // Cutout right monocle eye ring + diagonal lens glint
-    final monocleCenter = Offset(w * 0.105, -h * 0.01);
-    cutStroke.strokeWidth = (w * 0.026).clamp(0.9, 2.0);
-    canvas.drawCircle(monocleCenter, w * 0.068, cutStroke);
     canvas.drawLine(
-      monocleCenter + Offset(-w * 0.032, h * 0.022),
-      monocleCenter + Offset(w * 0.032, -h * 0.022),
+        Offset(-w * 0.145, -h * 0.135), Offset(w * 0.145, -h * 0.135), cutStroke);
+    canvas.drawCircle(Offset(0, -h * 0.225), w * 0.017, cut);
+
+    // Left eye: big card-back vertical oval with crisp 4-point star pupil
+    _drawCardBackStarEye(
+      canvas,
+      Offset(-w * 0.108, -h * 0.012),
+      w * 0.066,
+      h * 0.070,
+      cut,
+      fill,
+    );
+
+    // Right eye: bold card-back monocle ring + diagonal lens glint + hanging stem
+    final monocleCenter = Offset(w * 0.118, h * 0.005);
+    final monocleOuterR = w * 0.088;
+    final monocleInnerR = w * 0.060;
+    // Outer hanging monocle chain extending neatly to lower-right jaw edge
+    fillStroke.strokeWidth = (w * 0.022).clamp(0.8, 1.7);
+    canvas.drawLine(
+      monocleCenter + Offset(monocleOuterR * 0.85, monocleOuterR * 0.15),
+      monocleCenter + Offset(monocleOuterR * 0.85, h * 0.145),
+      fillStroke,
+    );
+    // Crisp monocle ring cutout + diagonal reflection bar across lens
+    canvas.drawCircle(monocleCenter, monocleOuterR, cut);
+    canvas.drawCircle(monocleCenter, monocleInnerR, fill);
+    cutStroke.strokeWidth = (w * 0.026).clamp(0.85, 2.0);
+    canvas.drawLine(
+      monocleCenter + Offset(-monocleInnerR * 0.72, monocleInnerR * 0.52),
+      monocleCenter + Offset(monocleInnerR * 0.72, -monocleInnerR * 0.52),
       cutStroke,
     );
 
-    // Iconic curled handlebar mustache cutout!
+    // Iconic full handlebar mustache cutout near lower face edge
     final mustache = Path()
-      ..moveTo(0, h * 0.062)
-      ..cubicTo(-w * 0.05, h * 0.045, -w * 0.09, h * 0.105, -w * 0.16, h * 0.078)
-      ..cubicTo(-w * 0.11, h * 0.132, -w * 0.035, h * 0.125, 0, h * 0.098)
-      ..cubicTo(w * 0.035, h * 0.125, w * 0.11, h * 0.132, w * 0.16, h * 0.078)
-      ..cubicTo(w * 0.09, h * 0.105, w * 0.05, h * 0.045, 0, h * 0.062)
+      ..moveTo(0, h * 0.056)
+      ..cubicTo(-w * 0.052, h * 0.036, -w * 0.095, h * 0.108, -w * 0.172, h * 0.076)
+      ..cubicTo(-w * 0.118, h * 0.132, -w * 0.036, h * 0.125, 0, h * 0.096)
+      ..cubicTo(w * 0.036, h * 0.125, w * 0.118, h * 0.132, w * 0.172, h * 0.076)
+      ..cubicTo(w * 0.095, h * 0.108, w * 0.052, h * 0.036, 0, h * 0.056)
       ..close();
     canvas.drawPath(mustache, cut);
 
     canvas.restore();
-
-    // 3. Tuxedo bowtie + crisp shirt placket cutout on bust
-    final bowtie = Path()
-      ..moveTo(w * 0.56, h * 0.82)
-      ..lineTo(w * 0.69, h * 0.865)
-      ..lineTo(w * 0.82, h * 0.82)
-      ..lineTo(w * 0.82, h * 0.91)
-      ..lineTo(w * 0.69, h * 0.875)
-      ..lineTo(w * 0.56, h * 0.91)
-      ..close();
-    canvas.drawPath(bowtie, cut);
-    canvas.drawRect(Rect.fromLTWH(w * 0.668, h * 0.885, w * 0.044, h * 0.16), cut);
   }
 
-  /// Q: Graceful Queen rabbit with slender twin ears, arched pearl tiara & ribbon bow!
+  /// Q: Graceful Queen rabbit in matching card-back half-head-body proportions —
+  /// tall sweeping twin ears, nestled pearl tiara, twin big oval-star eyes, crisp
+  /// ribbon bow + flared mini-gown slim body & tiny feet, and poised star-pip hands!
   void _paintQueen(
     Canvas canvas,
     double w,
@@ -690,115 +980,156 @@ class _FaceCardRabbitPainter extends CustomPainter {
     Paint cut,
     Paint cutStroke,
   ) {
-    // 1. Poised flared royal collar bust
-    final bust = Path()
-      ..moveTo(w * 0.34, h * 1.04)
-      ..lineTo(w * 0.43, h * 0.85)
-      ..quadraticBezierTo(w * 0.49, h * 0.78, w * 0.59, h * 0.78)
-      ..lineTo(w * 0.79, h * 0.78)
-      ..quadraticBezierTo(w * 0.91, h * 0.78, w * 1.02, h * 0.88)
-      ..lineTo(w * 1.02, h * 1.04)
+    // 1. Slim regal body: wide ribbon bow + narrow flared mini-gown torso + tiny feet
+    final bodyCx = w * 0.65;
+    final bow = Path()
+      ..moveTo(bodyCx - w * 0.145, h * 0.79)
+      ..quadraticBezierTo(bodyCx - w * 0.05, h * 0.805, bodyCx, h * 0.835)
+      ..quadraticBezierTo(bodyCx + w * 0.05, h * 0.805, bodyCx + w * 0.145, h * 0.79)
+      ..quadraticBezierTo(bodyCx + w * 0.13, h * 0.885, bodyCx, h * 0.855)
+      ..quadraticBezierTo(bodyCx - w * 0.13, h * 0.885, bodyCx - w * 0.145, h * 0.79)
       ..close();
-    canvas.drawPath(bust, fill);
+    canvas.drawPath(bow, fill);
+    canvas.drawCircle(Offset(bodyCx, h * 0.842), w * 0.022, cut);
 
-    // 2. Slightly tilted sleek head + graceful twin ears + arched tiara
+    // Petite flared dress-column torso + two little peek-out feet
+    final gown = Path()
+      ..moveTo(bodyCx - w * 0.052, h * 0.845)
+      ..lineTo(bodyCx + w * 0.052, h * 0.845)
+      ..lineTo(bodyCx + w * 0.115, h * 0.968)
+      ..lineTo(bodyCx + w * 0.125, h * 1.005)
+      ..lineTo(bodyCx - w * 0.125, h * 1.005)
+      ..lineTo(bodyCx - w * 0.115, h * 0.968)
+      ..close();
+    canvas.drawPath(gown, fill);
+    // Crisp skirt hem accent + foot split notch
+    cutStroke.strokeWidth = (w * 0.015).clamp(0.6, 1.1);
+    canvas.drawLine(
+      Offset(bodyCx - w * 0.105, h * 0.955),
+      Offset(bodyCx + w * 0.105, h * 0.955),
+      cutStroke,
+    );
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(bodyCx, h * 0.986),
+        width: w * 0.032,
+        height: h * 0.048,
+      ),
+      cut,
+    );
+
+    // Q's poised floating hands with crisp 4-point star (`✦`) cutouts
+    final handR = w * 0.062;
+    for (final pos in [
+      Offset(w * 0.455, h * 0.885),
+      Offset(w * 0.845, h * 0.902),
+    ]) {
+      canvas.drawCircle(pos, handR, fill);
+      _drawFourPointStar(canvas, pos, handR * 0.62, handR * 0.62, cut, pinch: 0.22);
+    }
+
+    // 2. Big sleek boxy head + tall graceful sweeping twin ears + nestled pearl tiara
     canvas.save();
-    canvas.translate(w * 0.68, h * 0.63);
-    canvas.rotate(0.05);
+    canvas.translate(w * 0.64, h * 0.635);
+    canvas.rotate(-0.04);
 
-    // Graceful outward-sweeping slender left ear
+    // Tall sweeping broad left ear
     final leftEar = Path()
-      ..moveTo(-w * 0.18, -h * 0.08)
-      ..quadraticBezierTo(-w * 0.23, -h * 0.26, -w * 0.15, -h * 0.37)
-      ..quadraticBezierTo(-w * 0.08, -h * 0.34, -w * 0.07, -h * 0.09)
+      ..moveTo(-w * 0.215, -h * 0.10)
+      ..quadraticBezierTo(-w * 0.245, -h * 0.27, -w * 0.165, -h * 0.375)
+      ..quadraticBezierTo(-w * 0.09, -h * 0.35, -w * 0.075, -h * 0.10)
       ..close();
     canvas.drawPath(leftEar, fill);
 
-    // Graceful right ear
+    // Tall sweeping broad right ear
     final rightEar = Path()
-      ..moveTo(w * 0.07, -h * 0.09)
-      ..quadraticBezierTo(w * 0.09, -h * 0.33, w * 0.16, -h * 0.36)
-      ..quadraticBezierTo(w * 0.23, -h * 0.25, w * 0.18, -h * 0.08)
+      ..moveTo(w * 0.075, -h * 0.10)
+      ..quadraticBezierTo(w * 0.09, -h * 0.35, w * 0.165, -h * 0.375)
+      ..quadraticBezierTo(w * 0.245, -h * 0.27, w * 0.215, -h * 0.10)
       ..close();
     canvas.drawPath(rightEar, fill);
 
     // Subtle ear inner slits
-    cutStroke.strokeWidth = (w * 0.020).clamp(0.6, 1.5);
-    canvas.drawLine(Offset(-w * 0.135, -h * 0.14), Offset(-w * 0.145, -h * 0.29), cutStroke);
-    canvas.drawLine(Offset(w * 0.135, -h * 0.14), Offset(w * 0.145, -h * 0.28), cutStroke);
+    cutStroke.strokeWidth = (w * 0.018).clamp(0.6, 1.4);
+    canvas.drawLine(
+        Offset(-w * 0.15, -h * 0.155), Offset(-w * 0.16, -h * 0.295), cutStroke);
+    canvas.drawLine(
+        Offset(w * 0.15, -h * 0.155), Offset(w * 0.16, -h * 0.295), cutStroke);
 
-    // Sleek rounded head
+    // Sleek geometric head (subtle rounding, keeping Endfield crisp silhouette)
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset.zero,
-          width: w * 0.44,
-          height: h * 0.275,
+          width: w * 0.455,
+          height: h * 0.265,
         ),
-        Radius.circular(w * 0.09),
+        Radius.circular(w * 0.055),
       ),
       fill,
     );
 
-    // Delicate arched pearl tiara across forehead
+    // Arched pearl tiara nestled cleanly between the tall ears
     final tiara = Path()
-      ..moveTo(-w * 0.16, -h * 0.11)
-      ..lineTo(-w * 0.14, -h * 0.21)
-      ..lineTo(-w * 0.06, -h * 0.15)
+      ..moveTo(-w * 0.135, -h * 0.125)
+      ..lineTo(-w * 0.12, -h * 0.215)
+      ..lineTo(-w * 0.052, -h * 0.165)
       ..lineTo(0, -h * 0.26)
-      ..lineTo(w * 0.06, -h * 0.15)
-      ..lineTo(w * 0.14, -h * 0.21)
-      ..lineTo(w * 0.16, -h * 0.11)
+      ..lineTo(w * 0.052, -h * 0.165)
+      ..lineTo(w * 0.12, -h * 0.215)
+      ..lineTo(w * 0.135, -h * 0.125)
       ..close();
+    cutStroke.strokeWidth = (w * 0.022).clamp(0.75, 1.6);
+    canvas.drawPath(tiara, cutStroke);
     canvas.drawPath(tiara, fill);
-    canvas.drawCircle(Offset(-w * 0.14, -h * 0.225), w * 0.022, fill);
-    canvas.drawCircle(Offset(0, -h * 0.275), w * 0.026, fill);
-    canvas.drawCircle(Offset(w * 0.14, -h * 0.225), w * 0.022, fill);
-    cutStroke.strokeWidth = (w * 0.020).clamp(0.7, 1.5);
-    canvas.drawLine(Offset(-w * 0.17, -h * 0.115), Offset(w * 0.17, -h * 0.115), cutStroke);
-    // Central cutout diamond gem
+    canvas.drawCircle(Offset(-w * 0.12, -h * 0.23), w * 0.020, fill);
+    canvas.drawCircle(Offset(0, -h * 0.275), w * 0.024, fill);
+    canvas.drawCircle(Offset(w * 0.12, -h * 0.23), w * 0.020, fill);
+    canvas.drawLine(
+        Offset(-w * 0.145, -h * 0.128), Offset(w * 0.145, -h * 0.128), cutStroke);
     final gem = Path()
-      ..moveTo(0, -h * 0.215)
-      ..lineTo(w * 0.032, -h * 0.17)
-      ..lineTo(0, -h * 0.128)
-      ..lineTo(-w * 0.032, -h * 0.17)
+      ..moveTo(0, -h * 0.22)
+      ..lineTo(w * 0.028, -h * 0.18)
+      ..lineTo(0, -h * 0.142)
+      ..lineTo(-w * 0.028, -h * 0.18)
       ..close();
     canvas.drawPath(gem, cut);
 
-    // Twin expressive star-oval eyes with tiny outer lash flicks
-    _drawStarEye(canvas, Offset(-w * 0.092, -h * 0.005), w * 0.052, h * 0.050, cut);
-    _drawStarEye(canvas, Offset(w * 0.092, -h * 0.005), w * 0.052, h * 0.050, cut);
-    cutStroke.strokeWidth = (w * 0.018).clamp(0.6, 1.3);
-    canvas.drawLine(Offset(-w * 0.145, -h * 0.032), Offset(-w * 0.125, -h * 0.020), cutStroke);
-    canvas.drawLine(Offset(w * 0.145, -h * 0.032), Offset(w * 0.125, -h * 0.020), cutStroke);
+    // Twin big card-back oval-star eyes + crisp outer lash flicks
+    _drawCardBackStarEye(
+      canvas,
+      Offset(-w * 0.102, -h * 0.006),
+      w * 0.058,
+      h * 0.062,
+      cut,
+      fill,
+    );
+    _drawCardBackStarEye(
+      canvas,
+      Offset(w * 0.102, -h * 0.006),
+      w * 0.058,
+      h * 0.062,
+      cut,
+      fill,
+    );
+    cutStroke.strokeWidth = (w * 0.018).clamp(0.65, 1.35);
+    canvas.drawLine(
+        Offset(-w * 0.175, -h * 0.042), Offset(-w * 0.150, -h * 0.028), cutStroke);
+    canvas.drawLine(
+        Offset(w * 0.175, -h * 0.042), Offset(w * 0.150, -h * 0.028), cutStroke);
 
-    // Tiny poised sweet smile
+    // Poised gentle smile
     final smile = Path()
-      ..moveTo(-w * 0.042, h * 0.068)
-      ..quadraticBezierTo(0, h * 0.098, w * 0.042, h * 0.068);
+      ..moveTo(-w * 0.046, h * 0.072)
+      ..quadraticBezierTo(0, h * 0.102, w * 0.046, h * 0.072);
     canvas.drawPath(smile, cutStroke);
 
     canvas.restore();
-
-    // 3. Elegant ribbon bow & teardrop jewel cutout on collar
-    final bow = Path()
-      ..moveTo(w * 0.56, h * 0.83)
-      ..lineTo(w * 0.69, h * 0.87)
-      ..lineTo(w * 0.82, h * 0.83)
-      ..quadraticBezierTo(w * 0.80, h * 0.91, w * 0.69, h * 0.885)
-      ..quadraticBezierTo(w * 0.58, h * 0.91, w * 0.56, h * 0.83)
-      ..close();
-    canvas.drawPath(bow, cut);
-    final pendant = Path()
-      ..moveTo(w * 0.69, h * 0.90)
-      ..lineTo(w * 0.725, h * 0.955)
-      ..lineTo(w * 0.69, h * 1.00)
-      ..lineTo(w * 0.655, h * 0.955)
-      ..close();
-    canvas.drawPath(pendant, cut);
   }
 
-  /// J: Lively Knight/Page rabbit with jaunty angled beret, bent ear & winking eye!
+  /// J: Lively Knight/Page rabbit in matching card-back half-head-body proportions —
+  /// tall upright + sharply bent ear, jaunty angled beret, big oval-star eye + wink,
+  /// diamond page cravat + slim sashed torso & tiny feet, plus playful asymmetric hands!
   void _paintJack(
     Canvas canvas,
     double w,
@@ -807,101 +1138,145 @@ class _FaceCardRabbitPainter extends CustomPainter {
     Paint cut,
     Paint cutStroke,
   ) {
-    // 1. Sharp diagonal tunic / cape bust
-    final bust = Path()
-      ..moveTo(w * 0.30, h * 1.04)
-      ..lineTo(w * 0.40, h * 0.84)
-      ..lineTo(w * 0.58, h * 0.77)
-      ..lineTo(w * 0.84, h * 0.77)
-      ..lineTo(w * 1.03, h * 0.88)
-      ..lineTo(w * 1.03, h * 1.04)
+    // 1. Slim knight body: pointed diamond cravat collar + narrow sashed torso + tiny feet
+    final bodyCx = w * 0.65;
+    final collar = Path()
+      ..moveTo(bodyCx - w * 0.135, h * 0.785)
+      ..lineTo(bodyCx + w * 0.135, h * 0.785)
+      ..lineTo(bodyCx, h * 0.895)
       ..close();
-    canvas.drawPath(bust, fill);
+    canvas.drawPath(collar, fill);
+    // Crisp cutout diamond pin in cravat
+    final cravatGem = Path()
+      ..moveTo(bodyCx, h * 0.805)
+      ..lineTo(bodyCx + w * 0.036, h * 0.840)
+      ..lineTo(bodyCx, h * 0.875)
+      ..lineTo(bodyCx - w * 0.036, h * 0.840)
+      ..close();
+    canvas.drawPath(cravatGem, cut);
 
-    // 2. Jaunty tilted head + perked left ear + playful bent right ear + beret cap
+    _drawSlimBodyAndFeet(
+      canvas,
+      cx: bodyCx,
+      topY: h * 0.845,
+      bottomY: h * 1.005,
+      colW: w * 0.11,
+      footSpanW: w * 0.245,
+      fill: fill,
+      cut: cut,
+    );
+    // Diagonal knight belt slash across slim torso
+    cutStroke.strokeWidth = (w * 0.022).clamp(0.75, 1.6);
+    canvas.drawLine(
+      Offset(bodyCx - w * 0.065, h * 0.935),
+      Offset(bodyCx + w * 0.065, h * 0.880),
+      cutStroke,
+    );
+
+    // J's playful asymmetric floating hands:
+    // Left hand raised higher with knight diamond (`◆`) cutout; right hand tucked lower with slash
+    final handR = w * 0.062;
+    final leftHand = Offset(w * 0.455, h * 0.865);
+    canvas.drawCircle(leftHand, handR, fill);
+    final handDiamond = Path()
+      ..moveTo(leftHand.dx, leftHand.dy - handR * 0.56)
+      ..lineTo(leftHand.dx + handR * 0.50, leftHand.dy)
+      ..lineTo(leftHand.dx, leftHand.dy + handR * 0.56)
+      ..lineTo(leftHand.dx - handR * 0.50, leftHand.dy)
+      ..close();
+    canvas.drawPath(handDiamond, cut);
+
+    final rightHand = Offset(w * 0.840, h * 0.922);
+    canvas.drawCircle(rightHand, handR, fill);
+    cutStroke.strokeWidth = (w * 0.020).clamp(0.7, 1.5);
+    canvas.drawLine(
+      rightHand + Offset(-handR * 0.46, handR * 0.36),
+      rightHand + Offset(handR * 0.46, -handR * 0.36),
+      cutStroke,
+    );
+
+    // 2. Jaunty tilted boxy head + broad tall left ear + folded right ear + angled beret
     canvas.save();
-    canvas.translate(w * 0.67, h * 0.63);
-    canvas.rotate(-0.10);
+    canvas.translate(w * 0.64, h * 0.635);
+    canvas.rotate(-0.08);
 
-    // Tall perked left ear
+    // Broad tall upright left ear
     final leftEar = Path()
-      ..moveTo(-w * 0.19, -h * 0.08)
-      ..lineTo(-w * 0.17, -h * 0.33)
-      ..quadraticBezierTo(-w * 0.11, -h * 0.39, -w * 0.06, -h * 0.29)
-      ..lineTo(-w * 0.05, -h * 0.08)
+      ..moveTo(-w * 0.215, -h * 0.10)
+      ..lineTo(-w * 0.19, -h * 0.36)
+      ..quadraticBezierTo(-w * 0.115, -h * 0.39, -w * 0.065, -h * 0.295)
+      ..lineTo(-w * 0.055, -h * 0.10)
       ..close();
     canvas.drawPath(leftEar, fill);
 
-    // Playful bent/flopped right ear tip
+    // Energetic bent/flopped broad right ear
     final rightEar = Path()
-      ..moveTo(w * 0.05, -h * 0.08)
-      ..lineTo(w * 0.09, -h * 0.28)
-      ..lineTo(w * 0.24, -h * 0.24)
-      ..quadraticBezierTo(w * 0.27, -h * 0.20, w * 0.21, -h * 0.16)
-      ..lineTo(w * 0.14, -h * 0.19)
-      ..lineTo(w * 0.17, -h * 0.08)
+      ..moveTo(w * 0.06, -h * 0.10)
+      ..lineTo(w * 0.095, -h * 0.31)
+      ..lineTo(w * 0.265, -h * 0.26)
+      ..quadraticBezierTo(w * 0.295, -h * 0.21, w * 0.235, -h * 0.165)
+      ..lineTo(w * 0.16, -h * 0.195)
+      ..lineTo(w * 0.19, -h * 0.10)
       ..close();
     canvas.drawPath(rightEar, fill);
 
-    // Sleek geometric head
+    // Crisp boxy geometric head
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset.zero,
-          width: w * 0.44,
-          height: h * 0.27,
+          width: w * 0.46,
+          height: h * 0.265,
         ),
-        Radius.circular(w * 0.07),
+        Radius.circular(w * 0.038),
       ),
       fill,
     );
 
-    // Jaunty angled knight/page beret brim tilted across forehead
+    // Jaunty angled knight/page beret brim across forehead
     final cap = Path()
-      ..moveTo(-w * 0.24, -h * 0.10)
-      ..lineTo(-w * 0.18, -h * 0.20)
-      ..lineTo(w * 0.22, -h * 0.15)
-      ..lineTo(w * 0.24, -h * 0.06)
+      ..moveTo(-w * 0.25, -h * 0.105)
+      ..lineTo(-w * 0.185, -h * 0.215)
+      ..lineTo(w * 0.23, -h * 0.16)
+      ..lineTo(w * 0.25, -h * 0.065)
       ..close();
+    cutStroke.strokeWidth = (w * 0.022).clamp(0.75, 1.5);
+    canvas.drawPath(cap, cutStroke);
     canvas.drawPath(cap, fill);
-    cutStroke.strokeWidth = (w * 0.022).clamp(0.7, 1.5);
-    canvas.drawLine(Offset(-w * 0.22, -h * 0.095), Offset(w * 0.22, -h * 0.06), cutStroke);
-    // Tiny diamond cap pin cutout
+    canvas.drawLine(
+        Offset(-w * 0.235, -h * 0.10), Offset(w * 0.235, -h * 0.065), cutStroke);
     final pin = Path()
-      ..moveTo(-w * 0.10, -h * 0.175)
-      ..lineTo(-w * 0.065, -h * 0.142)
-      ..lineTo(-w * 0.10, -h * 0.112)
-      ..lineTo(-w * 0.135, -h * 0.142)
+      ..moveTo(-w * 0.10, -h * 0.185)
+      ..lineTo(-w * 0.062, -h * 0.15)
+      ..lineTo(-w * 0.10, -h * 0.118)
+      ..lineTo(-w * 0.138, -h * 0.15)
       ..close();
     canvas.drawPath(pin, cut);
 
-    // Left sparkling 4-point star eye
-    _drawStarEye(canvas, Offset(-w * 0.095, h * 0.012), w * 0.056, h * 0.050, cut);
+    // Left big card-back oval-star eye
+    _drawCardBackStarEye(
+      canvas,
+      Offset(-w * 0.102, h * 0.012),
+      w * 0.060,
+      h * 0.062,
+      cut,
+      fill,
+    );
 
-    // Right playful winking chevron eye
+    // Right bold winking chevron eye
     final wink = Path()
-      ..moveTo(w * 0.045, h * 0.024)
-      ..lineTo(w * 0.105, -h * 0.012)
-      ..lineTo(w * 0.16, h * 0.024);
-    cutStroke.strokeWidth = (w * 0.028).clamp(0.9, 2.0);
+      ..moveTo(w * 0.042, h * 0.028)
+      ..lineTo(w * 0.112, -h * 0.016)
+      ..lineTo(w * 0.178, h * 0.028);
+    cutStroke.strokeWidth = (w * 0.030).clamp(0.95, 2.2);
     canvas.drawPath(wink, cutStroke);
 
     // Cheeky smirk slash
-    cutStroke.strokeWidth = (w * 0.020).clamp(0.7, 1.4);
-    canvas.drawLine(Offset(-w * 0.03, h * 0.088), Offset(w * 0.06, h * 0.072), cutStroke);
+    cutStroke.strokeWidth = (w * 0.022).clamp(0.75, 1.5);
+    canvas.drawLine(
+        Offset(-w * 0.03, h * 0.092), Offset(w * 0.075, h * 0.074), cutStroke);
 
     canvas.restore();
-
-    // 3. Diagonal knight sash + diamond cravat pin cutout
-    cutStroke.strokeWidth = (w * 0.034).clamp(1.2, 2.6);
-    canvas.drawLine(Offset(w * 0.45, h * 1.03), Offset(w * 0.85, h * 0.78), cutStroke);
-    final cravat = Path()
-      ..moveTo(w * 0.67, h * 0.82)
-      ..lineTo(w * 0.73, h * 0.90)
-      ..lineTo(w * 0.67, h * 0.99)
-      ..lineTo(w * 0.61, h * 0.90)
-      ..close();
-    canvas.drawPath(cravat, cut);
   }
 
   @override

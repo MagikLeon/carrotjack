@@ -1114,17 +1114,18 @@ void main() {
         await tester.runAsync(() => _loadPreviewFonts());
 
         final rowPlain = [
+          ('A · 王牌 (黑桃)', const PlayingCard(id: 'fa_s', suit: CardSuit.spade, rank: CardRank.ace)),
+          ('A · 王牌 (方片)', const PlayingCard(id: 'fa_d', suit: CardSuit.diamond, rank: CardRank.ace)),
           ('J · 侍从兔 (黑桃)', const PlayingCard(id: 'fj_s', suit: CardSuit.spade, rank: CardRank.jack)),
           ('Q · 王后兔 (红桃)', const PlayingCard(id: 'fq_h', suit: CardSuit.heart, rank: CardRank.queen)),
           ('K · 国王兔 (黑桃)', const PlayingCard(id: 'fk_s', suit: CardSuit.spade, rank: CardRank.king)),
-          ('K · 国王兔 (方片)', const PlayingCard(id: 'fk_d', suit: CardSuit.diamond, rank: CardRank.king)),
-          ('10 · 普通数字牌对比', const PlayingCard(id: 'fn_10', suit: CardSuit.club, rank: CardRank.ten)),
+          ('10 · 普通牌对比', const PlayingCard(id: 'fn_10', suit: CardSuit.club, rank: CardRank.ten)),
         ];
         final rowEnch = [
           ('黄金 × K', const PlayingCard(id: 'fe_g', suit: CardSuit.heart, rank: CardRank.king, enchantment: CardEnchantment.gold)),
-          ('回溯 × J', const PlayingCard(id: 'fe_r', suit: CardSuit.spade, rank: CardRank.jack, enchantment: CardEnchantment.retrospect)),
+          ('回溯 × A', const PlayingCard(id: 'fe_r', suit: CardSuit.spade, rank: CardRank.ace, enchantment: CardEnchantment.retrospect)),
           ('多彩 × Q', const PlayingCard(id: 'fe_m', suit: CardSuit.heart, rank: CardRank.queen, enchantment: CardEnchantment.multicolor)),
-          ('王国 × K', const PlayingCard(id: 'fe_k', suit: CardSuit.club, rank: CardRank.king, enchantment: CardEnchantment.kingdom)),
+          ('王国 × J', const PlayingCard(id: 'fe_k', suit: CardSuit.club, rank: CardRank.jack, enchantment: CardEnchantment.kingdom)),
         ];
 
         await tester.pumpWidget(
@@ -1143,7 +1144,7 @@ void main() {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Text(
-                          '肖像牌（J / Q / K）终末地萝卜兔剪影实测对比',
+                          '王牌（A）与肖像牌（J / Q / K）卡面实测对比',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
