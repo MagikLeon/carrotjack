@@ -23,7 +23,7 @@
 ## 布局与动画
 
 10. **`Stack` 中排序的 `AnimatedPositioned` 必须保持为直接子节点且带稳定 `ValueKey`**：例如 `HomeScreen` 的旋转轮盘若在 `AnimatedPositioned` 外再包 `Builder`，会触发 `ParentDataWidget` 断言；若缺少稳定 `ValueKey`，改变 Z 轴顺序时 Flutter 会把动画错配给其他卡片导致乱飞。
-11. **四角牌堆与 15 张满牌极限留白**：四席手牌区、1:1 四角牌堆以及发牌飞行/翻面/弃置动画统一由 `TabletopBoard.build` 内的单源 `Rect` 与 `_resolveSeatCardGeometry` 驱动（`sidePad / sideVertPad` 动态分配留白）。调整卡宽、边距或牌堆尺寸后，必须重跑 `test/layout_stress_test.dart` 并查看 `stress_15cards_800x360.png` 与 `stress_15cards_915x412.png`。
+11. **四角牌堆、15 张满牌极限留白与平板大屏几何坑**：四席手牌区、1:1 四角牌堆以及发牌飞行/翻面/弃置动画统一由 `TabletopBoard.build` 内的单源 `Rect` 与 `_resolveSeatCardGeometry` 驱动（`sidePad / sideVertPad` 动态分配留白）。调整卡宽、边距、表盘或牌堆尺寸后，必须重跑 `test/layout_stress_test.dart` 并同时核对手机（`stress_15cards_800x360.png`、`stress_15cards_915x412.png`）与平板（`tablet_15cards_1280x800.png`、`tablet_15cards_1024x768.png`）截图；切记中心表盘 `centerY` 必须取上下手牌真实净空中点 `(topZoneBottom + bottomZoneTop) / 2`（不可用被 clamp 截断的高度从顶部下推），且席位铭牌/牌堆须直接锚定各自手牌托盘边缘、左右托盘不可拉满全高，避免平板大屏下表盘偏上或铭牌/牌堆与手牌脱节。
 12. **卡背统一 `BoxFit.fill`**：全项目卡背出现于 3 处——`_CardBack`（`playing_card_widget.dart`）、四角牌堆（`tabletop_board.dart`）、商店底栏牌库缩略卡（`match_screen.dart`）。若改回 `BoxFit.cover`，两套不同比例卡背会再次出现裁切问题（另 `wushu_icon.dart` 的 `EnchantmentIconWidget` 将附术图用作小缩略图标，采用 `BoxFit.cover`，不要混淆）。
 13. **不要在 `PlayingCardWidget` 上依赖 `selected: true` 做纯展示高亮**：该属性自带粗黑框与额外 1.05 倍缩放，在首页等展示场景会显得厚重，应像 `_HeroCardStage` 一样使用外部阴影与导轨指示。
 14. **席位状态防剧透必须统一走 `resolveSeatStatus`**：引擎在 15 牌上限自动停牌或爆牌时会同步改写 `PlayerState.stood`，而 `VisualSeatSnapshot` 仅含 `busted` 不含 `stood`，且 `_executeStepReveal()` 会重置 `stepDecision`。因此 UI 推导 `effectiveStood` 时必须同时抑制 `isPendingSelfBust` 与 `isPlayingSelfDrawBatch`（牌桌浮层、中心表盘与右栏统一复用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`），避免爆牌/15 牌落地前提前闪现「停牌」或已停牌席位触发反应时闪烁。
