@@ -11,10 +11,10 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 - **`lib/engine/`（纯 Dart，无 Flutter 依赖）**：通过密封类 `GameAction`（`lib/engine/game_actions.dart`）驱动 `GameEngine.dispatch()`，每次返回不可变的新 `GameState`，配合手工 JSON 编解码（`lib/engine/serialization/engine_json.dart`）与视角防泄密投影（`lib/engine/projection/state_projector.dart`）供单机与联机服务端共用。
 - **`lib/multiplayer/`（共享协议与权威房间服务）**：`models/`、`protocol/` 与 `server/`（`RoomActor`、`RoomManager`、`WsRoomServer`）保持纯 Dart 零第三方依赖，同一套权威 WebSocket 房间服务既可直接内嵌于局域网房主 App 的 `dart:io` 进程，也可由 `bin/wushu_server.dart` / `server/Dockerfile` 独立部署至公网；`client/mp_client.dart` 封装跨端 `web_socket_channel` 与退避重连，`lan/lan_discovery.dart` 负责 UDP 局域网房间广播与发现。
 - **`lib/state/`（Riverpod 状态层）**：
-  - `match_controller.dart` + `match_view_state.dart`：通过统一的 `MatchViewState`（含 `localPlayerId`、`localSeatIndex`、`phaseDeadline`、`seatPresence`、`rematchLabel`）驱动牌桌与弹窗，确保局内 UI **零单/联机分支**；远程事件复用同一套 `_pendingEvents` 播放队列，并在低倍速滞后时自动临时加速追帧。
+  - `match_controller.dart` + `match_view_state.dart`：通过统一的 `MatchViewState`（含 `localPlayerId`、`localSeatIndex`、`phaseDeadline`、`seatPresence`、`rematchLabel`）驱动牌桌与弹窗，确保局内 UI **零单/联机分支**；远程事件复用同一套 `_pendingEvents` 播放队列，并在网络抖动/积压时自动临时加速追帧。
   - `multiplayer_controller.dart` + `player_profile_provider.dart`：托管局域网建房/扫描、公网房间码连接、本地 `deviceToken`/昵称持久化及外层 `connectionStatusProvider`（单机恒为 `connected`，使 `ConnectionOverlay` 零开销隐身）。
   - `AppSettingsNotifier` 管理 AI 难度、震动、音效开关，以及双轨解耦的「AI 极速演算（`fastAi`）」与「动画速率（`animationSpeed`）」。
-- **`lib/state/animation_timings.dart`（纯 Dart 时长真源）**：定义 `AnimationSpeed`（`0.5x / 1x / 2x`，默认 `1x`）与 `MatchAnimationTimings`，供 `MatchController`、`TabletopBoard` 与 `MatchScreen` 共用。
+- **`lib/state/animation_timings.dart`（纯 Dart 时长真源）**：`AnimationSpeed`（`0.5x / 1x / 2x`，默认 `1x`）定义在纯 Dart `lib/engine/config/game_balance_config.dart` 并由此文件重新导出（保证云端纯 Dart 服务端 `RoomConfig` / `RoomActor` 零 `lib/state/` 依赖共享）；本文件定义 `MatchAnimationTimings`，供 `MatchController`、`TabletopBoard` 与 `MatchScreen` 共用。
 - **`lib/audio/sound_service.dart`**：封装 `audioplayers` 4 路 `PlayerMode.lowLatency` 轮询播放池（`assets/audio/*.wav`），叠加触发不互相吞音。
 
 ## 2. 回合与商店生命周期
@@ -37,6 +37,6 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 
 ## 5. 对局动画速率与安全余量
 
-- **双轨解耦**：`fastAi` 仅作用于 3 处纯 AI 思考/后台购物停顿（`resolvingStep` AI 盘中交互 `60/240ms`、`stepDecision` AI 决策 `60/240/420ms`、`shop` 后台购物 `30/140ms`）；全员（含人类与 AI）发牌、指针、附术翻面、删牌、事件停留与牌桌微动画统一由 `animationSpeed` 驱动，不再区分 `isHuman` 停留差异。
+- **双轨解耦与联机房主统控**：`fastAi` 仅作用于单机 3 处纯 AI 思考/后台购物停顿（`resolvingStep` AI 盘中交互 `60/240ms`、`stepDecision` AI 决策 `60/240/420ms`、`shop` 后台购物 `30/140ms`）；全员（含人类与 AI）发牌、指针、附术翻面、删牌、事件停留与牌桌微动画统一由 `animationSpeed` 驱动，不再区分 `isHuman` 停留差异。联机模式下 `animationSpeed` 由房主在房间大厅通过 `RoomConfig.animationSpeed` 统一设定，同步缩放服务端步进节拍与全员客户端播放速率，局内设置页对该项与单机专属 AI 设置锁定只读。
 - **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 连续删牌 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
 - **原速边界**：`EnchantmentClockScope`（12s 附术环境光）、`HomeScreen` 轮盘与 `EndfieldButton` 按压反馈不接入对局倍速。
