@@ -131,9 +131,15 @@ class _MultiplayerEntryScreenState
 
   Future<void> _onCreateCloudRoom() async {
     _playClick();
-    final rawUrl = _cloudUrlCtrl.text.trim();
+    final profile = ref.read(playerProfileProvider);
+    final profileNotifier = ref.read(playerProfileProvider.notifier);
+    final rawInput = _cloudUrlCtrl.text.trim();
+    final usingBuiltIn = rawInput.isEmpty && profile.hasBuiltInCloudServer;
+    final effectiveRawUrl = usingBuiltIn
+        ? profileNotifier.builtInCloudServerUrl
+        : rawInput;
     final uri = parseMultiplayerEndpointUri(
-      rawUrl,
+      effectiveRawUrl,
       defaultSecure: true,
       defaultPort: 8080,
     );
@@ -143,10 +149,10 @@ class _MultiplayerEntryScreenState
       );
       return;
     }
-    await ref.read(playerProfileProvider.notifier).setCloudServerUrl(rawUrl);
+    await profileNotifier.setCloudServerUrl(rawInput);
     final ok = await ref
         .read(multiplayerControllerProvider.notifier)
-        .createCloudRoom(wsUri: uri);
+        .createCloudRoom(wsUri: uri, maskEndpointInError: usingBuiltIn);
     if (ok) {
       await _openRoomLobby();
     }
@@ -154,10 +160,16 @@ class _MultiplayerEntryScreenState
 
   Future<void> _onJoinCloudRoom() async {
     _playClick();
-    final rawUrl = _cloudUrlCtrl.text.trim();
+    final profile = ref.read(playerProfileProvider);
+    final profileNotifier = ref.read(playerProfileProvider.notifier);
+    final rawInput = _cloudUrlCtrl.text.trim();
+    final usingBuiltIn = rawInput.isEmpty && profile.hasBuiltInCloudServer;
+    final effectiveRawUrl = usingBuiltIn
+        ? profileNotifier.builtInCloudServerUrl
+        : rawInput;
     final code = _roomCodeCtrl.text.trim().toUpperCase();
     final uri = parseMultiplayerEndpointUri(
-      rawUrl,
+      effectiveRawUrl,
       defaultSecure: true,
       defaultPort: 8080,
     );
@@ -171,10 +183,14 @@ class _MultiplayerEntryScreenState
           .showSnackBar(const SnackBar(content: Text('请输入 6 位房间码')));
       return;
     }
-    await ref.read(playerProfileProvider.notifier).setCloudServerUrl(rawUrl);
+    await profileNotifier.setCloudServerUrl(rawInput);
     final ok = await ref
         .read(multiplayerControllerProvider.notifier)
-        .joinCloudRoom(wsUri: uri, roomCode: code);
+        .joinCloudRoom(
+          wsUri: uri,
+          roomCode: code,
+          maskEndpointInError: usingBuiltIn,
+        );
     if (ok) {
       await _openRoomLobby();
     }
@@ -182,6 +198,11 @@ class _MultiplayerEntryScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<PlayerProfile>(playerProfileProvider, (previous, next) {
+      if (_cloudUrlCtrl.text.trim().isEmpty && next.cloudServerUrl.isNotEmpty) {
+        _cloudUrlCtrl.text = next.cloudServerUrl;
+      }
+    });
     final profile = ref.watch(playerProfileProvider);
     final mp = ref.watch(multiplayerControllerProvider);
 
@@ -407,7 +428,7 @@ class _MultiplayerEntryScreenState
                           ),
                           child: _tab == _EntryTab.lan
                               ? _buildLanPanel(mp)
-                              : _buildCloudPanel(mp),
+                              : _buildCloudPanel(mp, profile),
                         ),
                       ),
                     ],
@@ -620,7 +641,8 @@ class _MultiplayerEntryScreenState
     );
   }
 
-  Widget _buildCloudPanel(MultiplayerSessionState mp) {
+  Widget _buildCloudPanel(MultiplayerSessionState mp, PlayerProfile profile) {
+    final hasBuiltIn = profile.hasBuiltInCloudServer;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -648,13 +670,40 @@ class _MultiplayerEntryScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  '服务端地址 // SERVER ENDPOINT',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: EndfieldColors.textSecondary,
-                  ),
+                Row(
+                  children: [
+                    const Text(
+                      '服务端地址 // SERVER ENDPOINT',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: EndfieldColors.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (hasBuiltIn)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE6F4EA),
+                          border: Border.all(
+                            color: const Color(0xFF1E8E3E),
+                            width: 1,
+                          ),
+                        ),
+                        child: const Text(
+                          '已内置默认服 · 留空直连',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF137333),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 5),
                 SizedBox(
@@ -662,16 +711,18 @@ class _MultiplayerEntryScreenState
                   child: TextField(
                     controller: _cloudUrlCtrl,
                     style: const TextStyle(fontSize: 12),
-                    decoration: const InputDecoration(
-                      hintText: 'wss://your-domain.com 或 ws://服务器IP:8080',
+                    decoration: InputDecoration(
+                      hintText: hasBuiltIn
+                          ? '留空默认连接内置联机服（也可填入自定义 wss:// 地址）'
+                          : 'wss://your-domain.com 或 ws://服务器IP:8080',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 9,
                       ),
                       filled: true,
                       fillColor: EndfieldColors.bgPanelLight,
-                      border: OutlineInputBorder(
+                      border: const OutlineInputBorder(
                         borderRadius: BorderRadius.zero,
                       ),
                     ),

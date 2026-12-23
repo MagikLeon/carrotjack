@@ -12,6 +12,7 @@ import 'package:wushu_brawl/engine/game_actions.dart';
 import 'package:wushu_brawl/engine/game_engine.dart';
 import 'package:wushu_brawl/engine/models/game_state.dart';
 import 'package:wushu_brawl/engine/models/player_model.dart';
+import 'package:wushu_brawl/multiplayer/client/local_server_config.dart';
 import 'package:wushu_brawl/multiplayer/client/mp_client.dart';
 import 'package:wushu_brawl/multiplayer/lan/lan_discovery.dart';
 import 'package:wushu_brawl/multiplayer/models/room_models.dart';
@@ -587,6 +588,64 @@ void main() {
         expect(find.text('仅单机生效'), findsOneWidget);
         expect(find.text('房主统一控制'), findsOneWidget);
         expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('LocalServerConfig parses optional local JSON safely', () {
+      expect(
+        LocalServerConfig.parseDefaultCloudServerUrl(
+          '{"defaultCloudServerUrl": "  ws://1.2.3.4:8080  "}',
+        ),
+        'ws://1.2.3.4:8080',
+      );
+      expect(LocalServerConfig.parseDefaultCloudServerUrl('{}'), '');
+      expect(LocalServerConfig.parseDefaultCloudServerUrl('not-json'), '');
+    });
+
+    testWidgets(
+      'Cloud tab keeps input blank and shows built-in server badge without exposing endpoint',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playerProfileProvider.overrideWith(
+                () => _StubProfileNotifier(
+                  const PlayerProfile(
+                    deviceToken: 't1',
+                    nickname: '管理员',
+                    hasBuiltInCloudServer: true,
+                  ),
+                ),
+              ),
+              multiplayerControllerProvider.overrideWith(
+                () =>
+                    _StubMultiplayerController(const MultiplayerSessionState()),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const MultiplayerEntryScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('好友异地开房'));
+        await tester.pump();
+
+        expect(find.text('已内置默认服 · 留空直连'), findsOneWidget);
+        expect(
+          find.text('留空默认连接内置联机服（也可填入自定义 wss:// 地址）'),
+          findsOneWidget,
+        );
+        final endpointField = tester.widget<TextField>(
+          find.byType(TextField).first,
+        );
+        expect(endpointField.controller?.text, isEmpty);
         expect(tester.takeException(), isNull);
       },
     );

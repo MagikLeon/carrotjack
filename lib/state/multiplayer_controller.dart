@@ -227,6 +227,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
   Future<bool> createCloudRoom({
     required Uri wsUri,
     RoomConfig config = const RoomConfig(),
+    bool maskEndpointInError = false,
   }) async {
     state = state.copyWith(
       isBusy: true,
@@ -235,7 +236,11 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
     );
     await _teardownSessionOnly();
 
-    final ok = await _connectClient(mode: MultiplayerMode.cloud, uri: wsUri);
+    final ok = await _connectClient(
+      mode: MultiplayerMode.cloud,
+      uri: wsUri,
+      maskEndpointInError: maskEndpointInError,
+    );
     if (!ok) return false;
 
     if (state.room == null) {
@@ -248,6 +253,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
   Future<bool> joinCloudRoom({
     required Uri wsUri,
     required String roomCode,
+    bool maskEndpointInError = false,
   }) async {
     state = state.copyWith(
       isBusy: true,
@@ -256,7 +262,11 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
     );
     await _teardownSessionOnly();
 
-    final ok = await _connectClient(mode: MultiplayerMode.cloud, uri: wsUri);
+    final ok = await _connectClient(
+      mode: MultiplayerMode.cloud,
+      uri: wsUri,
+      maskEndpointInError: maskEndpointInError,
+    );
     if (!ok) return false;
 
     if (state.room == null) {
@@ -320,6 +330,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
     required MultiplayerMode mode,
     required Uri uri,
     String? lanHostAddress,
+    bool maskEndpointInError = false,
   }) async {
     final profile = ref.read(playerProfileProvider);
     final client = MpClient();
@@ -350,7 +361,9 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
         mode: MultiplayerMode.none,
         connectionStatus: ConnectionStatus.disconnected,
         isBusy: false,
-        errorMessage: '无法连接到服务器：$e',
+        errorMessage: maskEndpointInError
+            ? '无法连接到内置联机服务器，请检查网络或稍后重试'
+            : '无法连接到服务器：$e',
       );
       return false;
     }

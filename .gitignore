@@ -50,3 +50,4 @@ app.*.map.json
 # Project local / AI workflow
 test_screenshots/
 .plans/
+assets/config/multiplayer.local.json

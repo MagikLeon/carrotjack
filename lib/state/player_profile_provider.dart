@@ -8,27 +8,40 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../multiplayer/client/local_server_config.dart';
+
 /// Locally persisted lightweight player identity (zero login / zero database).
 class PlayerProfile {
   const PlayerProfile({
     required this.deviceToken,
     required this.nickname,
     this.cloudServerUrl = '',
+    this.hasBuiltInCloudServer = false,
   });
 
   final String deviceToken;
   final String nickname;
+
+  /// User's explicitly entered custom cloud server URL (`''` = use built-in
+  /// default silently when [hasBuiltInCloudServer] is true).
   final String cloudServerUrl;
+
+  /// Runtime-only flag indicating a private built-in cloud server URL is
+  /// bundled (never displayed in the UI or persisted to disk).
+  final bool hasBuiltInCloudServer;
 
   PlayerProfile copyWith({
     String? deviceToken,
     String? nickname,
     String? cloudServerUrl,
+    bool? hasBuiltInCloudServer,
   }) {
     return PlayerProfile(
       deviceToken: deviceToken ?? this.deviceToken,
       nickname: nickname ?? this.nickname,
       cloudServerUrl: cloudServerUrl ?? this.cloudServerUrl,
+      hasBuiltInCloudServer:
+          hasBuiltInCloudServer ?? this.hasBuiltInCloudServer,
     );
   }
 
@@ -55,6 +68,10 @@ class PlayerProfile {
 class PlayerProfileNotifier extends Notifier<PlayerProfile> {
   static const String _fileName = 'wushu_brawl_profile.json';
   bool _loaded = false;
+  String _builtInCloudServerUrl = '';
+
+  /// Private built-in cloud endpoint (used silently when the input is blank).
+  String get builtInCloudServerUrl => _builtInCloudServerUrl;
 
   @override
   PlayerProfile build() {
@@ -96,8 +113,19 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
   }
 
   Future<void> _loadFromDisk() async {
+    if (_isTestBinding) return;
+
+    _builtInCloudServerUrl =
+        await LocalServerConfig.loadDefaultCloudServerUrl();
+    final hasBuiltIn = _builtInCloudServerUrl.isNotEmpty;
+
     final file = await _profileFile();
-    if (file == null) return;
+    if (file == null) {
+      if (hasBuiltIn) {
+        state = state.copyWith(hasBuiltInCloudServer: true);
+      }
+      return;
+    }
     try {
       if (await file.exists()) {
         final raw = await file.readAsString();
@@ -107,14 +135,28 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
             Map<String, dynamic>.from(decoded),
           );
           if (parsed != null) {
-            state = parsed;
+            // Never surface the hidden built-in endpoint back into the input box.
+            final customUrl =
+                hasBuiltIn && parsed.cloudServerUrl == _builtInCloudServerUrl
+                ? ''
+                : parsed.cloudServerUrl;
+            state = parsed.copyWith(
+              cloudServerUrl: customUrl,
+              hasBuiltInCloudServer: hasBuiltIn,
+            );
             return;
           }
         }
       }
       await _saveToDisk(state);
+      if (hasBuiltIn) {
+        state = state.copyWith(hasBuiltInCloudServer: true);
+      }
     } catch (_) {
       // Keep in-memory generated profile if local storage is unavailable.
+      if (hasBuiltIn) {
+        state = state.copyWith(hasBuiltInCloudServer: true);
+      }
     }
   }
 
@@ -122,7 +164,12 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
     final file = await _profileFile();
     if (file == null) return;
     try {
-      await file.writeAsString(jsonEncode(profile.toJson()));
+      final persisted =
+          _builtInCloudServerUrl.isNotEmpty &&
+              profile.cloudServerUrl == _builtInCloudServerUrl
+          ? profile.copyWith(cloudServerUrl: '')
+          : profile;
+      await file.writeAsString(jsonEncode(persisted.toJson()));
     } catch (_) {}
   }
 
@@ -135,7 +182,12 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
   }
 
   Future<void> setCloudServerUrl(String url) async {
-    final next = state.copyWith(cloudServerUrl: url.trim());
+    final clean = url.trim();
+    final stored =
+        _builtInCloudServerUrl.isNotEmpty && clean == _builtInCloudServerUrl
+        ? ''
+        : clean;
+    final next = state.copyWith(cloudServerUrl: stored);
     state = next;
     await _saveToDisk(next);
   }
