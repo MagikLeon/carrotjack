@@ -25,6 +25,15 @@ class RoomLobbyScreen extends ConsumerStatefulWidget {
 
 class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
   bool _inMatchRoute = false;
+  bool _hasPopped = false;
+
+  void _popLobbyOnce() {
+    if (_hasPopped || !mounted) return;
+    _hasPopped = true;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
 
   void _playClick() {
     SoundService.instance.play(
@@ -123,9 +132,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     }
 
     await ref.read(multiplayerControllerProvider.notifier).leaveAndDisconnect();
-    if (mounted && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
+    _popLobbyOnce();
   }
 
   void _enterMatchScreen() {
@@ -139,6 +146,9 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
         )
         .then((_) {
           _inMatchRoute = false;
+          if (mounted && ref.read(multiplayerControllerProvider).room == null) {
+            _popLobbyOnce();
+          }
         });
   }
 
@@ -154,9 +164,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
     ) {
       if (!mounted) return;
       if (next.room == null && prev?.room != null && !_inMatchRoute) {
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
+        _popLobbyOnce();
         return;
       }
       if (next.room?.phase == RoomPhase.inMatch && !_inMatchRoute) {

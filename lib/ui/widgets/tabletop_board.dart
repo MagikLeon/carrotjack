@@ -1067,8 +1067,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   animationSpeed: widget.animationSpeed,
                   hideEmptyPlaceholder: () {
                     final s = resolveSeatStatus(human, gameState);
-                    return s != SeatStatusKind.none &&
-                        s != SeatStatusKind.eliminated;
+                    return s.showOnTabletop;
                   }(),
                   hiddenCardId: _hiddenCardIdFor(human.id),
                   stagedCardId: _pendingRetrospectCardFor(human)?.id,
@@ -1193,10 +1192,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               (leftAi, leftHandRect.shift(Offset(tableLeft, tableTop))),
               (rightAi, rightHandRect.shift(Offset(tableLeft, tableTop))),
             ])
-              if (resolveSeatStatus(seatPlayer, gameState) !=
-                      SeatStatusKind.none &&
-                  resolveSeatStatus(seatPlayer, gameState) !=
-                      SeatStatusKind.eliminated)
+              if (resolveSeatStatus(seatPlayer, gameState).showOnTabletop)
                 Positioned(
                   left: handRect.center.dx - 42 * uiScale,
                   top: handRect.center.dy - 14 * uiScale,
@@ -3247,7 +3243,29 @@ class _AdaptiveStackedHand extends StatelessWidget {
 }
 
 /// Shared seat status taxonomy across TabletopBoard, center dial, and right roster.
-enum SeatStatusKind { none, eliminated, bust, stand, decided, draw }
+enum SeatStatusKind {
+  none,
+  eliminated,
+  bust,
+  stand,
+  decided,
+  draw,
+  shopReady,
+  shopPreparing;
+
+  /// Whether this status renders an upright badge centered over the player's
+  /// tabletop hand tray (hidden for neutral idle/preparing/eliminated states).
+  bool get showOnTabletop => switch (this) {
+    SeatStatusKind.none ||
+    SeatStatusKind.eliminated ||
+    SeatStatusKind.shopPreparing => false,
+    SeatStatusKind.bust ||
+    SeatStatusKind.stand ||
+    SeatStatusKind.decided ||
+    SeatStatusKind.draw ||
+    SeatStatusKind.shopReady => true,
+  };
+}
 
 /// Visual style definition for a [SeatStatusKind] badge/chip.
 class SeatStatusStyle {
@@ -3272,6 +3290,11 @@ class SeatStatusStyle {
 /// 15-card auto-stands during active event playback.
 SeatStatusKind resolveSeatStatus(PlayerState player, GameState gameState) {
   if (!player.isAlive) return SeatStatusKind.eliminated;
+  if (gameState.phase == GamePhase.shop) {
+    return (player.shopState?.ready ?? false)
+        ? SeatStatusKind.shopReady
+        : SeatStatusKind.shopPreparing;
+  }
 
   final snap = gameState.playbackSeatSnapshots[player.id];
   final effectiveBusted = snap?.busted ?? player.busted;
@@ -3330,6 +3353,20 @@ SeatStatusStyle seatStatusStyle(SeatStatusKind status) {
         fg: Colors.white,
         icon: Icons.check_circle_outline,
       ),
+    SeatStatusKind.shopReady => const SeatStatusStyle(
+        label: '已就绪',
+        bg: EndfieldColors.emerald,
+        border: EndfieldColors.ink,
+        fg: Colors.white,
+        icon: Icons.check_circle_outline,
+      ),
+    SeatStatusKind.shopPreparing => const SeatStatusStyle(
+        label: '准备中',
+        bg: EndfieldColors.bgSubtle,
+        border: Colors.transparent,
+        fg: EndfieldColors.textSecondary,
+        showBorder: false,
+      ),
     SeatStatusKind.eliminated => const SeatStatusStyle(
         label: '已淘汰',
         bg: Color(0xFF232930),
@@ -3361,7 +3398,7 @@ class _SeatStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (status == SeatStatusKind.none || status == SeatStatusKind.eliminated) {
+    if (!status.showOnTabletop) {
       return const SizedBox.shrink();
     }
 

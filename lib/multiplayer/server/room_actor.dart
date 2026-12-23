@@ -26,6 +26,7 @@ class RoomTimingConfig {
     this.aiInteractionDelayMs = 240,
     this.aiShopStepDelayMs = 120,
     this.timeoutScale = 1.0,
+    this.useAccurateEventPlayback = true,
   });
 
   static const RoomTimingConfig standard = RoomTimingConfig();
@@ -39,6 +40,7 @@ class RoomTimingConfig {
     aiInteractionDelayMs: 10,
     aiShopStepDelayMs: 8,
     timeoutScale: 0.015,
+    useAccurateEventPlayback: false,
   );
 
   final int dealStepIntervalMs;
@@ -51,6 +53,10 @@ class RoomTimingConfig {
 
   /// Multiplier applied to [TurnTimerPreset] seconds (1.0 in production).
   final double timeoutScale;
+
+  /// When true (production), server pacing mirrors exact per-event client
+  /// animation durations so blessing-heavy draws never outrun client playback.
+  final bool useAccurateEventPlayback;
 
   Duration scaleTimeoutSeconds(int seconds) {
     final ms = max(30, (seconds * 1000 * timeoutScale).round());
@@ -381,7 +387,7 @@ class RoomActor {
     _broadcastRoomSnapshot();
     _syncPhaseDeadline(broadcastOnChange: false);
     _broadcastMatchUpdate(events: initialEvents);
-    _scheduleServerPump(lastEventCount: initialEvents.length);
+    _scheduleServerPump(lastEvents: initialEvents);
     return null;
   }
 
@@ -508,7 +514,7 @@ class RoomActor {
 
     _syncPhaseDeadline(broadcastOnChange: false);
     _broadcastMatchUpdate(events: events);
-    _scheduleServerPump(lastEventCount: events.length);
+    _scheduleServerPump(lastEvents: events);
   }
 
   // ===========================================================================
@@ -518,7 +524,53 @@ class RoomActor {
   int _scaleBeatMs(int baseMs) =>
       max(8, (baseMs / _config.animationSpeed.multiplier).round());
 
-  void _scheduleServerPump({int lastEventCount = 0}) {
+  /// Mirrors `MatchController._durationMsForEvent` so server step pacing stays
+  /// synchronized with client playback even when many blessings chain together.
+  int _clientEventDurationMs(TriggerEvent ev) {
+    if (ev.subjectCardId != null &&
+        (ev.enchantment == CardEnchantment.gold ||
+            ev.enchantment == CardEnchantment.kingdom)) {
+      return _scaleBeatMs(960) + 30;
+    }
+    if (ev.discardedCard != null) {
+      return _scaleBeatMs(520) + 30;
+    }
+    if (ev.removedCardIds.isNotEmpty) {
+      final count = max(1, ev.removedCardIds.length);
+      return _scaleBeatMs(440) + (count - 1) * _scaleBeatMs(170) + 30;
+    }
+    return switch (ev.timing) {
+      TriggerTiming.cardDraw => _scaleBeatMs(270) + 30,
+      TriggerTiming.bustPrevention => _scaleBeatMs(820),
+      TriggerTiming.bust => _scaleBeatMs(640),
+      TriggerTiming.roundStart ||
+      TriggerTiming.drawEffect ||
+      TriggerTiming.settlement ||
+      TriggerTiming.shop => _scaleBeatMs(660),
+    };
+  }
+
+  int _delayForStep({
+    required int baseMs,
+    required List<TriggerEvent> lastEvents,
+    int postBatchBreathMs = 140,
+  }) {
+    final scaledBase = _scaleBeatMs(baseMs);
+    if (lastEvents.isEmpty) return scaledBase;
+    if (!timing.useAccurateEventPlayback) {
+      final extra = lastEvents.length > 1
+          ? (lastEvents.length - 1) * _scaleBeatMs(timing.extraEventBeatMs)
+          : 0;
+      return scaledBase + extra;
+    }
+    int batchMs = 0;
+    for (final ev in lastEvents) {
+      batchMs += _clientEventDurationMs(ev);
+    }
+    return max(scaledBase, batchMs + _scaleBeatMs(postBatchBreathMs));
+  }
+
+  void _scheduleServerPump({List<TriggerEvent> lastEvents = const []}) {
     _pumpTimer?.cancel();
     _pumpTimer = null;
     if (_disposed || _phase != RoomPhase.inMatch) return;
@@ -526,9 +578,6 @@ class RoomActor {
     if (engine == null) return;
 
     final s = engine.state;
-    final extraWaitMs = lastEventCount > 1
-        ? (lastEventCount - 1) * _scaleBeatMs(timing.extraEventBeatMs)
-        : 0;
 
     switch (s.phase) {
       case GamePhase.resolvingStep:
@@ -538,8 +587,11 @@ class RoomActor {
         if (aiPending.isNotEmpty) {
           _pumpTimer = Timer(
             Duration(
-              milliseconds:
-                  _scaleBeatMs(timing.aiInteractionDelayMs) + extraWaitMs,
+              milliseconds: _delayForStep(
+                baseMs: timing.aiInteractionDelayMs,
+                lastEvents: lastEvents,
+                postBatchBreathMs: 100,
+              ),
             ),
             () {
               final cur = _engine;
@@ -573,8 +625,11 @@ class RoomActor {
         if (s.revealDrawQueue.isNotEmpty) {
           _pumpTimer = Timer(
             Duration(
-              milliseconds:
-                  _scaleBeatMs(timing.dealStepIntervalMs) + extraWaitMs,
+              milliseconds: _delayForStep(
+                baseMs: timing.dealStepIntervalMs,
+                lastEvents: lastEvents,
+                postBatchBreathMs: 140,
+              ),
             ),
             () {
               final cur = _engine;
@@ -596,9 +651,13 @@ class RoomActor {
         return;
 
       case GamePhase.settlingEffects:
-        final delayMs = s.settleQueue.isNotEmpty
-            ? _scaleBeatMs(timing.settleStepIntervalMs) + extraWaitMs
-            : _scaleBeatMs(timing.settlementFinalBeatMs) + extraWaitMs;
+        final delayMs = _delayForStep(
+          baseMs: s.settleQueue.isNotEmpty
+              ? timing.settleStepIntervalMs
+              : timing.settlementFinalBeatMs,
+          lastEvents: lastEvents,
+          postBatchBreathMs: 120,
+        );
         _pumpTimer = Timer(Duration(milliseconds: delayMs), () {
           final cur = _engine;
           if (cur == null ||

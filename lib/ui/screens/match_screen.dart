@@ -878,9 +878,6 @@ class _RosterRow extends StatelessWidget {
     final status = resolveSeatStatus(player, gameState);
     final statusStyle = seatStatusStyle(status);
     final isOffline = player.isAlive && presence == SeatPresence.offline;
-    final isShopReady = player.isAlive &&
-        gameState.phase == GamePhase.shop &&
-        (player.shopState?.ready ?? false);
 
     final String chipLabel;
     final Color rosterTint;
@@ -889,17 +886,13 @@ class _RosterRow extends StatelessWidget {
       chipLabel = '离线';
       rosterTint = EndfieldColors.magenta;
       rosterFg = EndfieldColors.magenta;
-    } else if (isShopReady) {
-      chipLabel = '已就绪';
-      rosterTint = EndfieldColors.emerald;
-      rosterFg = EndfieldColors.emerald;
     } else {
       chipLabel = statusStyle.label;
       final pair = switch (status) {
         SeatStatusKind.bust => (EndfieldColors.magenta, EndfieldColors.magenta),
         SeatStatusKind.stand => (EndfieldColors.ink, EndfieldColors.ink),
         SeatStatusKind.draw => (EndfieldColors.yellowDark, EndfieldColors.ink),
-        SeatStatusKind.decided => (
+        SeatStatusKind.decided || SeatStatusKind.shopReady => (
             EndfieldColors.emerald,
             EndfieldColors.emerald,
           ),
@@ -907,7 +900,7 @@ class _RosterRow extends StatelessWidget {
             const Color(0xFF232930),
             const Color(0xFF232930),
           ),
-        SeatStatusKind.none => (
+        SeatStatusKind.none || SeatStatusKind.shopPreparing => (
             EndfieldColors.textSecondary,
             EndfieldColors.textSecondary,
           ),

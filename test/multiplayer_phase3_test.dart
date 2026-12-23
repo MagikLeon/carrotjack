@@ -44,6 +44,19 @@ class _StubMultiplayerController extends MultiplayerController {
 
   @override
   Future<void> stopLanScan() async {}
+
+  @override
+  Future<void> leaveAndDisconnect() async {
+    state = state.copyWith(
+      mode: MultiplayerMode.none,
+      connectionStatus: ConnectionStatus.disconnected,
+      clearLocalPlayerId: true,
+      clearRoom: true,
+      clearLanHostAddress: true,
+      isBusy: false,
+      clearErrorMessage: true,
+    );
+  }
 }
 
 class _StubProfileNotifier extends PlayerProfileNotifier {
@@ -525,10 +538,22 @@ void main() {
         expect(find.textContaining('后自动进入商店'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // 3. Shop overlay closes cleanly to tabletop once local player is ready
+        // 3. Shop overlay closes cleanly to tabletop once local player is ready;
+        //    tabletop & roster show 已就绪 for ready seats and 准备中 (roster only)
+        //    for unready seats, clearing any stale 停牌 / 爆牌 flags.
+        //    Note: p1 is eliminated in this fixture (shopState == null).
         final shopPlayers = [...afterP0.players];
         shopPlayers[0] = shopPlayers[0].copyWith(
+          stood: true,
           shopState: shopPlayers[0].shopState!.copyWith(ready: true),
+        );
+        shopPlayers[2] = shopPlayers[2].copyWith(
+          busted: true,
+          shopState: shopPlayers[2].shopState!.copyWith(ready: true),
+        );
+        shopPlayers[3] = shopPlayers[3].copyWith(
+          stood: true,
+          shopState: shopPlayers[3].shopState!.copyWith(ready: false),
         );
         final shopReadyState = afterP0.copyWith(players: shopPlayers);
         await tester.pumpWidget(
@@ -562,6 +587,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('巫术商店 // SHOP'), findsNothing);
         expect(find.text('已就绪 · 等待其他玩家购物...'), findsOneWidget);
+        expect(find.text('停牌'), findsNothing);
+        expect(find.text('爆牌'), findsNothing);
+        // 2 ready alive players (p0, p2) -> 2 on tabletop + 2 on roster = 4 total
+        expect(find.text('已就绪'), findsNWidgets(4));
+        // 1 unready alive player (p3) -> 0 on tabletop + 1 on roster = 1 total
+        expect(find.text('准备中'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // 4. RulesSettingsScreen clearly labels AI difficulty, fastAi, and animation speed as host-managed
@@ -646,6 +677,106 @@ void main() {
           find.byType(TextField).first,
         );
         expect(endpointField.controller?.text, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Leaving RoomLobbyScreen pops only once back to MultiplayerEntryScreen',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final navKey = GlobalKey<NavigatorState>();
+        final lobbyState = MultiplayerSessionState(
+          mode: MultiplayerMode.cloud,
+          connectionStatus: ConnectionStatus.connected,
+          localPlayerId: 'p0',
+          room: const RoomSnapshot(
+            roomCode: 'K7M9P2',
+            phase: RoomPhase.lobby,
+            hostPlayerId: 'p0',
+            config: RoomConfig(),
+            seats: [
+              RoomSeat(
+                seatIndex: 0,
+                playerId: 'p0',
+                name: '管理员',
+                seatType: SeatType.human,
+                presence: SeatPresence.online,
+                isHost: true,
+                ready: true,
+              ),
+              RoomSeat(
+                seatIndex: 1,
+                playerId: 'ai_1',
+                name: '卡兹戴尔巫师',
+                seatType: SeatType.ai,
+                presence: SeatPresence.online,
+                isHost: false,
+                ready: true,
+              ),
+              RoomSeat(
+                seatIndex: 2,
+                playerId: 'ai_2',
+                name: '佩丽卡助手',
+                seatType: SeatType.ai,
+                presence: SeatPresence.online,
+                isHost: false,
+                ready: true,
+              ),
+              RoomSeat(
+                seatIndex: 3,
+                playerId: 'ai_3',
+                name: '罗德岛书记',
+                seatType: SeatType.ai,
+                presence: SeatPresence.online,
+                isHost: false,
+                ready: true,
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playerProfileProvider.overrideWith(
+                () => _StubProfileNotifier(
+                  const PlayerProfile(deviceToken: 't1', nickname: '管理员'),
+                ),
+              ),
+              multiplayerControllerProvider.overrideWith(
+                () => _StubMultiplayerController(lobbyState),
+              ),
+            ],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              theme: buildEndfieldTheme(),
+              home: const Scaffold(body: Center(child: Text('HOME_SENTINEL'))),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Push MultiplayerEntryScreen -> RoomLobbyScreen (same stack as real app)
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const MultiplayerEntryScreen(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(builder: (_) => const RoomLobbyScreen()),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('退出房间'), findsOneWidget);
+
+        // Tap 退出房间 -> must pop ONCE to MultiplayerEntryScreen, NOT Home!
+        await tester.tap(find.text('退出房间'));
+        await tester.pumpAndSettle();
+        expect(find.text('联机对战 // MULTIPLAYER LINK'), findsOneWidget);
+        expect(find.text('HOME_SENTINEL'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

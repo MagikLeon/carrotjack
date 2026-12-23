@@ -461,12 +461,12 @@ class MatchController extends Notifier<GameState?> {
         if (latest == null) return;
 
         // Use the room host's authoritative animation speed; only accelerate if a
-        // sudden burst of network events causes a backlog.
+        // severe network burst causes a multi-step backlog or the match has
+        // already crossed into settlement / shop / matchOver.
         final baseSpeed =
             ref.read(matchUiMetaProvider).animationSpeedOverride ??
                 ref.read(appSettingsProvider).animationSpeed;
-        final needCatchUp = _pendingEvents.length >= 3 ||
-            latest.phase == GamePhase.stepDecision ||
+        final needCatchUp = _pendingEvents.length >= 10 ||
             latest.phase == GamePhase.shop ||
             latest.phase == GamePhase.roundSettlement ||
             latest.phase == GamePhase.matchOver;
