@@ -333,6 +333,13 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   value: settings.sfxEnabled,
                                   onChanged: notifier.setSfx,
                                 ),
+                                const SizedBox(height: 4),
+                                _switchRow(
+                                  title: '表盘数字血量徽章',
+                                  subtitle: '在中心表盘各扇区左上角显示精确 ♥ 数值（关闭时保留 10 格弧形血槽）',
+                                  value: settings.showDialHpBadge,
+                                  onChanged: notifier.setShowDialHpBadge,
+                                ),
                               ],
                             ),
                           ),

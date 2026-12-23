@@ -46,9 +46,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
     final state = viewState.gameState;
     final human = viewState.localPlayer;
+    final settings = ref.watch(appSettingsProvider);
     final animationSpeed =
-        viewState.animationSpeedOverride ??
-        ref.watch(appSettingsProvider).animationSpeed;
+        viewState.animationSpeedOverride ?? settings.animationSpeed;
     final roundDmg = state.config.damageForRound(state.roundNumber);
     final canAct = state.phase == GamePhase.stepDecision &&
         state.activePlaybackEvent == null &&
@@ -370,6 +370,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                   animationSpeed: animationSpeed,
                                   localSeatIndex: viewState.localSeatIndex,
                                   localPlayerId: viewState.localPlayerId,
+                                  showDialHpBadge: settings.showDialHpBadge,
                                 ),
                               ),
                               SizedBox(width: 8 * uiScale),
@@ -968,35 +969,37 @@ class _RosterRow extends StatelessWidget {
                       ],
                     ),
                     SizedBox(height: 1.5 * s),
-                    Row(
-                      children: [
-                        Text(
-                          '♥${player.hp}',
-                          style: TextStyle(
-                            fontSize: 9 * s,
-                            fontWeight: FontWeight.w900,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _rosterStat(
+                            icon: Icons.favorite,
+                            value: '${player.hp}',
                             color: EndfieldColors.magenta,
+                            fontWeight: FontWeight.w900,
+                            scale: s,
                           ),
-                        ),
-                        SizedBox(width: 5 * s),
-                        Text(
-                          '金${player.gold}',
-                          style: TextStyle(
-                            fontSize: 9 * s,
-                            fontWeight: FontWeight.w800,
+                          SizedBox(width: 6 * s),
+                          _rosterStat(
+                            icon: Icons.monetization_on,
+                            value: '${player.gold}',
                             color: EndfieldColors.gold,
+                            fontWeight: FontWeight.w800,
+                            scale: s,
                           ),
-                        ),
-                        SizedBox(width: 5 * s),
-                        Text(
-                          '祝${player.blessings.length}',
-                          style: TextStyle(
-                            fontSize: 9 * s,
-                            fontWeight: FontWeight.w700,
+                          SizedBox(width: 6 * s),
+                          _rosterStat(
+                            icon: Icons.auto_awesome,
+                            value: '${player.blessings.length}',
                             color: EndfieldColors.textSecondary,
+                            fontWeight: FontWeight.w700,
+                            scale: s,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1025,6 +1028,31 @@ class _RosterRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  static Widget _rosterStat({
+    required IconData icon,
+    required String value,
+    required Color color,
+    required FontWeight fontWeight,
+    required double scale,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 9.5 * scale, color: color),
+        SizedBox(width: 1.5 * scale),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 9 * scale,
+            fontWeight: fontWeight,
+            color: color,
+            height: 1.05,
+          ),
+        ),
+      ],
     );
   }
 }

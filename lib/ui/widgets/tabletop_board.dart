@@ -23,6 +23,7 @@ class TabletopBoard extends StatefulWidget {
     this.animationSpeed = AnimationSpeed.normal,
     this.localSeatIndex = 0,
     this.localPlayerId,
+    this.showDialHpBadge = false,
   });
 
   final GameState gameState;
@@ -33,6 +34,10 @@ class TabletopBoard extends StatefulWidget {
 
   /// Optional explicit local viewer player ID (falls back to seat at [localSeatIndex]).
   final String? localPlayerId;
+
+  /// Whether to render the numeric `♥N` badge on the upper-left corner of each dial score box.
+  /// Curved 10-segment HP arcs inside the dial remain visible regardless of this setting.
+  final bool showDialHpBadge;
 
   /// Maps an engine absolute seat index (0..3) to a visual tabletop slot:
   /// 0 = Bottom (local viewer), 1 = Left, 2 = Top, 3 = Right.
@@ -849,6 +854,15 @@ class _TabletopBoardState extends State<TabletopBoard>
                             leftDeckRect,
                             humanDeckRect,
                           ],
+                          seatHps: [
+                            human.isAlive ? human.hp : 0,
+                            leftAi.isAlive ? leftAi.hp : 0,
+                            topAi.isAlive ? topAi.hp : 0,
+                            rightAi.isAlive ? rightAi.hp : 0,
+                          ],
+                          seatMaxHp: gameState.config.maxHp,
+                          dangerHpThreshold: gameState.config
+                              .damageForRound(gameState.roundNumber),
                           bustPulseStrength: bustPulse,
                           bustSeatIndex: bustActive
                               ? _toVisualSlot(_activeBustSeatIndex!)
@@ -1130,7 +1144,7 @@ class _TabletopBoardState extends State<TabletopBoard>
             // 5. Central Graphite Elliptical Dial Liquid-Fill Progress Score Meters
             Positioned(
               left: centerX - 35 * dialScale,
-              top: centerY - dialRy * 0.60 - 21 * dialScale,
+              top: centerY - dialRy * 0.56 - 21 * dialScale,
               width: 70 * dialScale,
               child: _CenterScoreNode(
                 player: topAi,
@@ -1138,13 +1152,14 @@ class _TabletopBoardState extends State<TabletopBoard>
                 compact: true,
                 scale: dialScale,
                 animationSpeed: widget.animationSpeed,
+                showHpBadge: widget.showDialHpBadge,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == topAi.seatIndex,
               ),
             ),
             Positioned(
               left: centerX - 38 * dialScale,
-              top: centerY + dialRy * 0.58 - 23 * dialScale,
+              top: centerY + dialRy * 0.55 - 23 * dialScale,
               width: 76 * dialScale,
               child: _CenterScoreNode(
                 player: human,
@@ -1152,12 +1167,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                 isHuman: true,
                 scale: dialScale,
                 animationSpeed: widget.animationSpeed,
+                showHpBadge: widget.showDialHpBadge,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == human.seatIndex,
               ),
             ),
             Positioned(
-              left: centerX - dialRx * 0.60 - 31 * dialScale,
+              left: centerX - dialRx * 0.56 - 31 * dialScale,
               top: centerY - 21 * dialScale,
               width: 62 * dialScale,
               child: _CenterScoreNode(
@@ -1166,12 +1182,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                 compact: true,
                 scale: dialScale,
                 animationSpeed: widget.animationSpeed,
+                showHpBadge: widget.showDialHpBadge,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == leftAi.seatIndex,
               ),
             ),
             Positioned(
-              left: centerX + dialRx * 0.60 - 31 * dialScale,
+              left: centerX + dialRx * 0.56 - 31 * dialScale,
               top: centerY - 21 * dialScale,
               width: 62 * dialScale,
               child: _CenterScoreNode(
@@ -1180,6 +1197,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 compact: true,
                 scale: dialScale,
                 animationSpeed: widget.animationSpeed,
+                showHpBadge: widget.showDialHpBadge,
                 isHighlighted: isPointerActive &&
                     gameState.activePointerSeatIndex == rightAi.seatIndex,
               ),
@@ -1863,6 +1881,9 @@ class _TabletopPainter extends CustomPainter {
     required this.handMats,
     required this.deckSlots,
     this.uiScale = 1.0,
+    this.seatHps = const [10, 10, 10, 10],
+    this.seatMaxHp = 10,
+    this.dangerHpThreshold = 0,
     this.bustPulseStrength = 0.0,
     this.bustSeatIndex,
     this.bustIsSelf = false,
@@ -1878,6 +1899,9 @@ class _TabletopPainter extends CustomPainter {
   final List<Rect> handMats;
   final List<Rect> deckSlots;
   final double uiScale;
+  final List<int> seatHps;
+  final int seatMaxHp;
+  final int dangerHpThreshold;
   final double bustPulseStrength;
   final int? bustSeatIndex;
   final bool bustIsSelf;
@@ -2381,15 +2405,14 @@ class _TabletopPainter extends CustomPainter {
     }
 
     // 36 fine perimeter instrument ticks pointing inward along the exact ellipse normal
+    // (skip ticks inside the 4 quadrant HP gauge spans so compass ticks frame the diagonals cleanly)
     final tickPaint = Paint()
       ..color = EndfieldColors.dialRule
       ..strokeWidth = 1.0;
-    final majorTickPaint = Paint()
-      ..color = EndfieldColors.yellow
-      ..strokeWidth = 1.4;
     for (int i = 0; i < 36; i++) {
+      final mod9 = i % 9;
+      if (mod9 <= 2 || mod9 >= 7) continue;
       final a = (i / 36) * 2 * math.pi;
-      final isMajor = i % 9 == 0;
       final cosA = math.cos(a);
       final sinA = math.sin(a);
       final px = center.dx + cosA * rx;
@@ -2400,12 +2423,106 @@ class _TabletopPainter extends CustomPainter {
       final nLen = math.sqrt(nx * nx + ny * ny);
       nx /= nLen;
       ny /= nLen;
-      final tickLen = isMajor ? 6.5 : 3.5;
+      const tickLen = 3.5;
       canvas.drawLine(
         Offset(px - nx * 2.0, py - ny * 2.0),
         Offset(px - nx * (2.0 + tickLen), py - ny * (2.0 + tickLen)),
-        isMajor ? majorTickPaint : tickPaint,
+        tickPaint,
       );
+    }
+
+    // 4c. Four-quadrant 10-segment curved HP gauges embedded in the dial's inner instrument track
+    final maxPips = seatMaxHp.clamp(1, 20);
+    final hpTrackInset = 4.8 * uiScale;
+    final hpTrackRect = Rect.fromCenter(
+      center: center,
+      width: math.max(20.0, (rx - hpTrackInset) * 2),
+      height: math.max(20.0, (ry - hpTrackInset) * 2),
+    );
+    final hpEmptyPaint = Paint()
+      ..color = EndfieldColors.dialRule.withValues(alpha: 0.24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6 * uiScale
+      ..strokeCap = StrokeCap.butt;
+    final hpEliminatedPaint = Paint()
+      ..color = EndfieldColors.dialRule.withValues(alpha: 0.10)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * uiScale
+      ..strokeCap = StrokeCap.butt;
+    final hpFilledPaint = Paint()
+      ..color = EndfieldColors.magenta.withValues(alpha: 0.92)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.1 * uiScale
+      ..strokeCap = StrokeCap.butt;
+    final hpDangerGlowPaint = Paint()
+      ..color = EndfieldColors.magenta.withValues(alpha: 0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.8 * uiScale
+      ..strokeCap = StrokeCap.butt;
+    final hpDangerPaint = Paint()
+      ..color = const Color(0xFFFF4A33)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.3 * uiScale
+      ..strokeCap = StrokeCap.butt;
+
+    for (int slot = 0; slot < 4; slot++) {
+      final hp = (slot < seatHps.length ? seatHps[slot] : 0).clamp(0, maxPips);
+      final alive = hp > 0;
+      final isDanger = alive && hp <= dangerHpThreshold;
+      final centerAngle = _sectorCenterAngle(slot);
+      // Slightly wider angular span on left/right so physical arc lengths feel visually uniform
+      final totalSpan = (slot == 1 || slot == 3)
+          ? (54.0 * math.pi / 180.0)
+          : (50.0 * math.pi / 180.0);
+      final segStep = totalSpan / maxPips;
+      final gapAngle = segStep * 0.24;
+      final segSweep = segStep - gapAngle;
+      // Top & Bottom fill left -> right; Left & Right fill bottom -> top
+      final reverseDirection = slot == 0 || slot == 3;
+      final arcStartBase = reverseDirection
+          ? (centerAngle + totalSpan / 2)
+          : (centerAngle - totalSpan / 2);
+
+      for (int pip = 0; pip < maxPips; pip++) {
+        final segStart = reverseDirection
+            ? (arcStartBase - pip * segStep - gapAngle / 2 - segSweep)
+            : (arcStartBase + pip * segStep + gapAngle / 2);
+        final isFilled = alive && pip < hp;
+        if (isFilled) {
+          if (isDanger) {
+            canvas.drawArc(
+              hpTrackRect,
+              segStart,
+              segSweep,
+              false,
+              hpDangerGlowPaint,
+            );
+            canvas.drawArc(
+              hpTrackRect,
+              segStart,
+              segSweep,
+              false,
+              hpDangerPaint,
+            );
+          } else {
+            canvas.drawArc(
+              hpTrackRect,
+              segStart,
+              segSweep,
+              false,
+              hpFilledPaint,
+            );
+          }
+        } else {
+          canvas.drawArc(
+            hpTrackRect,
+            segStart,
+            segSweep,
+            false,
+            alive ? hpEmptyPaint : hpEliminatedPaint,
+          );
+        }
+      }
     }
 
     // Dynamic highlighted bezel arc smoothly tracking pointerAngle along the elliptical rim!
@@ -2520,6 +2637,9 @@ class _TabletopPainter extends CustomPainter {
       oldDelegate.pointerAngle != pointerAngle ||
       oldDelegate.isActivePhase != isActivePhase ||
       oldDelegate.uiScale != uiScale ||
+      oldDelegate.seatMaxHp != seatMaxHp ||
+      oldDelegate.dangerHpThreshold != dangerHpThreshold ||
+      !_intListsEqual(oldDelegate.seatHps, seatHps) ||
       oldDelegate.bustPulseStrength != bustPulseStrength ||
       oldDelegate.bustSeatIndex != bustSeatIndex ||
       oldDelegate.bustIsSelf != bustIsSelf ||
@@ -3456,6 +3576,7 @@ class _CenterScoreNode extends StatelessWidget {
     this.compact = false,
     this.isHuman = false,
     this.isHighlighted = false,
+    this.showHpBadge = false,
     this.scale = 1.0,
     this.animationSpeed = AnimationSpeed.normal,
   });
@@ -3465,6 +3586,7 @@ class _CenterScoreNode extends StatelessWidget {
   final bool compact;
   final bool isHuman;
   final bool isHighlighted;
+  final bool showHpBadge;
   final double scale;
   final AnimationSpeed animationSpeed;
 
@@ -3531,6 +3653,8 @@ class _CenterScoreNode extends StatelessWidget {
 
     final scoreDeltaIsNegative = (seatDelta?.scoreDelta ?? 0) < 0;
     final limitDeltaIsNegative = (seatDelta?.limitDelta ?? 0) < 0;
+    final roundPenalty = gameState.config.damageForRound(gameState.roundNumber);
+    final isHpDanger = player.hp <= roundPenalty;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -3633,6 +3757,60 @@ class _CenterScoreNode extends StatelessWidget {
                 );
               },
             ),
+            // Optional compact HP badge anchored on the upper-left corner of the score box
+            // (symmetric with +extra on the upper-right; controlled by AppSettings.showDialHpBadge, default OFF)
+            if (showHpBadge)
+              Positioned(
+                right: boxW - 5.5 * s,
+                top: -4.5 * s,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 3.0 * s,
+                    vertical: 1.0 * s,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isHpDanger
+                        ? EndfieldColors.magenta
+                        : const Color(0xF010141A),
+                    border: Border.all(
+                      color: isHpDanger
+                          ? Colors.white.withValues(alpha: 0.92)
+                          : EndfieldColors.magenta.withValues(alpha: 0.85),
+                      width: isHpDanger ? 1.0 : 0.9,
+                    ),
+                    boxShadow: isHpDanger
+                        ? [
+                            BoxShadow(
+                              color:
+                                  EndfieldColors.magenta.withValues(alpha: 0.55),
+                              blurRadius: 5 * s,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.favorite,
+                        size: 7.5 * s,
+                        color: isHpDanger ? Colors.white : EndfieldColors.magenta,
+                      ),
+                      SizedBox(width: 1.5 * s),
+                      Text(
+                        '${player.hp}',
+                        style: TextStyle(
+                          fontSize: 8.5 * s,
+                          fontWeight: FontWeight.w900,
+                          color:
+                              isHpDanger ? Colors.white : EndfieldColors.magenta,
+                          height: 1.0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (extra > 0 && !busted)
               Positioned(
                 right: -18 * s,

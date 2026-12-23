@@ -22,6 +22,7 @@ class AppSettings {
     this.sfxEnabled = true,
     this.fastAi = false,
     this.animationSpeed = AnimationSpeed.normal,
+    this.showDialHpBadge = false,
   });
 
   final AiDifficulty aiDifficulty;
@@ -29,6 +30,7 @@ class AppSettings {
   final bool sfxEnabled;
   final bool fastAi;
   final AnimationSpeed animationSpeed;
+  final bool showDialHpBadge;
 
   AppSettings copyWith({
     AiDifficulty? aiDifficulty,
@@ -36,6 +38,7 @@ class AppSettings {
     bool? sfxEnabled,
     bool? fastAi,
     AnimationSpeed? animationSpeed,
+    bool? showDialHpBadge,
   }) {
     return AppSettings(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
@@ -43,6 +46,7 @@ class AppSettings {
       sfxEnabled: sfxEnabled ?? this.sfxEnabled,
       fastAi: fastAi ?? this.fastAi,
       animationSpeed: animationSpeed ?? this.animationSpeed,
+      showDialHpBadge: showDialHpBadge ?? this.showDialHpBadge,
     );
   }
 }
@@ -69,6 +73,10 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
 
   void setAnimationSpeed(AnimationSpeed speed) {
     state = state.copyWith(animationSpeed: speed);
+  }
+
+  void setShowDialHpBadge(bool enabled) {
+    state = state.copyWith(showDialHpBadge: enabled);
   }
 }
 
