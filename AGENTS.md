@@ -46,6 +46,7 @@ flutter build apk --debug
 
 - **涉及 UI、样式、配色、修改页面或新增组件前** → 先读 [docs/ui-style.md](docs/ui-style.md)
 - **修改回合流程、商店状态、事件回放、AI 调度、音效或动画时钟** → 先读 [docs/architecture.md](docs/architecture.md)
+- **涉及联机协议、房间状态机、云端服务端、局域网发现或内置联机地址配置前** → 先读 [docs/multiplayer.md](docs/multiplayer.md)
 - **修改核心规则、商店刷新/锁定逻辑、卡背比例/填充方式、附术牌面/肖像牌视觉或体系命名** → 先读 [docs/decisions.md](docs/decisions.md)
 - **新增依赖、写 Widget 测试、改 `Stack`/飞牌布局、改 Android 构建或处理 `暴君` 等触发顺序** → 先读 [docs/gotchas.md](docs/gotchas.md)
 
