@@ -75,19 +75,46 @@ Future<void> _loadPreviewFonts() async {
   }
 
   // Also load MaterialIcons if present in the local Flutter SDK cache.
-  const iconCandidates = [
-    r'C:\Users\wsttz\dev\flutter\bin\cache\artifacts\material_fonts\MaterialIcons-Regular.otf',
-  ];
-  for (final path in iconCandidates) {
-    final file = File(path);
-    if (file.existsSync()) {
-      final bytes = await file.readAsBytes();
-      final loader = FontLoader('MaterialIcons');
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
-      await loader.load();
-      break;
-    }
+  final iconFontFile = _findMaterialIconsFont();
+  if (iconFontFile != null) {
+    final bytes = await iconFontFile.readAsBytes();
+    final loader = FontLoader('MaterialIcons');
+    loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    await loader.load();
   }
+}
+
+File? _findMaterialIconsFont() {
+  final sep = Platform.pathSeparator;
+  final relFromRoot = [
+    'bin',
+    'cache',
+    'artifacts',
+    'material_fonts',
+    'MaterialIcons-Regular.otf',
+  ].join(sep);
+
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'];
+  if (flutterRoot != null && flutterRoot.isNotEmpty) {
+    final file = File('$flutterRoot$sep$relFromRoot');
+    if (file.existsSync()) return file;
+  }
+
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 8; i++) {
+    for (final rel in [
+      ['material_fonts', 'MaterialIcons-Regular.otf'].join(sep),
+      ['artifacts', 'material_fonts', 'MaterialIcons-Regular.otf'].join(sep),
+      relFromRoot,
+    ]) {
+      final candidate = File('${dir.path}$sep$rel');
+      if (candidate.existsSync()) return candidate;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
 }
 
 List<PlayingCard> _makeSampleHand(String prefix, int count) {
