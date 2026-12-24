@@ -686,7 +686,11 @@ class GameEngine {
       final hpDelta = isFirst ? 0 : -roundDamage;
       final hpAfter = (updated.hp + hpDelta).clamp(0, config.maxHp);
 
-      final rawGoldReward = config.goldForRank(rank, busted: updated.busted);
+      final rawGoldReward = config.goldForRank(
+        rank,
+        busted: updated.busted,
+        roundNumber: _state.roundNumber,
+      );
       final goldBefore = updated.gold;
       updated = BlessingEffects.addGold(updated, rawGoldReward);
       final actualGoldDelta = updated.gold - goldBefore;

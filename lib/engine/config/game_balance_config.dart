@@ -122,7 +122,8 @@ class GameBalanceConfig {
   /// Chance on later rounds for shop to start with 1st-blessing discount active.
   final double laterRoundDiscountChance;
 
-  /// Gold awarded by rank (0-based: 1st=6, 2nd=5, 3rd=4, 4th=4).
+  /// Base gold awarded by rank in rounds 1..5 (0-based: 1st=6, 2nd=5, 3rd=4, 4th=4).
+  /// Later rounds add [goldBonusForRound].
   final List<int> goldByRank;
   final int bustedGold;
 
@@ -145,11 +146,21 @@ class GameBalanceConfig {
     return 3;
   }
 
-  /// Gold reward for given 1-based rank (or busted).
-  int goldForRank(int rank, {required bool busted}) {
-    if (busted) return bustedGold;
-    final idx = (rank - 1).clamp(0, goldByRank.length - 1);
-    return goldByRank[idx];
+  /// Additional gold added to every rank & busted tier by 1-based round number:
+  /// Round 1-5: +0, Round 6: +2, Round 7: +3, Round 8+: +4.
+  int goldBonusForRound(int roundNumber) {
+    if (roundNumber <= 5) return 0;
+    if (roundNumber == 6) return 2;
+    if (roundNumber == 7) return 3;
+    return 4;
+  }
+
+  /// Gold reward for given 1-based rank (or busted) and 1-based round number.
+  int goldForRank(int rank, {required bool busted, int roundNumber = 1}) {
+    final base = busted
+        ? bustedGold
+        : goldByRank[(rank - 1).clamp(0, goldByRank.length - 1)];
+    return base + goldBonusForRound(roundNumber);
   }
 
   /// Refresh cost for the Nth refresh (0-based) in the current shop phase.

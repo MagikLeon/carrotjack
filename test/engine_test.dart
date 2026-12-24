@@ -2058,5 +2058,154 @@ void main() {
       expect(afterR2.playerById('ai_2').bestRoundPoints, isNull);
       expect(afterR2.playerById('ai_3').bestRoundPoints, 20);
     });
+
+    test('GameBalanceConfig goldForRank matches official round-scaling table for rounds 1..16', () {
+      const cfg = GameBalanceConfig.standard;
+
+      for (int round = 1; round <= 16; round++) {
+        final expectedBonus = switch (round) {
+          <= 5 => 0,
+          6 => 2,
+          7 => 3,
+          _ => 4,
+        };
+        expect(cfg.goldBonusForRound(round), expectedBonus, reason: 'round $round bonus');
+        expect(cfg.goldForRank(1, busted: false, roundNumber: round), 6 + expectedBonus, reason: 'R$round #1');
+        expect(cfg.goldForRank(2, busted: false, roundNumber: round), 5 + expectedBonus, reason: 'R$round #2');
+        expect(cfg.goldForRank(3, busted: false, roundNumber: round), 4 + expectedBonus, reason: 'R$round #3');
+        expect(cfg.goldForRank(4, busted: false, roundNumber: round), 4 + expectedBonus, reason: 'R$round #4');
+        expect(cfg.goldForRank(4, busted: true, roundNumber: round), 3 + expectedBonus, reason: 'R$round busted');
+      }
+    });
+
+    test('Round settlement awards round-scaled gold for ranks and busted seats in rounds 5..8', () {
+      const cTen = PlayingCard(id: 'rg1', suit: CardSuit.spade, rank: CardRank.ten);
+      const cNine = PlayingCard(id: 'rg2', suit: CardSuit.heart, rank: CardRank.nine);
+      const cEight = PlayingCard(id: 'rg3', suit: CardSuit.club, rank: CardRank.eight);
+      const cSeven = PlayingCard(id: 'rg4', suit: CardSuit.diamond, rank: CardRank.seven);
+
+      GameState settleRound(int roundNumber) {
+        final state = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: roundNumber,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.settlingEffects,
+          settleQueue: const [],
+          settledScores: const {
+            'human': SettledScoreSnapshot(
+              basePoints: 20,
+              extraPoints: 0,
+              finalPoints: 20,
+              triggeredNotes: [],
+            ),
+            'ai_1': SettledScoreSnapshot(
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              triggeredNotes: [],
+            ),
+            'ai_2': SettledScoreSnapshot(
+              basePoints: 17,
+              extraPoints: 0,
+              finalPoints: 17,
+              triggeredNotes: [],
+            ),
+            'ai_3': SettledScoreSnapshot(
+              basePoints: 27,
+              extraPoints: 0,
+              finalPoints: 27,
+              triggeredNotes: [],
+            ),
+          },
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [cTen, cTen],
+              hand: [cTen, cTen],
+              stood: true,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: 'AI1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [cTen, cNine],
+              hand: [cTen, cNine],
+              stood: true,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: 'AI2',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [cTen, cSeven],
+              hand: [cTen, cSeven],
+              stood: true,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: 'AI3',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [cTen, cNine, cEight],
+              hand: [cTen, cNine, cEight],
+              busted: true,
+              stood: true,
+              blessings: [],
+            ),
+          ],
+        );
+        return GameEngine.fromState(state, seed: 7).dispatch(const AdvanceSettlementStepAction());
+      }
+
+      // Round 5: #1 +6, #2 +5, #3 +4, busted +3
+      final r5 = settleRound(5);
+      expect(r5.playerById('human').gold, 6);
+      expect(r5.playerById('ai_1').gold, 5);
+      expect(r5.playerById('ai_2').gold, 4);
+      expect(r5.playerById('ai_3').gold, 3);
+
+      // Round 6: #1 +8, #2 +7, #3 +6, busted +5
+      final r6 = settleRound(6);
+      expect(r6.playerById('human').gold, 8);
+      expect(r6.playerById('ai_1').gold, 7);
+      expect(r6.playerById('ai_2').gold, 6);
+      expect(r6.playerById('ai_3').gold, 5);
+
+      // Round 7: #1 +9, #2 +8, #3 +7, busted +6
+      final r7 = settleRound(7);
+      expect(r7.playerById('human').gold, 9);
+      expect(r7.playerById('ai_1').gold, 8);
+      expect(r7.playerById('ai_2').gold, 7);
+      expect(r7.playerById('ai_3').gold, 6);
+
+      // Round 8: #1 +10, #2 +9, #3 +8, busted +7
+      final r8 = settleRound(8);
+      expect(r8.playerById('human').gold, 10);
+      expect(r8.playerById('ai_1').gold, 9);
+      expect(r8.playerById('ai_2').gold, 8);
+      expect(r8.playerById('ai_3').gold, 7);
+      expect(
+        r8.lastSettlement!.results.map((r) => '${r.playerId}:${r.goldDelta}').toList(),
+        ['human:10', 'ai_1:9', 'ai_2:8', 'ai_3:7'],
+      );
+    });
   });
 }
