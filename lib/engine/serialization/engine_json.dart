@@ -515,6 +515,8 @@ abstract final class EngineJson {
     'extraPoints': s.extraPoints,
     'finalPoints': s.finalPoints,
     'triggeredNotes': s.triggeredNotes,
+    if (s.handSnapshot != null)
+      'handSnapshot': [for (final c in s.handSnapshot!) cardToJson(c)],
   };
 
   static SettledScoreSnapshot settledScoreFromJson(Map<String, dynamic> m) =>
@@ -523,6 +525,11 @@ abstract final class EngineJson {
         extraPoints: (m['extraPoints'] as num).toInt(),
         finalPoints: (m['finalPoints'] as num).toInt(),
         triggeredNotes: _stringList(m['triggeredNotes']),
+        handSnapshot: m['handSnapshot'] != null
+            ? List<PlayingCard>.unmodifiable(
+                (m['handSnapshot'] as List).map((e) => cardFromJson(_map(e))),
+              )
+            : null,
       );
 
   static Map<String, dynamic> playerRoundResultToJson(PlayerRoundResult r) => {

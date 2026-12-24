@@ -29,12 +29,14 @@ class SettledScoreSnapshot {
     required this.extraPoints,
     required this.finalPoints,
     required this.triggeredNotes,
+    this.handSnapshot,
   });
 
   final int basePoints;
   final int extraPoints;
   final int finalPoints;
   final List<String> triggeredNotes;
+  final List<PlayingCard>? handSnapshot;
 }
 
 class PlayerRoundResult {

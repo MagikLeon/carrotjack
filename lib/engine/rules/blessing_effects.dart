@@ -207,6 +207,7 @@ class BlessingEffects {
     bool isCopyFromKuoJun = false,
     TriggerTiming eventTiming = TriggerTiming.drawEffect,
     bool emitEvents = false,
+    int? overrideScore,
   }) {
     var cur = p;
 
@@ -237,6 +238,7 @@ class BlessingEffects {
               ),
             ],
             limitDelta: 1,
+            overrideScore: overrideScore,
           );
         }
       }
@@ -268,6 +270,7 @@ class BlessingEffects {
               ),
           ],
           limitDelta: 1,
+          overrideScore: overrideScore,
         );
       }
     }
@@ -290,6 +293,7 @@ class BlessingEffects {
               label: '复制 ${card.suit.symbol}${card.displayLabel}',
             ),
           ],
+          overrideScore: overrideScore,
         );
       }
       cur = gainCard(
@@ -300,6 +304,7 @@ class BlessingEffects {
         isCopyFromKuoJun: true,
         eventTiming: eventTiming,
         emitEvents: emitEvents,
+        overrideScore: overrideScore,
       );
     }
 
@@ -1677,83 +1682,298 @@ class BlessingEffects {
 
   // =========================================================================
   // HOOK 4: ON SETTLEMENT (per alive player, in 起始标识 order)
+  // Three explicit sub-stages so hand deletions, scoring, and cross-round
+  // economy/deck mutations stay cleanly decoupled:
+  //   Sub-stage 1: _applySettlementHandMutations
+  //     - Runs effects that directly remove/alter cards in the active hand
+  //       (7的膨胀 non-7 deletion), producing a frozen [settledHand] and
+  //       recalculated [basePoints] (clamped >= 0; busted stays 0 & locked).
+  //     - Keeps [player.hand] intact for tabletop destroy animations while
+  //       passing [settledHand] to downstream stages & ranking modal snapshot.
+  //   Sub-stage 2: _applySettlementScoring
+  //     - Read-only against [settledHand]; rewrites basePoints (三位魔王, 7的解放)
+  //       and accumulates extraPoints (簇拥, 末位之金, 联姻[≥2肖像], 消耗战,
+  //       “集群”, 花车游行). When busted, skips pure extra-point triggers and
+  //       awards only gold on hybrid blessings.
+  //   Sub-stage 3: _applySettlementEconomyAndDeck
+  //     - Read-only predicates against [settledHand]; runs pure economy,
+  //       permanent stats, and deck/card mutations (众王之礼, 金块增殖, 昭示规则,
+  //       7的膨胀[纯7加牌], 联姻[<2肖像], 众魂, 7的执着, 7的赠物, 昭示赤诚,
+  //       昭示哀悼, 昭示奔放), never alters round score, and runs even if busted.
   // =========================================================================
-  static ({PlayerState player, int basePoints, int extraPoints, int finalPoints})
-      onSettlePlayer(PlayerState p, BlessingRuntime rt) {
-    var cur = p;
-    final limit = cur.pointLimit(rt.config.defaultPointLimit);
+  static ({
+    PlayerState player,
+    int basePoints,
+    int extraPoints,
+    int finalPoints,
+    List<PlayingCard> settledHand,
+  }) onSettlePlayer(PlayerState p, BlessingRuntime rt) {
+    final initialHand = List<PlayingCard>.unmodifiable(p.hand);
+    final limit = p.pointLimit(rt.config.defaultPointLimit);
     final score = ScoreCalculator.evaluate(
-      hand: cur.hand,
+      hand: initialHand,
       pointLimit: limit,
-      pointAdjustment: cur.roundPointAdjustment,
+      pointAdjustment: p.roundPointAdjustment,
     );
 
-    int basePoints = cur.busted ? 0 : score.currentPoints;
+    final initialBasePoints = p.busted ? 0 : score.currentPoints;
 
-    // 众魂：手牌 ≥4，为每张手牌随机赋予一种附术
-    if (cur.hasBlessing(BlessingId.zhongHun) && cur.hand.length >= 4) {
-      for (final card in [...cur.hand]) {
-        final ench = rt.randomEnchantment();
-        cur = _mutateCardById(
-          cur,
-          card.id,
-          (c) => c.copyWith(enchantment: ench),
+    // Sub-stage 1: Hand-mutating settlement effects (e.g. 7的膨胀 non-7 deletion)
+    final handRes = _applySettlementHandMutations(
+      player: p,
+      initialHand: initialHand,
+      limit: limit,
+      basePoints: initialBasePoints,
+      rt: rt,
+    );
+
+    // Sub-stage 2: Round scoring (basePoints rewrites + extraPoints bonuses)
+    final scoringRes = _applySettlementScoring(
+      player: handRes.player,
+      settledHand: handRes.settledHand,
+      basePoints: handRes.basePoints,
+      rt: rt,
+    );
+
+    // Sub-stage 3: Economy, permanent buffs & deck/card mutations
+    final cur = _applySettlementEconomyAndDeck(
+      player: scoringRes.player,
+      settledHand: handRes.settledHand,
+      basePoints: scoringRes.basePoints,
+      qiDePengZhangDeleted: handRes.qiDePengZhangDeleted,
+      rt: rt,
+    );
+
+    final basePoints = scoringRes.basePoints;
+    final extraPoints = cur.busted ? 0 : cur.totalExtraPoints;
+    final finalPoints = cur.busted ? 0 : (basePoints + extraPoints);
+    final survivingIds = handRes.settledHand.map((c) => c.id).toSet();
+    final finalSettledHand = List<PlayingCard>.unmodifiable(
+      cur.hand.where((c) => survivingIds.contains(c.id)),
+    );
+
+    return (
+      player: cur,
+      basePoints: basePoints,
+      extraPoints: extraPoints,
+      finalPoints: finalPoints,
+      settledHand: finalSettledHand,
+    );
+  }
+
+  /// Sub-stage 1 of [onSettlePlayer]: effects that directly delete/alter cards
+  /// in the active hand and recalculate round [basePoints] before scoring runs.
+  static ({
+    PlayerState player,
+    List<PlayingCard> settledHand,
+    int basePoints,
+    bool qiDePengZhangDeleted,
+  }) _applySettlementHandMutations({
+    required PlayerState player,
+    required List<PlayingCard> initialHand,
+    required int limit,
+    required int basePoints,
+    required BlessingRuntime rt,
+  }) {
+    var cur = player;
+    var activeHand = initialHand;
+    var resolvedBase = basePoints;
+    bool qiDePengZhangDeleted = false;
+
+    // 1.1 7的膨胀（非纯 7 分支）：删除手牌中点数不为 7 的牌，并按剩余手牌重算本轮基础点数
+    if (cur.hasBlessing(BlessingId.qiDePengZhang) &&
+        activeHand.isNotEmpty &&
+        !activeHand.every((c) => c.isSeven)) {
+      qiDePengZhangDeleted = true;
+      final nonSevenList =
+          activeHand.where((c) => !c.isSeven).map((c) => c.id).toList();
+      final nonSevenIds = nonSevenList.toSet();
+      final remainingHand = List<PlayingCard>.unmodifiable(
+        activeHand.where((c) => c.isSeven),
+      );
+      cur = cur.copyWith(
+        permanentDeck: cur.permanentDeck
+            .where((c) => !nonSevenIds.contains(c.id))
+            .toList(),
+      );
+
+      int? scoreDelta;
+      if (!cur.busted) {
+        final prevBase = resolvedBase;
+        final nextScore = ScoreCalculator.evaluate(
+          hand: remainingHand,
+          pointLimit: limit,
+          pointAdjustment: cur.roundPointAdjustment,
         );
+        resolvedBase = max(0, nextScore.currentPoints);
+        final delta = resolvedBase - prevBase;
+        if (delta != 0) {
+          scoreDelta = delta;
+        }
       }
-      cur = _appendLog(cur, '众魂：为 ${cur.hand.length} 张手牌随机附术');
+
+      cur = _appendLog(
+        cur,
+        scoreDelta != null
+            ? '7的膨胀：删除了 ${nonSevenIds.length} 张非 7 牌，当前点数变为 $resolvedBase'
+            : '7的膨胀：删除了 ${nonSevenIds.length} 张非 7 牌',
+      );
       _emitPlayerEvent(
         rt: rt,
         player: cur,
         timing: TriggerTiming.settlement,
-        sourceName: '众魂',
+        sourceName: '7的膨胀',
         sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.zhongHun,
+        blessingId: BlessingId.qiDePengZhang,
+        removedCardIds: nonSevenList,
+        scoreDelta: scoreDelta,
         effects: [
           TriggerEffectItem(
-            icon: TriggerEffectIcon.enchant,
-            label: '为 ${cur.hand.length} 张手牌随机赋予附术',
+            icon: TriggerEffectIcon.card,
+            label: '删除 ${nonSevenIds.length} 张非 7 手牌',
+          ),
+          if (scoreDelta != null)
+            TriggerEffectItem(
+              icon: scoreDelta < 0
+                  ? TriggerEffectIcon.scoreDown
+                  : TriggerEffectIcon.scoreUp,
+              label: scoreDelta < 0
+                  ? '当前点数 $scoreDelta（→$resolvedBase）'
+                  : '当前点数 +$scoreDelta（→$resolvedBase）',
+            ),
+        ],
+        overrideScore: resolvedBase,
+      );
+      activeHand = remainingHand;
+    }
+
+    return (
+      player: cur,
+      settledHand: activeHand,
+      basePoints: resolvedBase,
+      qiDePengZhangDeleted: qiDePengZhangDeleted,
+    );
+  }
+
+  /// Sub-stage 2 of [onSettlePlayer]: round scoring blessings (basePoints rewrites
+  /// followed by extraPoints bonuses). Never mutates hand or deck; when busted,
+  /// skips pure extra-point blessings and emits only gold for hybrid blessings.
+  static ({PlayerState player, int basePoints}) _applySettlementScoring({
+    required PlayerState player,
+    required List<PlayingCard> settledHand,
+    required int basePoints,
+    required BlessingRuntime rt,
+  }) {
+    var cur = player;
+    var resolvedBase = basePoints;
+    final initialHand = settledHand;
+
+    // 1.1 三位魔王：手牌恰好 J、Q、K 各 1 张 -> 点数变为 66，恢复 2 萝卜点（仅未爆牌）
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.sanWeiMoWang) &&
+        ScoreCalculator.isExactThreeDemonKings(initialHand)) {
+      resolvedBase = 66;
+      cur = healHp(cur, 2, rt.config, reason: '三位魔王加冕！点数→66');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '三位魔王',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.sanWeiMoWang,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '当前点数变为 66',
+          ),
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.hp,
+            label: '恢复 2 萝卜点',
           ),
         ],
-        overrideScore: basePoints,
+        scoreBadgeText: '→66',
+        overrideScore: resolvedBase,
       );
     }
 
-    // 簇拥：手牌每有 5 张，额外点数 +2，+2 金块
+    // 1.2 7的解放：未爆牌且点数恰好为 21 -> 翻倍（42）并额外 +3 金块
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.qiDeJieFang) &&
+        resolvedBase == 21) {
+      resolvedBase *= 2;
+      final prevGold = cur.gold;
+      cur = addGold(cur, 3, reason: '7的解放：21 翻倍为 $resolvedBase');
+      final gainedGold = cur.gold - prevGold;
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '7的解放',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.qiDeJieFang,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '点数翻倍（21 → $resolvedBase）',
+          ),
+          if (gainedGold > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +$gainedGold',
+            ),
+        ],
+        scoreBadgeText: '×2',
+        overrideScore: resolvedBase,
+      );
+    }
+
+    // 1.3 簇拥：手牌每有 5 张，额外点数 +2（未爆牌），+2 金块
     if (cur.hasBlessing(BlessingId.cuYong)) {
-      final stacks = cur.hand.length ~/ 5;
+      final stacks = initialHand.length ~/ 5;
       if (stacks > 0) {
         final bonus = stacks * 2;
         final prevGold = cur.gold;
-        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
-        cur = addGold(cur, bonus, reason: '簇拥：额外 +$bonus 点');
+        if (!cur.busted) {
+          cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        }
+        cur = addGold(
+          cur,
+          bonus,
+          reason: cur.busted ? '簇拥' : '簇拥：额外 +$bonus 点',
+        );
         final gainedGold = cur.gold - prevGold;
-        _emitPlayerEvent(
-          rt: rt,
-          player: cur,
-          timing: TriggerTiming.settlement,
-          sourceName: '簇拥',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.cuYong,
-          effects: [
+        final effects = <TriggerEffectItem>[
+          if (!cur.busted)
             TriggerEffectItem(
               icon: TriggerEffectIcon.extraUp,
               label: '本轮额外点数 +$bonus',
             ),
-            if (gainedGold > 0)
-              TriggerEffectItem(
-                icon: TriggerEffectIcon.gold,
-                label: '巫术金块 +$gainedGold',
-              ),
-          ],
-          extraDelta: bonus,
-          overrideScore: basePoints,
-        );
+          if (gainedGold > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +$gainedGold',
+            ),
+        ];
+        if (effects.isNotEmpty) {
+          _emitPlayerEvent(
+            rt: rt,
+            player: cur,
+            timing: TriggerTiming.settlement,
+            sourceName: '簇拥',
+            sourceSubtitle: '结算祝福效果触发',
+            blessingId: BlessingId.cuYong,
+            effects: effects,
+            extraDelta: cur.busted ? null : bonus,
+            overrideScore: resolvedBase,
+          );
+        }
       }
     }
 
-    // 末位之金：手牌达到上限（15张），额外点数 +10
-    if (cur.hasBlessing(BlessingId.moWeiZhiJin) &&
-        cur.hand.length >= rt.config.defaultHandLimit) {
+    // 1.4 末位之金：手牌达到上限（15 张），额外点数 +10（爆牌跳过）
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.moWeiZhiJin) &&
+        initialHand.length >= rt.config.defaultHandLimit) {
       cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 10);
       cur = _appendLog(cur, '末位之金：满手牌额外 +10 点');
       _emitPlayerEvent(
@@ -1770,18 +1990,36 @@ class BlessingEffects {
           ),
         ],
         extraDelta: 10,
-        overrideScore: basePoints,
+        overrideScore: resolvedBase,
       );
     }
 
-    // 联姻：手牌 ≥2 肖像 -> 额外 +3、+3 金；否则随机将牌库 1 张变为随机肖像牌
-    if (cur.hasBlessing(BlessingId.lianYin)) {
-      final faceCount = cur.hand.where((c) => c.isFaceCard).length;
-      if (faceCount >= 2) {
-        final prevGold = cur.gold;
+    // 1.5 联姻（≥2 肖像分支）：额外 +3（未爆牌）、+3 金块
+    if (cur.hasBlessing(BlessingId.lianYin) &&
+        initialHand.where((c) => c.isFaceCard).length >= 2) {
+      final prevGold = cur.gold;
+      if (!cur.busted) {
         cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 3);
-        cur = addGold(cur, 3, reason: '联姻：额外 +3 点');
-        final gainedGold = cur.gold - prevGold;
+      }
+      cur = addGold(
+        cur,
+        3,
+        reason: cur.busted ? '联姻' : '联姻：额外 +3 点',
+      );
+      final gainedGold = cur.gold - prevGold;
+      final effects = <TriggerEffectItem>[
+        if (!cur.busted)
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +3',
+          ),
+        if (gainedGold > 0)
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.gold,
+            label: '巫术金块 +$gainedGold',
+          ),
+      ];
+      if (effects.isNotEmpty) {
         _emitPlayerEvent(
           rt: rt,
           player: cur,
@@ -1789,55 +2027,123 @@ class BlessingEffects {
           sourceName: '联姻',
           sourceSubtitle: '结算祝福效果触发',
           blessingId: BlessingId.lianYin,
-          effects: [
-            const TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +3',
-            ),
-            if (gainedGold > 0)
-              TriggerEffectItem(
-                icon: TriggerEffectIcon.gold,
-                label: '巫术金块 +$gainedGold',
-              ),
-          ],
-          extraDelta: 3,
-          overrideScore: basePoints,
+          effects: effects,
+          extraDelta: cur.busted ? null : 3,
+          overrideScore: resolvedBase,
         );
-      } else {
-        final nonFaces =
-            cur.permanentDeck.where((c) => !c.isFaceCard).toList();
-        final pool = nonFaces.isNotEmpty ? nonFaces : cur.permanentDeck;
-        if (pool.isNotEmpty) {
-          final picked = pool[rt.rng.nextInt(pool.length)];
-          final newFace = rt.randomFaceRank();
-          cur = _mutateCardById(
-            cur,
-            picked.id,
-            (c) => c.copyWith(rank: newFace, clearNumberValueOverride: true),
-          );
-          cur = _appendLog(cur, '联姻：将牌库 1 张牌转化为 ${newFace.label}');
-          _emitPlayerEvent(
-            rt: rt,
-            player: cur,
-            timing: TriggerTiming.settlement,
-            sourceName: '联姻',
-            sourceSubtitle: '结算祝福效果触发',
-            blessingId: BlessingId.lianYin,
-            effects: [
-              TriggerEffectItem(
-                icon: TriggerEffectIcon.card,
-                label: '牌库 1 张牌转化为 ${newFace.label}',
-              ),
-            ],
-            overrideScore: basePoints,
-          );
-        }
       }
     }
 
-    // 众王之礼：手牌每有 1 张肖像牌，获得 2 巫术金块
+    // 1.6 消耗战：牌库中每有 3 张未抽出的牌，本轮额外点数 +1（爆牌跳过）
+    if (!cur.busted && cur.hasBlessing(BlessingId.xiaoHaoZhan)) {
+      final remaining = cur.drawPile.length;
+      final bonus = remaining ~/ 3;
+      if (bonus > 0) {
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        cur = _appendLog(cur, '消耗战：剩余 $remaining 张牌，额外 +$bonus 点');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '消耗战',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.xiaoHaoZhan,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '本轮额外点数 +$bonus',
+            ),
+          ],
+          extraDelta: bonus,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.7 “集群”：手牌所有牌花色相同 -> 额外 +6（未爆牌）、+4 金块
+    if (cur.hasBlessing(BlessingId.jiQun) &&
+        ScoreCalculator.isAllSameSuit(initialHand)) {
+      final prevGold = cur.gold;
+      if (!cur.busted) {
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 6);
+      }
+      cur = addGold(
+        cur,
+        4,
+        reason: cur.busted ? '集群' : '集群：同花手牌额外 +6 点',
+      );
+      final gainedGold = cur.gold - prevGold;
+      final effects = <TriggerEffectItem>[
+        if (!cur.busted)
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +6',
+          ),
+        if (gainedGold > 0)
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.gold,
+            label: '巫术金块 +$gainedGold',
+          ),
+      ];
+      if (effects.isNotEmpty) {
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '“集群”',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.jiQun,
+          effects: effects,
+          extraDelta: cur.busted ? null : 6,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.8 花车游行：手牌每有 1 种花色，本轮额外点数 +1（爆牌跳过）
+    if (!cur.busted && cur.hasBlessing(BlessingId.huaCheYouXing)) {
+      final suits = ScoreCalculator.maxDistinctSuitCount(initialHand);
+      if (suits > 0) {
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + suits);
+        cur = _appendLog(cur, '花车游行：$suits 种花色，额外 +$suits 点');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '花车游行',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.huaCheYouXing,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '本轮额外点数 +$suits',
+            ),
+          ],
+          extraDelta: suits,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    return (player: cur, basePoints: resolvedBase);
+  }
+
+  /// Sub-stage 3 of [onSettlePlayer]: cross-round economy, permanent limit buffs,
+  /// and deck/card mutations. All hand predicates read the frozen [settledHand]
+  /// snapshot produced by Sub-stage 1.
+  static PlayerState _applySettlementEconomyAndDeck({
+    required PlayerState player,
+    required List<PlayingCard> settledHand,
+    required int basePoints,
+    required bool qiDePengZhangDeleted,
+    required BlessingRuntime rt,
+  }) {
+    var cur = player;
+    final initialHand = settledHand;
+
+    // 2.1 众王之礼：手牌每有 1 张肖像牌，获得 2 巫术金块
     if (cur.hasBlessing(BlessingId.zhongWangZhiLi)) {
-      final faces = cur.hand.where((c) => c.isFaceCard).length;
+      final faces = initialHand.where((c) => c.isFaceCard).length;
       if (faces > 0) {
         final prevGold = cur.gold;
         cur = addGold(cur, faces * 2, reason: '众王之礼');
@@ -1860,37 +2166,152 @@ class BlessingEffects {
       }
     }
 
-    // 三位魔王：手牌恰好 J、Q、K 各 1 张 -> 点数变为 66，恢复 2 萝卜点
-    if (!cur.busted &&
-        cur.hasBlessing(BlessingId.sanWeiMoWang) &&
-        ScoreCalculator.isExactThreeDemonKings(cur.hand)) {
-      basePoints = 66;
-      cur = healHp(cur, 2, rt.config, reason: '三位魔王加冕！点数→66');
+    // 2.2 金块增殖：结算时 +3 巫术金块
+    if (cur.hasBlessing(BlessingId.jinKuaiZengZhi)) {
+      final prevGold = cur.gold;
+      cur = addGold(cur, 3, reason: '金块增殖');
+      final gainedGold = cur.gold - prevGold;
       _emitPlayerEvent(
         rt: rt,
         player: cur,
         timing: TriggerTiming.settlement,
-        sourceName: '三位魔王',
+        sourceName: '金块增殖',
         sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.sanWeiMoWang,
-        effects: const [
+        blessingId: BlessingId.jinKuaiZengZhi,
+        effects: [
           TriggerEffectItem(
-            icon: TriggerEffectIcon.scoreSet,
-            label: '当前点数变为 66',
-          ),
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.hp,
-            label: '恢复 2 萝卜点',
+            icon: TriggerEffectIcon.gold,
+            label: gainedGold > 0 ? '巫术金块 +$gainedGold' : '无法获得金块',
           ),
         ],
-        scoreBadgeText: '→66',
-        overrideScore: 66,
+        overrideScore: basePoints,
       );
     }
 
-    // 7的执着：手牌有 7 -> 赋予牌库随机 1 张牌附术·回溯
+    // 2.3 昭示规则：手牌 ≥3 方片 -> 永久点数上限 +1
+    if (cur.hasBlessing(BlessingId.zhaoShiGuiZe) &&
+        initialHand.where((c) => c.matchesSuit(CardSuit.diamond)).length >= 3) {
+      cur = cur.copyWith(permanentLimitBonus: cur.permanentLimitBonus + 1);
+      cur = _appendLog(cur, '昭示规则：永久点数上限 +1');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '昭示规则',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.zhaoShiGuiZe,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '永久点数上限 +1',
+          ),
+        ],
+        limitDelta: 1,
+        overrideScore: basePoints,
+      );
+    }
+
+    // 3.4 7的膨胀（纯 7 分支）：手牌只有 7（且非空、未在阶段 1 触发删牌）-> 获得 2 张带随机附术的 7
+    if (!qiDePengZhangDeleted &&
+        cur.hasBlessing(BlessingId.qiDePengZhang) &&
+        initialHand.isNotEmpty &&
+        initialHand.every((c) => c.isSeven)) {
+      cur = _appendLog(cur, '7的膨胀：纯 7 手牌，获得 2 张附术 7');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '7的膨胀',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.qiDePengZhang,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label: '获得 2 张带随机附术的 7',
+          ),
+        ],
+        overrideScore: basePoints,
+      );
+      for (int i = 0; i < 2; i++) {
+        cur = gainCard(
+          cur,
+          rt.createRandomCard(
+            rank: CardRank.seven,
+            enchantment: rt.randomEnchantment(),
+          ),
+          rt,
+          eventTiming: TriggerTiming.settlement,
+          emitEvents: true,
+          overrideScore: basePoints,
+        );
+      }
+    }
+
+    // 2.5 联姻（<2 肖像分支）：随机将牌库 1 张牌变为随机肖像牌
+    if (cur.hasBlessing(BlessingId.lianYin) &&
+        initialHand.where((c) => c.isFaceCard).length < 2) {
+      final nonFaces =
+          cur.permanentDeck.where((c) => !c.isFaceCard).toList();
+      final pool = nonFaces.isNotEmpty ? nonFaces : cur.permanentDeck;
+      if (pool.isNotEmpty) {
+        final picked = pool[rt.rng.nextInt(pool.length)];
+        final newFace = rt.randomFaceRank();
+        cur = _mutateCardById(
+          cur,
+          picked.id,
+          (c) => c.copyWith(rank: newFace, clearNumberValueOverride: true),
+        );
+        cur = _appendLog(cur, '联姻：将牌库 1 张牌转化为 ${newFace.label}');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '联姻',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.lianYin,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.card,
+              label: '牌库 1 张牌转化为 ${newFace.label}',
+            ),
+          ],
+          overrideScore: basePoints,
+        );
+      }
+    }
+
+    // 2.6 众魂：手牌 ≥4，为每张手牌随机赋予一种附术
+    if (cur.hasBlessing(BlessingId.zhongHun) && initialHand.length >= 4) {
+      for (final card in initialHand) {
+        final ench = rt.randomEnchantment();
+        cur = _mutateCardById(
+          cur,
+          card.id,
+          (c) => c.copyWith(enchantment: ench),
+        );
+      }
+      cur = _appendLog(cur, '众魂：为 ${initialHand.length} 张手牌随机附术');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '众魂',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.zhongHun,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.enchant,
+            label: '为 ${initialHand.length} 张手牌随机赋予附术',
+          ),
+        ],
+        overrideScore: basePoints,
+      );
+    }
+
+    // 2.7 7的执着：手牌有 7 -> 赋予牌库随机 1 张牌附术·回溯
     if (cur.hasBlessing(BlessingId.qiDeZhiZhuo) &&
-        cur.hand.any((c) => c.isSeven)) {
+        initialHand.any((c) => c.isSeven) &&
+        cur.permanentDeck.isNotEmpty) {
       cur = _enchantRandomDeckCard(cur, CardEnchantment.retrospect, rt, '7的执着');
       _emitPlayerEvent(
         rt: rt,
@@ -1909,9 +2330,10 @@ class BlessingEffects {
       );
     }
 
-    // 7的赠物：手牌有 7 -> +2 金；若 ≥2 张 7 -> 赋予手牌所有 7 附术·黄金
+    // 2.8 7的赠物：手牌有 7 -> +2 金；若 ≥2 张 7 -> 赋予手牌所有 7 附术·黄金
+    // Runs after 众魂 so targeted 黄金 on 7s is never overwritten by random enchants.
     if (cur.hasBlessing(BlessingId.qiDeZengWu)) {
-      final sevens = cur.hand.where((c) => c.isSeven).toList();
+      final sevens = initialHand.where((c) => c.isSeven).toList();
       if (sevens.isNotEmpty) {
         final prevGold = cur.gold;
         cur = addGold(cur, 2, reason: '7的赠物');
@@ -1954,179 +2376,10 @@ class BlessingEffects {
       }
     }
 
-    // 7的解放：未爆牌且点数恰好为 21 -> 翻倍（42）并额外 +3 金块
-    if (!cur.busted &&
-        cur.hasBlessing(BlessingId.qiDeJieFang) &&
-        basePoints == 21) {
-      basePoints *= 2;
-      final prevGold = cur.gold;
-      cur = addGold(cur, 3, reason: '7的解放：21 翻倍为 $basePoints');
-      final gainedGold = cur.gold - prevGold;
-      _emitPlayerEvent(
-        rt: rt,
-        player: cur,
-        timing: TriggerTiming.settlement,
-        sourceName: '7的解放',
-        sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.qiDeJieFang,
-        effects: [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.scoreSet,
-            label: '点数翻倍（21 → $basePoints）',
-          ),
-          if (gainedGold > 0)
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +$gainedGold',
-            ),
-        ],
-        scoreBadgeText: '×2',
-        overrideScore: basePoints,
-      );
-    }
-
-    // 7的膨胀：手牌只有 7（且非空）-> 获得 2 张带随机附术的 7；否则删除手牌中点数不为 7 的牌
-    if (cur.hasBlessing(BlessingId.qiDePengZhang) && cur.hand.isNotEmpty) {
-      if (cur.hand.every((c) => c.isSeven)) {
-        for (int i = 0; i < 2; i++) {
-          cur = gainCard(
-            cur,
-            rt.createRandomCard(
-              rank: CardRank.seven,
-              enchantment: rt.randomEnchantment(),
-            ),
-            rt,
-          );
-        }
-        cur = _appendLog(cur, '7的膨胀：纯 7 手牌，获得 2 张附术 7');
-        _emitPlayerEvent(
-          rt: rt,
-          player: cur,
-          timing: TriggerTiming.settlement,
-          sourceName: '7的膨胀',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.qiDePengZhang,
-          effects: const [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.card,
-              label: '获得 2 张带随机附术的 7',
-            ),
-          ],
-          overrideScore: basePoints,
-        );
-      } else {
-        final nonSevenList =
-            cur.hand.where((c) => !c.isSeven).map((c) => c.id).toList();
-        final nonSevenIds = nonSevenList.toSet();
-        cur = cur.copyWith(
-          permanentDeck: cur.permanentDeck
-              .where((c) => !nonSevenIds.contains(c.id))
-              .toList(),
-        );
-        cur = _appendLog(cur, '7的膨胀：删除了 ${nonSevenIds.length} 张非 7 牌');
-        _emitPlayerEvent(
-          rt: rt,
-          player: cur,
-          timing: TriggerTiming.settlement,
-          sourceName: '7的膨胀',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.qiDePengZhang,
-          removedCardIds: nonSevenList,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.card,
-              label: '删除 ${nonSevenIds.length} 张非 7 手牌',
-            ),
-          ],
-          overrideScore: basePoints,
-        );
-      }
-    }
-
-    // 消耗战：牌库中每有 3 张未抽出的牌，本轮额外点数 +1
-    if (cur.hasBlessing(BlessingId.xiaoHaoZhan)) {
-      final remaining = cur.drawPile.length;
-      final bonus = remaining ~/ 3;
-      if (bonus > 0) {
-        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
-        cur = _appendLog(cur, '消耗战：剩余 $remaining 张牌，额外 +$bonus 点');
-        _emitPlayerEvent(
-          rt: rt,
-          player: cur,
-          timing: TriggerTiming.settlement,
-          sourceName: '消耗战',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.xiaoHaoZhan,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +$bonus',
-            ),
-          ],
-          extraDelta: bonus,
-          overrideScore: basePoints,
-        );
-      }
-    }
-
-    // “集群”：手牌所有牌花色相同 -> 额外 +6、+4 金块
-    if (cur.hasBlessing(BlessingId.jiQun) &&
-        ScoreCalculator.isAllSameSuit(cur.hand)) {
-      final prevGold = cur.gold;
-      cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 6);
-      cur = addGold(cur, 4, reason: '集群：同花手牌额外 +6 点');
-      final gainedGold = cur.gold - prevGold;
-      _emitPlayerEvent(
-        rt: rt,
-        player: cur,
-        timing: TriggerTiming.settlement,
-        sourceName: '“集群”',
-        sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.jiQun,
-        effects: [
-          const TriggerEffectItem(
-            icon: TriggerEffectIcon.extraUp,
-            label: '本轮额外点数 +6',
-          ),
-          if (gainedGold > 0)
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +$gainedGold',
-            ),
-        ],
-        extraDelta: 6,
-        overrideScore: basePoints,
-      );
-    }
-
-    // 花车游行：手牌每有 1 种花色，本轮额外点数 +1
-    if (cur.hasBlessing(BlessingId.huaCheYouXing)) {
-      final suits = ScoreCalculator.maxDistinctSuitCount(cur.hand);
-      if (suits > 0) {
-        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + suits);
-        cur = _appendLog(cur, '花车游行：$suits 种花色，额外 +$suits 点');
-        _emitPlayerEvent(
-          rt: rt,
-          player: cur,
-          timing: TriggerTiming.settlement,
-          sourceName: '花车游行',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.huaCheYouXing,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +$suits',
-            ),
-          ],
-          extraDelta: suits,
-          overrideScore: basePoints,
-        );
-      }
-    }
-
-    // 昭示赤诚：手牌 ≥3 红桃 -> 牌库随机 1 张附术·多彩
+    // 2.9 昭示赤诚：手牌 ≥3 红桃 -> 牌库随机 1 张附术·多彩
     if (cur.hasBlessing(BlessingId.zhaoShiChiCheng) &&
-        cur.hand.where((c) => c.matchesSuit(CardSuit.heart)).length >= 3) {
+        initialHand.where((c) => c.matchesSuit(CardSuit.heart)).length >= 3 &&
+        cur.permanentDeck.isNotEmpty) {
       cur = _enchantRandomDeckCard(cur, CardEnchantment.multicolor, rt, '昭示赤诚');
       _emitPlayerEvent(
         rt: rt,
@@ -2145,9 +2398,9 @@ class BlessingEffects {
       );
     }
 
-    // 昭示哀悼：手牌 ≥3 黑桃 -> 牌库随机 2 张数字牌点数 -1
+    // 2.10 昭示哀悼：手牌 ≥3 黑桃 -> 牌库随机 2 张数字牌点数 -1
     if (cur.hasBlessing(BlessingId.zhaoShiAiDao) &&
-        cur.hand.where((c) => c.matchesSuit(CardSuit.spade)).length >= 3) {
+        initialHand.where((c) => c.matchesSuit(CardSuit.spade)).length >= 3) {
       final nums = cur.permanentDeck.where((c) => c.isNumberCard).toList()
         ..shuffle(rt.rng);
       for (final target in nums.take(2)) {
@@ -2174,40 +2427,9 @@ class BlessingEffects {
       }
     }
 
-    // 昭示规则：手牌 ≥3 方片 -> 永久点数上限 +1
-    if (cur.hasBlessing(BlessingId.zhaoShiGuiZe) &&
-        cur.hand.where((c) => c.matchesSuit(CardSuit.diamond)).length >= 3) {
-      cur = cur.copyWith(permanentLimitBonus: cur.permanentLimitBonus + 1);
-      cur = _appendLog(cur, '昭示规则：永久点数上限 +1');
-      _emitPlayerEvent(
-        rt: rt,
-        player: cur,
-        timing: TriggerTiming.settlement,
-        sourceName: '昭示规则',
-        sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.zhaoShiGuiZe,
-        effects: const [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.limitUp,
-            label: '永久点数上限 +1',
-          ),
-        ],
-        limitDelta: 1,
-        overrideScore: basePoints,
-      );
-    }
-
-    // 昭示奔放：手牌 ≥3 梅花 -> 获得 1 张带多彩的 A
+    // 2.11 昭示奔放：手牌 ≥3 梅花 -> 获得 1 张带多彩的 A
     if (cur.hasBlessing(BlessingId.zhaoShiBenFang) &&
-        cur.hand.where((c) => c.matchesSuit(CardSuit.club)).length >= 3) {
-      cur = gainCard(
-        cur,
-        rt.createRandomCard(
-          rank: CardRank.ace,
-          enchantment: CardEnchantment.multicolor,
-        ),
-        rt,
-      );
+        initialHand.where((c) => c.matchesSuit(CardSuit.club)).length >= 3) {
       cur = _appendLog(cur, '昭示奔放：获得 1 张多彩 A');
       _emitPlayerEvent(
         rt: rt,
@@ -2224,39 +2446,20 @@ class BlessingEffects {
         ],
         overrideScore: basePoints,
       );
-    }
-
-    // 金块增殖：结算时 +3 巫术金块
-    if (cur.hasBlessing(BlessingId.jinKuaiZengZhi)) {
-      final prevGold = cur.gold;
-      cur = addGold(cur, 3, reason: '金块增殖');
-      final gainedGold = cur.gold - prevGold;
-      _emitPlayerEvent(
-        rt: rt,
-        player: cur,
-        timing: TriggerTiming.settlement,
-        sourceName: '金块增殖',
-        sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.jinKuaiZengZhi,
-        effects: [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.gold,
-            label: gainedGold > 0 ? '巫术金块 +$gainedGold' : '无法获得金块',
-          ),
-        ],
+      cur = gainCard(
+        cur,
+        rt.createRandomCard(
+          rank: CardRank.ace,
+          enchantment: CardEnchantment.multicolor,
+        ),
+        rt,
+        eventTiming: TriggerTiming.settlement,
+        emitEvents: true,
         overrideScore: basePoints,
       );
     }
 
-    final extraPoints = cur.busted ? 0 : cur.totalExtraPoints;
-    final finalPoints = cur.busted ? 0 : (basePoints + extraPoints);
-
-    return (
-      player: cur,
-      basePoints: basePoints,
-      extraPoints: extraPoints,
-      finalPoints: finalPoints,
-    );
+    return cur;
   }
 
   // =========================================================================

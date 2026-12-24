@@ -1486,6 +1486,360 @@ void main() {
       expect(revealPass.intercepted, isFalse);
       expect(revealPass.card.id, 'pc_stage');
     });
+
+    test('Settlement 3-stage pipeline isolates hand mutations, scoring, and deck buffs (7的膨胀, 众魂 & 联姻)', () {
+      // Case A: 众魂 runs in Stage 3 after Stage 2 scoring, so random 多彩 never triggers 集群 or inflates 花车游行
+      const mixedHand = [
+        PlayingCard(id: 'm1', suit: CardSuit.heart, rank: CardRank.two),
+        PlayingCard(id: 'm2', suit: CardSuit.heart, rank: CardRank.three),
+        PlayingCard(id: 'm3', suit: CardSuit.heart, rank: CardRank.four),
+        PlayingCard(id: 'm4', suit: CardSuit.spade, rank: CardRank.five),
+      ];
+      for (int seed = 0; seed < 20; seed++) {
+        final rt = makeRt(seed);
+        const p = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: mixedHand,
+          hand: mixedHand,
+          blessings: [
+            OwnedBlessing(id: BlessingId.zhongHun),
+            OwnedBlessing(id: BlessingId.jiQun),
+            OwnedBlessing(id: BlessingId.huaCheYouXing),
+          ],
+        );
+        final settled = BlessingEffects.onSettlePlayer(p, rt);
+        final events = rt.drainEvents();
+        // Stage 2: 花车游行 (+2 for heart + spade), 集群 does NOT trigger
+        // Stage 3: 众魂 runs after 花车游行
+        expect(settled.extraPoints, 2);
+        expect(settled.player.gold, 0);
+        expect(events.map((e) => e.sourceName).toList(), ['花车游行', '众魂']);
+      }
+
+      // Case B: 联姻(<2 faces) in Stage 3 never contaminates 众王之礼 or 7的赠物
+      final rtB = makeRt(3);
+      const cSeven = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
+      const cJack = PlayingCard(id: 'fj', suit: CardSuit.heart, rank: CardRank.jack);
+      const pLianYin = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [cSeven, cJack],
+        hand: [cSeven, cJack],
+        blessings: [
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhongWangZhiLi),
+          OwnedBlessing(id: BlessingId.qiDeZengWu),
+        ],
+      );
+      final settledLianYin = BlessingEffects.onSettlePlayer(pLianYin, rtB);
+      final lianYinEvents = rtB.drainEvents();
+      expect(settledLianYin.player.gold, 4); // 众王之礼 (+2 for 1 face) + 7的赠物 (+2 for initial 7)
+      expect(lianYinEvents.map((e) => e.sourceName).toList(), [
+        '众王之礼',
+        '联姻',
+        '7的赠物',
+      ]);
+      expect(settledLianYin.player.permanentDeck.every((c) => c.isFaceCard), isTrue);
+
+      // Case C: Stage 1 7的膨胀 deletes non-7 cards & recalculates basePoints BEFORE Stage 2/3,
+      // and never double-triggers its own pure-7 branch in Stage 3
+      final rtC = makeRt(4);
+      const pCombo = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [cSeven, cJack],
+        hand: [cSeven, cJack],
+        blessings: [
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhongWangZhiLi),
+          OwnedBlessing(id: BlessingId.qiDePengZhang),
+        ],
+      );
+      final settledCombo = BlessingEffects.onSettlePlayer(pCombo, rtC);
+      final comboEvents = rtC.drainEvents();
+      expect(settledCombo.basePoints, 7);
+      expect(settledCombo.finalPoints, 7);
+      expect(settledCombo.settledHand.map((c) => c.id).toList(), ['s7']);
+      expect(settledCombo.player.gold, 0); // cJack deleted in Stage 1 -> 众王之礼 sees 0 faces
+      expect(comboEvents.map((e) => e.sourceName).toList(), ['7的膨胀', '联姻']);
+      expect(comboEvents.first.seatDeltas.single.scoreDelta, -10);
+      expect(comboEvents.first.seatDeltas.single.snapshot?.currentPoints, 7);
+      // 7的膨胀 removed cJack, did not add 2 sevens, and 联姻 converted the remaining s7 in deck
+      expect(settledCombo.player.permanentDeck.map((c) => c.id).toList(), ['s7']);
+      expect(settledCombo.player.permanentDeck.single.isFaceCard, isTrue);
+    });
+
+    test('7的膨胀 Stage 1 deletion recalculates points for 7的解放 & updates roundSettlement handSnapshot', () {
+      // Subcase 1: [7, 6, 8] = 21 -> deletes 6 & 8 -> drops to 7 (does NOT trigger 7的解放)
+      final rt1 = makeRt(11);
+      const s7 = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
+      const n6 = PlayingCard(id: 'n6', suit: CardSuit.heart, rank: CardRank.six);
+      const n8 = PlayingCard(id: 'n8', suit: CardSuit.spade, rank: CardRank.eight);
+      const pDrop = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [s7, n6, n8],
+        hand: [s7, n6, n8],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDePengZhang),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+        ],
+      );
+      final resDrop = BlessingEffects.onSettlePlayer(pDrop, rt1);
+      final evDrop = rt1.drainEvents();
+      expect(resDrop.basePoints, 7);
+      expect(resDrop.finalPoints, 7);
+      expect(resDrop.settledHand.map((c) => c.id).toList(), ['s7']);
+      expect(resDrop.player.hand.length, 3); // preserved for tabletop destroy animation
+      expect(evDrop.map((e) => e.sourceName).toList(), ['7的膨胀']);
+      expect(evDrop.single.removedCardIds, ['n6', 'n8']);
+      expect(evDrop.single.seatDeltas.single.scoreDelta, -14);
+      expect(evDrop.single.seatDeltas.single.snapshot?.currentPoints, 7);
+
+      // Subcase 2: [7, 7, 7, 5] = 26 (limit 26, not busted) -> deletes 5 -> drops to 21 -> triggers 7的解放 (42)!
+      final rt2 = makeRt(12);
+      const s7a = PlayingCard(id: 'a7', suit: CardSuit.club, rank: CardRank.seven);
+      const s7b = PlayingCard(id: 'b7', suit: CardSuit.heart, rank: CardRank.seven);
+      const s7c = PlayingCard(id: 'c7', suit: CardSuit.diamond, rank: CardRank.seven);
+      const n5 = PlayingCard(id: 'n5', suit: CardSuit.spade, rank: CardRank.five);
+      const pUnlock21 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        roundLimitBonus: 5,
+        permanentDeck: [s7a, s7b, s7c, n5],
+        hand: [s7a, s7b, s7c, n5],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDePengZhang),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+        ],
+      );
+      final resUnlock = BlessingEffects.onSettlePlayer(pUnlock21, rt2);
+      final evUnlock = rt2.drainEvents();
+      expect(resUnlock.basePoints, 42);
+      expect(resUnlock.finalPoints, 42);
+      expect(resUnlock.player.gold, 3);
+      expect(resUnlock.player.permanentDeck.length, 3); // no double-trigger pure-7 gift
+      expect(evUnlock.map((e) => e.sourceName).toList(), ['7的膨胀', '7的解放']);
+      expect(evUnlock[0].seatDeltas.single.scoreDelta, -5);
+      expect(evUnlock[0].seatDeltas.single.snapshot?.currentPoints, 21);
+      expect(evUnlock[1].seatDeltas.single.snapshot?.currentPoints, 42);
+
+      // Subcase 3: Full GameEngine roundSettlement handSnapshot matches surviving cards
+      final state = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.settlingEffects,
+        settleQueue: const [0, 1],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [s7, n6, n8],
+            hand: [s7, n6, n8],
+            stood: true,
+            blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [n8],
+            hand: [n8],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+      final engine = GameEngine.fromState(state, seed: 1);
+      engine.dispatch(const AdvanceSettlementStepAction()); // human settles -> 7 pts
+      engine.dispatch(const AdvanceSettlementStepAction()); // ai_1 settles -> 8 pts
+      engine.dispatch(const AdvanceSettlementStepAction()); // finalize
+      expect(engine.state.phase, GamePhase.roundSettlement);
+      final humanRes = engine.state.lastSettlement!.results
+          .firstWhere((r) => r.playerId == 'human');
+      expect(humanRes.basePoints, 7);
+      expect(humanRes.finalPoints, 7);
+      expect(humanRes.handSnapshot.map((c) => c.id).toList(), ['s7']);
+    });
+
+    test('Busted settlement skips pure extra-point blessings, keeps gold on hybrids, and never un-busts on 7的膨胀', () {
+      final rt = makeRt(5);
+      const fiveHearts = [
+        PlayingCard(id: 'h1', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.six),
+        PlayingCard(id: 'h3', suit: CardSuit.heart, rank: CardRank.five),
+        PlayingCard(id: 'h4', suit: CardSuit.heart, rank: CardRank.four),
+        PlayingCard(id: 'h5', suit: CardSuit.heart, rank: CardRank.three),
+      ];
+      const reserve = [
+        PlayingCard(id: 'r1', suit: CardSuit.club, rank: CardRank.two),
+        PlayingCard(id: 'r2', suit: CardSuit.club, rank: CardRank.three),
+        PlayingCard(id: 'r3', suit: CardSuit.club, rank: CardRank.four),
+      ];
+      const bustedPlayer = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        busted: true,
+        stood: true,
+        permanentDeck: [...fiveHearts, ...reserve],
+        drawPile: reserve,
+        hand: fiveHearts,
+        blessings: [
+          OwnedBlessing(id: BlessingId.cuYong),
+          OwnedBlessing(id: BlessingId.jiQun),
+          OwnedBlessing(id: BlessingId.xiaoHaoZhan),
+          OwnedBlessing(id: BlessingId.huaCheYouXing),
+          OwnedBlessing(id: BlessingId.jinKuaiZengZhi),
+        ],
+      );
+
+      final settled = BlessingEffects.onSettlePlayer(bustedPlayer, rt);
+      final events = rt.drainEvents();
+
+      expect(settled.basePoints, 0);
+      expect(settled.extraPoints, 0);
+      expect(settled.finalPoints, 0);
+      // 簇拥 (+2 gold) + 集群 (+4 gold) + 金块增殖 (+3 gold) = 9
+      expect(settled.player.gold, 9);
+      // Pure extra-point blessings (消耗战, 花车游行) are skipped cleanly when busted
+      expect(events.map((e) => e.sourceName).toList(), [
+        '簇拥',
+        '“集群”',
+        '金块增殖',
+      ]);
+      // Hybrid events emit gold only, with no misleading extraDelta or extraUp item
+      for (final ev in events.take(2)) {
+        expect(ev.seatDeltas.single.extraDelta, isNull);
+        expect(
+          ev.effects.any((item) => item.icon == TriggerEffectIcon.extraUp),
+          isFalse,
+        );
+        expect(ev.effects.single.icon, TriggerEffectIcon.gold);
+      }
+
+      // Busted + 7的膨胀: deletes non-7 cards from deck, stays busted at 0 pts with no scoreDelta
+      final rt2 = makeRt(6);
+      final bustedWithSeven = bustedPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDePengZhang),
+          OwnedBlessing(id: BlessingId.jinKuaiZengZhi),
+        ],
+      );
+      final settledBustedSeven = BlessingEffects.onSettlePlayer(bustedWithSeven, rt2);
+      final bustedSevenEvents = rt2.drainEvents();
+      expect(settledBustedSeven.player.busted, isTrue);
+      expect(settledBustedSeven.basePoints, 0);
+      expect(settledBustedSeven.finalPoints, 0);
+      expect(settledBustedSeven.player.gold, 3);
+      expect(settledBustedSeven.player.permanentDeck.length, 4); // h1 + 3 reserve
+      expect(settledBustedSeven.settledHand.map((c) => c.id).toList(), ['h1']);
+      expect(bustedSevenEvents.map((e) => e.sourceName).toList(), ['7的膨胀', '金块增殖']);
+      expect(bustedSevenEvents.first.seatDeltas.single.scoreDelta, isNull);
+      expect(bustedSevenEvents.first.seatDeltas.single.snapshot?.busted, isTrue);
+    });
+
+    test('Settlement gainCard synergies (7的膨胀 & 昭示奔放) emit settlement events without resetting score snapshot', () {
+      final rt = makeRt(7);
+      const pureSevens = [
+        PlayingCard(id: 's1', suit: CardSuit.spade, rank: CardRank.seven),
+        PlayingCard(id: 's2', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(id: 's3', suit: CardSuit.diamond, rank: CardRank.seven),
+      ];
+      const pSeven = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: pureSevens,
+        hand: pureSevens,
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDePengZhang),
+          OwnedBlessing(id: BlessingId.kuoJun),
+        ],
+      );
+
+      final settled = BlessingEffects.onSettlePlayer(pSeven, rt);
+      final events = rt.drainEvents();
+
+      expect(settled.basePoints, 42);
+      // 3 initial + 2 from 7的膨胀 + 2 copies from 扩军 = 7 cards
+      expect(settled.player.permanentDeck.length, 7);
+      expect(events.map((e) => e.sourceName).toList(), [
+        '7的解放',
+        '7的膨胀',
+        '扩军',
+        '扩军',
+      ]);
+      for (final ev in events) {
+        expect(ev.timing, TriggerTiming.settlement);
+        expect(ev.seatDeltas.single.snapshot?.currentPoints, 42);
+      }
+
+      // 昭示奔放 + 扩军 emits [昭示奔放, 扩军] with TriggerTiming.settlement
+      const threeClubs = [
+        PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.two),
+        PlayingCard(id: 'c2', suit: CardSuit.club, rank: CardRank.three),
+        PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.four),
+      ];
+      const pClub = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: threeClubs,
+        hand: threeClubs,
+        blessings: [
+          OwnedBlessing(id: BlessingId.zhaoShiBenFang),
+          OwnedBlessing(id: BlessingId.kuoJun),
+        ],
+      );
+      final settledClub = BlessingEffects.onSettlePlayer(pClub, rt);
+      final clubEvents = rt.drainEvents();
+      expect(settledClub.player.permanentDeck.length, 5); // 3 + 1 + 1 copy
+      expect(clubEvents.map((e) => e.sourceName).toList(), ['昭示奔放', '扩军']);
+      expect(clubEvents.every((e) => e.timing == TriggerTiming.settlement), isTrue);
+    });
   });
 
   group('Full 4-Player AI Match Simulations', () {

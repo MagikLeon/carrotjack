@@ -606,6 +606,7 @@ class GameEngine {
         extraPoints: res.extraPoints,
         finalPoints: res.finalPoints,
         triggeredNotes: triggeredNotes,
+        handSnapshot: res.settledHand,
       );
 
     final banner = triggeredNotes.isNotEmpty
@@ -641,6 +642,7 @@ class GameEngine {
         extraPoints: res.extraPoints,
         finalPoints: res.finalPoints,
         triggeredNotes: const [],
+        handSnapshot: res.settledHand,
       );
     }
 
@@ -717,7 +719,7 @@ class GameEngine {
           hpDelta: hpDelta,
           goldDelta: actualGoldDelta,
           hpAfter: hpAfter,
-          handSnapshot: [...updated.hand],
+          handSnapshot: [...(sc.handSnapshot ?? updated.hand)],
           notes: [...updated.roundLogs],
         ),
       );
