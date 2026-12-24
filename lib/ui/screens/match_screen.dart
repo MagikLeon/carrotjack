@@ -1343,47 +1343,71 @@ class _WitchShopOverlay extends StatelessWidget {
                   12 * s,
                   7 * s,
                 ),
-                child: Row(
-                  children: [
-                    for (int i = 0; i < shop.slots.length; i++) ...[
-                      if (i > 0) SizedBox(width: 8 * s),
-                      Expanded(
-                        child: shop.slots[i].kind == ShopItemKind.blessing
-                            ? _BlessingShopCard(
-                                slot: shop.slots[i],
-                                discountActive: shop.blessingDiscountActive,
-                                normalDiscountPrice:
-                                    state.config.normalBlessingDiscountPrice,
-                                extraDiscountPrice:
-                                    state.config.extraBlessingDiscountPrice,
-                                playerGold: human.gold,
-                                normalBlessingsFull: normalFull,
-                                scale: s,
-                                onBuy: () {
-                                  if (!shop.ready) controller.buyShopSlot(i);
-                                },
-                                onToggleLock: () {
-                                  if (!shop.ready) {
-                                    controller.toggleShopSlotLock(i);
-                                  }
-                                },
-                              )
-                            : _PackShopCard(
-                                slot: shop.slots[i],
-                                playerGold: human.gold,
-                                scale: s,
-                                onBuy: () {
-                                  if (!shop.ready) controller.buyShopSlot(i);
-                                },
-                                onToggleLock: () {
-                                  if (!shop.ready) {
-                                    controller.toggleShopSlotLock(i);
-                                  }
-                                },
-                              ),
-                      ),
-                    ],
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final slotCount = shop.slots.length;
+                    final baseSlots = state.config.shopSlotCount;
+                    final gap = 8 * s;
+                    final fixedCardWidth =
+                        slotCount < baseSlots && baseSlots > 0
+                            ? (constraints.maxWidth - gap * (baseSlots - 1)) /
+                                baseSlots
+                            : null;
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (int i = 0; i < slotCount; i++) ...[
+                          if (i > 0) SizedBox(width: gap),
+                          (() {
+                            final cardWidget = shop.slots[i].kind ==
+                                    ShopItemKind.blessing
+                                ? _BlessingShopCard(
+                                    slot: shop.slots[i],
+                                    discountActive: shop.blessingDiscountActive,
+                                    normalDiscountPrice: state
+                                        .config.normalBlessingDiscountPrice,
+                                    extraDiscountPrice:
+                                        state.config.extraBlessingDiscountPrice,
+                                    playerGold: human.gold,
+                                    normalBlessingsFull: normalFull,
+                                    scale: s,
+                                    onBuy: () {
+                                      if (!shop.ready) {
+                                        controller.buyShopSlot(i);
+                                      }
+                                    },
+                                    onToggleLock: () {
+                                      if (!shop.ready) {
+                                        controller.toggleShopSlotLock(i);
+                                      }
+                                    },
+                                  )
+                                : _PackShopCard(
+                                    slot: shop.slots[i],
+                                    playerGold: human.gold,
+                                    scale: s,
+                                    onBuy: () {
+                                      if (!shop.ready) {
+                                        controller.buyShopSlot(i);
+                                      }
+                                    },
+                                    onToggleLock: () {
+                                      if (!shop.ready) {
+                                        controller.toggleShopSlotLock(i);
+                                      }
+                                    },
+                                  );
+                            return fixedCardWidth != null
+                                ? SizedBox(
+                                    width: fixedCardWidth,
+                                    child: cardWidget,
+                                  )
+                                : Expanded(child: cardWidget);
+                          })(),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

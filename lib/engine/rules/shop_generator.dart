@@ -16,14 +16,17 @@ class ShopGenerator {
         .length;
   }
 
-  /// Generates the 5-slot Witch Shop following exact official rules:
-  /// - Round 1: all 5 slots are normal blessings (no packs/changes, no extra blessings).
-  /// - Normal blessings < 4: NEVER rolls slotless extra blessings; slots 0..1/2 normal
-  ///   blessings (left) and remaining slots card packs / change packs (right).
+  /// Generates the Witch Shop following exact official rules:
+  /// - Round 1: 3 slots, all normal blessings (no packs/changes, no extra blessings).
+  /// - Round 2+ with normal blessings < 4: 5 slots, NEVER rolls slotless extra blessings;
+  ///   slots 0..1/2 normal blessings (left) and remaining slots card packs / change packs (right).
   /// - Normal blessings == 4 (cap reached): NEVER rolls normal blessings; rolls AT MOST
   ///   1 unowned slotless extra blessing (slot 0), and fills remaining slots with packs/changes.
+  /// - Unowned normal blessings use weighted sampling without replacement so archetypes
+  ///   already owned by [player] receive configurable weight boosts from [config].
   /// - Any valid [lockedSlots] stay in place at their `slotIndex`, are excluded from
-  ///   rerolled blessing pools (zero duplicates), and count toward the extra blessing limit.
+  ///   rerolled blessing pools (zero duplicates), do NOT count as owned archetypes, and
+  ///   count toward the extra blessing limit.
   static ShopState generateShop({
     required PlayerState player,
     required int roundNumber,
@@ -37,7 +40,18 @@ class ShopGenerator {
         (roundNumber <= config.guaranteedDiscountRounds ||
             rng.nextDouble() < config.laterRoundDiscountChance);
 
+    final isFirstShop = roundNumber == 1;
+    final effectiveSlotCount =
+        isFirstShop ? min(3, config.shopSlotCount) : config.shopSlotCount;
+
     final ownedIds = player.blessings.map((b) => b.id).toSet();
+    final ownedNormalArchetypeCounts = <BlessingArchetype, int>{};
+    for (final b in player.blessings) {
+      final def = BlessingCatalog.byId(b.id);
+      if (def.isSlotlessExtra) continue;
+      ownedNormalArchetypeCounts[def.archetype] =
+          (ownedNormalArchetypeCounts[def.archetype] ?? 0) + 1;
+    }
     final normalFull = normalBlessingCount(player) >= config.maxNormalBlessings;
 
     // Keep valid unpurchased locked slots anchored at their slotIndex.
@@ -47,7 +61,7 @@ class ShopGenerator {
     int lockedExtraCount = 0;
     for (final slot in lockedSlots) {
       if (!slot.locked || slot.purchased) continue;
-      if (slot.slotIndex < 0 || slot.slotIndex >= config.shopSlotCount) continue;
+      if (slot.slotIndex < 0 || slot.slotIndex >= effectiveSlotCount) continue;
       if (slot.kind == ShopItemKind.blessing) {
         final bId = slot.blessingId;
         if (bId == null || ownedIds.contains(bId)) continue;
@@ -65,10 +79,9 @@ class ShopGenerator {
 
     final availableNormals = normalFull
         ? <BlessingDef>[]
-        : (BlessingCatalog.normalBlessings
+        : BlessingCatalog.normalBlessings
             .where((b) => !excludedIds.contains(b.id))
-            .toList()
-          ..shuffle(rng));
+            .toList();
 
     final availableExtras = !normalFull
         ? <BlessingDef>[]
@@ -78,7 +91,6 @@ class ShopGenerator {
           ..shuffle(rng));
 
     final slots = <ShopSlot>[];
-    final isFirstShop = roundNumber == 1;
 
     // Target total blessings shown (counting already-locked blessings).
     int desiredNewNormalSlots = 0;
@@ -89,16 +101,17 @@ class ShopGenerator {
         desiredNewExtraSlots = 1;
       }
     } else if (isFirstShop) {
-      desiredNewNormalSlots = config.shopSlotCount - lockedByIndex.length;
+      desiredNewNormalSlots = effectiveSlotCount - lockedByIndex.length;
     } else {
       final targetBlessings = rng.nextBool() ? 3 : 2;
-      desiredNewNormalSlots = (targetBlessings - lockedNormalCount).clamp(0, config.shopSlotCount);
+      desiredNewNormalSlots =
+          (targetBlessings - lockedNormalCount).clamp(0, effectiveSlotCount);
     }
 
     int addedNormals = 0;
     int addedExtras = 0;
 
-    for (int i = 0; i < config.shopSlotCount; i++) {
+    for (int i = 0; i < effectiveSlotCount; i++) {
       final locked = lockedByIndex[i];
       if (locked != null) {
         slots.add(locked);
@@ -122,7 +135,12 @@ class ShopGenerator {
       }
 
       if (!normalFull && addedNormals < desiredNewNormalSlots && availableNormals.isNotEmpty) {
-        final def = availableNormals.removeLast();
+        final def = _takeWeightedNormalBlessing(
+          pool: availableNormals,
+          ownedArchetypeCounts: ownedNormalArchetypeCounts,
+          config: config,
+          rng: rng,
+        );
         addedNormals++;
         slots.add(
           ShopSlot(
@@ -170,6 +188,40 @@ class ShopGenerator {
       refreshesDone: refreshesDone,
       ready: false,
     );
+  }
+
+  /// Draws and removes one normal blessing from [pool] using weighted sampling
+  /// without replacement based on [ownedArchetypeCounts] and [config].
+  static BlessingDef _takeWeightedNormalBlessing({
+    required List<BlessingDef> pool,
+    required Map<BlessingArchetype, int> ownedArchetypeCounts,
+    required GameBalanceConfig config,
+    required Random rng,
+  }) {
+    double totalWeight = 0.0;
+    final weights = List<double>.filled(pool.length, 1.0);
+    for (int i = 0; i < pool.length; i++) {
+      final arch = pool[i].archetype;
+      final w = config.normalBlessingWeightForOwnedCount(
+        arch,
+        ownedArchetypeCounts[arch] ?? 0,
+      );
+      weights[i] = w;
+      totalWeight += w;
+    }
+
+    if (totalWeight <= 0) {
+      return pool.removeAt(rng.nextInt(pool.length));
+    }
+
+    var roll = rng.nextDouble() * totalWeight;
+    for (int i = 0; i < pool.length; i++) {
+      roll -= weights[i];
+      if (roll < 0) {
+        return pool.removeAt(i);
+      }
+    }
+    return pool.removeLast();
   }
 
   /// Generates 3 candidate cards for opening a [CardPackType].

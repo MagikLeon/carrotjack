@@ -65,6 +65,7 @@ class EndfieldColors {
       BlessingArchetype.seven => emerald,
       BlessingArchetype.army => purple,
       BlessingArchetype.suit => cyanInk,
+      BlessingArchetype.chromatic => gold,
       BlessingArchetype.utility => const Color(0xFF54616B),
       BlessingArchetype.extra => const Color(0xFF171819),
     };

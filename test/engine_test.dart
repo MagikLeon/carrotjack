@@ -15,6 +15,7 @@ import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 import 'package:carrotjack/engine/rules/shop_generator.dart';
+import 'package:carrotjack/engine/serialization/engine_json.dart';
 
 void main() {
   group('Catalog & ScoreCalculator', () {
@@ -31,6 +32,34 @@ void main() {
           BlessingId.xiaoFeiZhuYi,
         },
       );
+
+      // Suit (同花) & Chromatic (彩花) are cleanly split into 7 + 7 blessings
+      final suitIds = BlessingCatalog.all
+          .where((b) => b.archetype == BlessingArchetype.suit)
+          .map((b) => b.id)
+          .toSet();
+      final chromaticIds = BlessingCatalog.all
+          .where((b) => b.archetype == BlessingArchetype.chromatic)
+          .map((b) => b.id)
+          .toSet();
+      expect(suitIds, {
+        BlessingId.bianXing,
+        BlessingId.huiJu,
+        BlessingId.jiQun,
+        BlessingId.zhuangDa,
+        BlessingId.tongHua,
+        BlessingId.fenZhi,
+        BlessingId.jiLei,
+      });
+      expect(chromaticIds, {
+        BlessingId.huaCheYouXing,
+        BlessingId.feiSeZhiXing,
+        BlessingId.heiSeYouMo,
+        BlessingId.zhaoShiChiCheng,
+        BlessingId.zhaoShiAiDao,
+        BlessingId.zhaoShiGuiZe,
+        BlessingId.zhaoShiBenFang,
+      });
     });
 
     test('Ace dynamically switches between 11 and 1 to avoid bust', () {
@@ -109,9 +138,31 @@ void main() {
         config: config,
         rng: rng,
       );
-      expect(shop.slots.length, 5);
+      expect(shop.slots.length, 3);
       expect(shop.blessingDiscountActive, isTrue);
       expect(shop.slots.every((s) => s.kind == ShopItemKind.blessing), isTrue);
+
+      // Round 1 refresh also stays 3 blessing-only slots; Round 2 expands to 5 slots
+      final refreshedRound1 = ShopGenerator.generateShop(
+        player: player,
+        roundNumber: 1,
+        config: config,
+        rng: rng,
+        preserveDiscountActive: shop.blessingDiscountActive,
+        refreshesDone: 1,
+      );
+      expect(refreshedRound1.slots.length, 3);
+      expect(
+        refreshedRound1.slots.every((s) => s.kind == ShopItemKind.blessing),
+        isTrue,
+      );
+      final round2Shop = ShopGenerator.generateShop(
+        player: player,
+        roundNumber: 2,
+        config: config,
+        rng: rng,
+      );
+      expect(round2Shop.slots.length, 5);
 
       // Every blessing shows discounted price before first purchase
       for (final slot in shop.slots) {
@@ -227,10 +278,11 @@ void main() {
       // Refresh (free 1st refresh) keeps slot 1 locked & keeps same-round discount active
       s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
       final afterRefresh = s.playerById('human').shopState!;
+      expect(afterRefresh.slots.length, 3);
       expect(afterRefresh.blessingDiscountActive, origDiscount);
       expect(afterRefresh.slots[1].locked, isTrue);
       expect(afterRefresh.slots[1].blessingId, origSlot1.blessingId);
-      // No duplicate blessings across all 5 slots
+      // No duplicate blessings across all 3 Round 1 slots
       final bIds = afterRefresh.slots
           .where((sl) => sl.kind == ShopItemKind.blessing)
           .map((sl) => sl.blessingId!)
@@ -356,6 +408,151 @@ void main() {
         expect(extraCount, lessThanOrEqualTo(1));
         expect(extraCount, 1); // since 4 unowned extras exist
       }
+    });
+
+    test('Owned archetype weight multiplier boosts matching normal blessings, respects exclusions, ignores locks, and round-trips JSON', () {
+      double sampleHitRate({
+        required PlayerState player,
+        required BlessingArchetype targetArchetype,
+        required GameBalanceConfig config,
+        List<ShopSlot> lockedSlots = const [],
+        int trials = 2500,
+      }) {
+        final rng = Random(2026);
+        int hits = 0;
+        int totalNormalRolls = 0;
+        for (int i = 0; i < trials; i++) {
+          final shop = ShopGenerator.generateShop(
+            player: player,
+            roundNumber: 2,
+            config: config,
+            rng: rng,
+            lockedSlots: lockedSlots,
+          );
+          for (final slot in shop.slots) {
+            if (slot.kind == ShopItemKind.blessing &&
+                !slot.isExtraBlessing &&
+                !slot.locked) {
+              totalNormalRolls++;
+              if (BlessingCatalog.byId(slot.blessingId!).archetype ==
+                  targetArchetype) {
+                hits++;
+              }
+            }
+          }
+        }
+        return hits / totalNormalRolls;
+      }
+
+      final suitOwner = PlayerState(
+        id: 'human',
+        name: 'Suit',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 30,
+        permanentDeck: const [],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
+        ],
+      );
+
+      // 1. Default 1.5x boosts owned suit archetype clearly above uniform 1.0x
+      // Theoretical single-slot rate: 6/50 = 12.0% (1.0x) vs 9/53 = 17.0% (1.5x)
+      final uniformRate = sampleHitRate(
+        player: suitOwner,
+        targetArchetype: BlessingArchetype.suit,
+        config: const GameBalanceConfig(ownedArchetypeWeightMultiplier: 1.0),
+      );
+      final boostedRate = sampleHitRate(
+        player: suitOwner,
+        targetArchetype: BlessingArchetype.suit,
+        config: GameBalanceConfig.standard,
+      );
+      expect(uniformRate, closeTo(0.12, 0.02));
+      expect(boostedRate, closeTo(0.17, 0.02));
+      expect(boostedRate, greaterThan(uniformRate + 0.03));
+
+      // 2. Owning a suit blessing does NOT boost chromatic blessings
+      final chromaticRateForSuitOwner = sampleHitRate(
+        player: suitOwner,
+        targetArchetype: BlessingArchetype.chromatic,
+        config: GameBalanceConfig.standard,
+      );
+      // Theoretical: 7 / (6*1.5 + 44) = 7/53 = 13.2%
+      expect(chromaticRateForSuitOwner, closeTo(0.132, 0.02));
+
+      // 3. Optional stack bonus further raises weight when owning 2 in same archetype
+      final doubleChromaticOwner = suitOwner.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huaCheYouXing),
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+        ],
+      );
+      final stackedRate = sampleHitRate(
+        player: doubleChromaticOwner,
+        targetArchetype: BlessingArchetype.chromatic,
+        config: const GameBalanceConfig(
+          ownedArchetypeWeightMultiplier: 1.5,
+          ownedArchetypeStackBonus: 1.0, // 2 owned => 2.5x weight
+        ),
+      );
+      // Theoretical: (5 * 2.5) / (5 * 2.5 + 44) = 12.5 / 56.5 = 22.1%
+      expect(stackedRate, closeTo(0.221, 0.025));
+
+      // 4. Utility archetype is excluded by default
+      final utilityOwner = suitOwner.copyWith(
+        blessings: const [OwnedBlessing(id: BlessingId.jinKuaiZengZhi)],
+      );
+      final utilityRate = sampleHitRate(
+        player: utilityOwner,
+        targetArchetype: BlessingArchetype.utility,
+        config: const GameBalanceConfig(ownedArchetypeWeightMultiplier: 3.0),
+      );
+      // Theoretical: 3/50 = 6.0% (no boost despite 3.0x multiplier)
+      expect(utilityRate, closeTo(0.06, 0.015));
+
+      // 5. Locked-but-unowned slot does NOT count as owned archetype
+      final noBlessingsPlayer = suitOwner.copyWith(blessings: const []);
+      const lockedSevenSlot = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.blessing,
+        basePrice: 6,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.qiDeJieFang,
+      );
+      final lockedOnlyRate = sampleHitRate(
+        player: noBlessingsPlayer,
+        targetArchetype: BlessingArchetype.seven,
+        config: const GameBalanceConfig(ownedArchetypeWeightMultiplier: 3.0),
+        lockedSlots: const [lockedSevenSlot],
+      );
+      // Theoretical: 5/50 = 10.0% (no boost from lock alone)
+      expect(lockedOnlyRate, closeTo(0.10, 0.02));
+
+      // 6. EngineJson config round-trip & backwards-compatible defaults
+      const customConfig = GameBalanceConfig(
+        ownedArchetypeWeightMultiplier: 1.75,
+        ownedArchetypeStackBonus: 0.25,
+        archetypeBoostExclusions: {
+          BlessingArchetype.utility,
+          BlessingArchetype.general,
+        },
+      );
+      final encoded = EngineJson.configToJson(customConfig);
+      final decoded = EngineJson.configFromJson(encoded);
+      expect(decoded.ownedArchetypeWeightMultiplier, 1.75);
+      expect(decoded.ownedArchetypeStackBonus, 0.25);
+      expect(decoded.archetypeBoostExclusions, {
+        BlessingArchetype.utility,
+        BlessingArchetype.general,
+      });
+
+      final fallback = EngineJson.configFromJson(const {});
+      expect(fallback.ownedArchetypeWeightMultiplier, 1.5);
+      expect(fallback.ownedArchetypeStackBonus, 0.0);
+      expect(fallback.archetypeBoostExclusions, {BlessingArchetype.utility});
     });
 
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {

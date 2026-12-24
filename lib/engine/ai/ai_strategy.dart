@@ -418,6 +418,30 @@ class AiStrategy {
       case BlessingArchetype.suit:
         final suit = _preferredSuit(ai);
         if (suit != null && card.matchesSuit(suit)) score += 6.0;
+      case BlessingArchetype.chromatic:
+        if (card.enchantment == CardEnchantment.multicolor) {
+          score += 5.0;
+        }
+        if ((ai.hasBlessing(BlessingId.zhaoShiChiCheng) ||
+                ai.hasBlessing(BlessingId.feiSeZhiXing)) &&
+            card.matchesSuit(CardSuit.heart)) {
+          score += 3.5;
+        }
+        if ((ai.hasBlessing(BlessingId.zhaoShiGuiZe) ||
+                ai.hasBlessing(BlessingId.feiSeZhiXing)) &&
+            card.matchesSuit(CardSuit.diamond)) {
+          score += 3.5;
+        }
+        if ((ai.hasBlessing(BlessingId.zhaoShiAiDao) ||
+                ai.hasBlessing(BlessingId.heiSeYouMo)) &&
+            card.matchesSuit(CardSuit.spade)) {
+          score += 3.5;
+        }
+        if ((ai.hasBlessing(BlessingId.zhaoShiBenFang) ||
+                ai.hasBlessing(BlessingId.heiSeYouMo)) &&
+            card.matchesSuit(CardSuit.club)) {
+          score += 3.5;
+        }
       default:
         break;
     }
@@ -480,7 +504,7 @@ class AiStrategy {
         score += 3.0;
       }
       if (slot.cardPackType == CardPackType.enchanted) {
-        score += 2.5;
+        score += prefArch == BlessingArchetype.chromatic ? 4.0 : 2.5;
       }
       return score;
     }

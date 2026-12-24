@@ -68,6 +68,11 @@ abstract final class EngineJson {
     'refreshCosts': c.refreshCosts,
     'guaranteedDiscountRounds': c.guaranteedDiscountRounds,
     'laterRoundDiscountChance': c.laterRoundDiscountChance,
+    'ownedArchetypeWeightMultiplier': c.ownedArchetypeWeightMultiplier,
+    'ownedArchetypeStackBonus': c.ownedArchetypeStackBonus,
+    'archetypeBoostExclusions': c.archetypeBoostExclusions
+        .map((e) => e.name)
+        .toList(growable: false),
     'goldByRank': c.goldByRank,
     'bustedGold': c.bustedGold,
     'packChoiceCount': c.packChoiceCount,
@@ -102,6 +107,21 @@ abstract final class EngineJson {
             (m['guaranteedDiscountRounds'] as num?)?.toInt() ?? 3,
         laterRoundDiscountChance:
             (m['laterRoundDiscountChance'] as num?)?.toDouble() ?? 0.40,
+        ownedArchetypeWeightMultiplier:
+            (m['ownedArchetypeWeightMultiplier'] as num?)?.toDouble() ?? 1.5,
+        ownedArchetypeStackBonus:
+            (m['ownedArchetypeStackBonus'] as num?)?.toDouble() ?? 0.0,
+        archetypeBoostExclusions: m['archetypeBoostExclusions'] is List
+            ? Set<BlessingArchetype>.unmodifiable(
+                (m['archetypeBoostExclusions'] as List).map(
+                  (e) => _enumByName(
+                    BlessingArchetype.values,
+                    e,
+                    'archetypeBoostExclusions',
+                  ),
+                ),
+              )
+            : const {BlessingArchetype.utility},
         goldByRank: m['goldByRank'] != null
             ? _intList(m['goldByRank'])
             : const [6, 5, 4, 4],

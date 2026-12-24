@@ -246,7 +246,7 @@ class BlessingCatalog {
       synergyHint: '厚牌库停牌即可白嫖大量额外结算点数。',
     ),
 
-    // ===== 6. 花色 / 同花体系 (#34-#47) =====
+    // ===== 6. 同花体系 (#34-#40) =====
     BlessingDef(
       id: BlessingId.bianXing,
       name: '“变形”',
@@ -300,57 +300,58 @@ class BlessingCatalog {
       description: '抽牌时，若你连续抽到相同花色的牌，本轮额外点数 +1，巫术金块 +1。',
       synergyHint: '同花或多彩牌库每抽一次都在叠分叠金块。',
     ),
+    // ===== 7. 彩花体系 (#41-#47) =====
     BlessingDef(
       id: BlessingId.huaCheYouXing,
       name: '花车游行',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '结算时，手牌中每有 1 种花色，本轮额外点数 +1；进入巫术商店时，赋予 1 张牌「附术·多彩」。',
       synergyHint: '既能给杂色流补分，每轮还稳定送一张多彩润滑牌库。',
     ),
     BlessingDef(
       id: BlessingId.feiSeZhiXing,
       name: '绯色之形',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为红桃，本轮点数上限 +1；若这张牌为方片，本轮点数上限 +1。',
       synergyHint: '红色系（红桃/方片/多彩）通用拉上限组件。',
     ),
     BlessingDef(
       id: BlessingId.heiSeYouMo,
       name: '黑色幽默',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为黑桃，本轮点数上限 +1；若这张牌为梅花，本轮点数上限 +1。',
       synergyHint: '黑色系（黑桃/梅花/多彩）通用拉上限组件。',
     ),
     BlessingDef(
       id: BlessingId.zhaoShiChiCheng,
       name: '昭示赤诚',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为红桃，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张红桃牌，赋予牌库随机 1 张牌「附术·多彩」。',
       synergyHint: '红桃专属引擎，稳定补充多彩附术。',
     ),
     BlessingDef(
       id: BlessingId.zhaoShiAiDao,
       name: '昭示哀悼',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为黑桃，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张黑桃牌，使牌库随机 2 张数字牌点数 -1。',
       synergyHint: '黑桃专属小牌引擎，越打牌越小、越抽越多。',
     ),
     BlessingDef(
       id: BlessingId.zhaoShiGuiZe,
       name: '昭示规则',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为方片，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张方片牌，点数上限 +1。',
       synergyHint: '方片专属成长引擎，持续永久提升点数上限。',
     ),
     BlessingDef(
       id: BlessingId.zhaoShiBenFang,
       name: '昭示奔放',
-      archetype: BlessingArchetype.suit,
+      archetype: BlessingArchetype.chromatic,
       description: '抽牌时，若这张牌为梅花，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张梅花牌，获得 1 张带有「附术·多彩」的 A。',
       synergyHint: '梅花专属神卡，持续往牌库塞多彩 A。',
     ),
 
-    // ===== 7. 基础数值 / 经济 (#48-#51) =====
+    // ===== 8. 基础数值 / 经济 (#48-#51) =====
     BlessingDef(
       id: BlessingId.rongQiKuoZhang,
       name: '容器扩张',
@@ -380,7 +381,7 @@ class BlessingCatalog {
       synergyHint: '每轮稳定给牌库贴 1 张黄金（5 金块），中后期财源滚滚。',
     ),
 
-    // ===== 8. 附加祝福（不占用 4 格槽位，#52-#55） =====
+    // ===== 9. 附加祝福（不占用 4 格槽位，#52-#55） =====
     BlessingDef(
       id: BlessingId.caiJun,
       name: '裁军',

@@ -6,7 +6,8 @@ enum BlessingArchetype {
   royal('王庭肖像'),
   seven('三七二十一'),
   army('扩军牌库'),
-  suit('花色同花'),
+  suit('同花纯色'),
+  chromatic('彩花多色'),
   utility('基础增益'),
   extra('附加祝福');
 

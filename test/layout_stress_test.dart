@@ -831,6 +831,55 @@ void main() {
       );
     });
 
+    testWidgets('Round 1 3-slot centered Witch Shop (同花纯色 + 彩花多色) on 915x412',
+        (tester) async {
+      final base = _buildStressState(handCount: 2, phase: GamePhase.shop);
+      const shop = ShopState(
+        blessingDiscountActive: true,
+        refreshesDone: 0,
+        ready: false,
+        slots: [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.zhuangDa,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            locked: true,
+            blessingId: BlessingId.huaCheYouXing,
+          ),
+          ShopSlot(
+            slotIndex: 2,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.qiDeJieFang,
+          ),
+        ],
+      );
+      final players = [...base.players];
+      players[0] = players[0].copyWith(
+        shopState: shop,
+        hp: 10,
+        gold: 6,
+        blessings: const [],
+      );
+      final state = base.copyWith(roundNumber: 1, players: players);
+
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_shop_round1_3slots_915x412.png',
+      );
+    });
+
     testWidgets('All 4 corner decks showing their top card enchantment backs on 915x412',
         (tester) async {
       final base = _buildStressState(handCount: 3, phase: GamePhase.stepDecision);

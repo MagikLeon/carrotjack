@@ -1,3 +1,5 @@
+import '../models/blessing_model.dart';
+
 /// Playback speed multiplier for match-table animations and event pacing.
 ///
 /// Ambient effects (e.g. `EnchantmentClockScope`), home screen carousel, and
@@ -84,6 +86,9 @@ class GameBalanceConfig {
     this.refreshCosts = const [0, 1, 2, 3],
     this.guaranteedDiscountRounds = 3,
     this.laterRoundDiscountChance = 0.40,
+    this.ownedArchetypeWeightMultiplier = 1.5,
+    this.ownedArchetypeStackBonus = 0.0,
+    this.archetypeBoostExclusions = const {BlessingArchetype.utility},
     this.goldByRank = const [6, 5, 4, 4],
     this.bustedGold = 3,
     this.packChoiceCount = 3,
@@ -121,6 +126,18 @@ class GameBalanceConfig {
 
   /// Chance on later rounds for shop to start with 1st-blessing discount active.
   final double laterRoundDiscountChance;
+
+  /// Weight multiplier for unowned normal blessings whose archetype is already
+  /// owned by the player (baseline weight for non-owned archetypes is 1.0).
+  /// Set to 1.0 (with [ownedArchetypeStackBonus] == 0.0) for pure uniform rolls.
+  final double ownedArchetypeWeightMultiplier;
+
+  /// Optional extra weight added per additional owned normal blessing of the
+  /// same archetype beyond the first (0.0 = no stacking).
+  final double ownedArchetypeStackBonus;
+
+  /// Archetypes excluded from owned-archetype shop weight boosts.
+  final Set<BlessingArchetype> archetypeBoostExclusions;
 
   /// Base gold awarded by rank in rounds 1..5 (0-based: 1st=6, 2nd=5, 3rd=4, 4th=4).
   /// Later rounds add [goldBonusForRound].
@@ -168,5 +185,21 @@ class GameBalanceConfig {
     if (refreshCosts.isEmpty) return 0;
     final idx = refreshesDone.clamp(0, refreshCosts.length - 1);
     return refreshCosts[idx];
+  }
+
+  /// Sampling weight for an unowned normal blessing candidate of [archetype]
+  /// given how many normal blessings of that archetype the player already owns.
+  double normalBlessingWeightForOwnedCount(
+    BlessingArchetype archetype,
+    int ownedInArchetype,
+  ) {
+    if (ownedInArchetype <= 0 ||
+        archetype == BlessingArchetype.extra ||
+        archetypeBoostExclusions.contains(archetype)) {
+      return 1.0;
+    }
+    final weight = ownedArchetypeWeightMultiplier +
+        (ownedInArchetype - 1) * ownedArchetypeStackBonus;
+    return weight > 0 ? weight : 1.0;
   }
 }
