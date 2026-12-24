@@ -74,29 +74,33 @@ class HomeScreen extends ConsumerWidget {
                               ],
                             ),
                             SizedBox(height: isCompact ? 6 : 10),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '巫术乱斗',
-                                  style: TextStyle(
-                                    fontSize: isCompact ? 38 : 48,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.ink,
-                                    letterSpacing: 2.0,
-                                    height: 1.02,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '巫数乱斗：改',
+                                    style: TextStyle(
+                                      fontSize: isCompact ? 38 : 48,
+                                      fontWeight: FontWeight.w900,
+                                      color: EndfieldColors.ink,
+                                      letterSpacing: 2.0,
+                                      height: 1.02,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: Container(
-                                    width: 10,
-                                    height: 10,
-                                    color: EndfieldColors.yellow,
+                                  const SizedBox(width: 8),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Container(
+                                      width: 10,
+                                      height: 10,
+                                      color: EndfieldColors.yellow,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Container(
@@ -106,7 +110,7 @@ class HomeScreen extends ConsumerWidget {
                               ),
                               color: EndfieldColors.bgSubtle,
                               child: const Text(
-                                'WITCHCRAFT BRAWL · 55 祝福 · 11 卡包变化 · 4 附术',
+                                'CARROTJACK · 55 祝福 · 11 卡包变化 · 4 附术',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   color: EndfieldColors.textBody,

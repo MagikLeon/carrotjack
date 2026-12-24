@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:wushu_brawl/multiplayer/protocol/protocol_version.dart';
-import 'package:wushu_brawl/multiplayer/server/room_actor.dart';
-import 'package:wushu_brawl/multiplayer/server/ws_room_server.dart';
+import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
+import 'package:carrotjack/multiplayer/server/room_actor.dart';
+import 'package:carrotjack/multiplayer/server/ws_room_server.dart';
 
-/// Standalone pure-Dart cloud room server entrypoint for 巫术乱斗.
+/// Standalone pure-Dart cloud room server entrypoint for 巫数乱斗：改 (carrotjack).
 ///
 /// Usage:
-///   dart run bin/wushu_server.dart [--port 8080] [--host 0.0.0.0]
+///   dart run bin/carrotjack_server.dart [--port 8080] [--host 0.0.0.0]
 /// Environment variables:
 ///   PORT (default: 8080), HOST (default: 0.0.0.0)
 Future<void> main(List<String> args) async {
@@ -34,12 +34,12 @@ Future<void> main(List<String> args) async {
     port: port,
   );
   stdout.writeln(
-    '[wushu_server] listening on ws://$host:$boundPort/ws '
+    '[carrotjack_server] listening on ws://$host:$boundPort/ws '
     '(health: http://$host:$boundPort/health, protocol: v$kMultiplayerProtocolVersion)',
   );
 
   Future<void> shutdown(ProcessSignal signal) async {
-    stdout.writeln('[wushu_server] received $signal, shutting down...');
+    stdout.writeln('[carrotjack_server] received $signal, shutting down...');
     await server.stop();
     exit(0);
   }

@@ -39,7 +39,7 @@ class LanRoomBeacon {
   Uri get wsUri => Uri.parse('ws://$hostIp:$wsPort/ws');
 
   Map<String, dynamic> toPayloadJson() => {
-    'magic': 'wushu_brawl_lan_v1',
+    'magic': 'carrotjack_lan_v1',
     'roomCode': roomCode,
     'hostName': hostName,
     'wsPort': wsPort,
@@ -56,7 +56,7 @@ class LanRoomBeacon {
   }) {
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map || decoded['magic'] != 'wushu_brawl_lan_v1') {
+      if (decoded is! Map || decoded['magic'] != 'carrotjack_lan_v1') {
         return null;
       }
       return LanRoomBeacon(

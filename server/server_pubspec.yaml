@@ -1,5 +1,5 @@
-name: wushu_brawl
-description: Standalone pure-Dart cloud room server for 巫术乱斗 (zero Flutter / third-party dependencies).
+name: carrotjack
+description: Standalone pure-Dart cloud room server for 巫数乱斗：改 (carrotjack, zero Flutter / third-party dependencies).
 publish_to: 'none'
 version: 1.0.0
 

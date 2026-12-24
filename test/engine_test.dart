@@ -1,20 +1,20 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wushu_brawl/engine/ai/ai_strategy.dart';
-import 'package:wushu_brawl/engine/catalog/blessing_catalog.dart';
-import 'package:wushu_brawl/engine/config/game_balance_config.dart';
-import 'package:wushu_brawl/engine/game_actions.dart';
-import 'package:wushu_brawl/engine/game_engine.dart';
-import 'package:wushu_brawl/engine/models/blessing_model.dart';
-import 'package:wushu_brawl/engine/models/card_model.dart';
-import 'package:wushu_brawl/engine/models/game_state.dart';
-import 'package:wushu_brawl/engine/models/player_model.dart';
-import 'package:wushu_brawl/engine/models/shop_model.dart';
-import 'package:wushu_brawl/engine/models/trigger_event.dart';
-import 'package:wushu_brawl/engine/rules/blessing_effects.dart';
-import 'package:wushu_brawl/engine/rules/score_calculator.dart';
-import 'package:wushu_brawl/engine/rules/shop_generator.dart';
+import 'package:carrotjack/engine/ai/ai_strategy.dart';
+import 'package:carrotjack/engine/catalog/blessing_catalog.dart';
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/game_actions.dart';
+import 'package:carrotjack/engine/game_engine.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/engine/rules/blessing_effects.dart';
+import 'package:carrotjack/engine/rules/score_calculator.dart';
+import 'package:carrotjack/engine/rules/shop_generator.dart';
 
 void main() {
   group('Catalog & ScoreCalculator', () {

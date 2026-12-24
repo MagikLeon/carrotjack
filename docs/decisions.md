@@ -27,11 +27,12 @@
 
 ## 工程与构建
 
+- **正式命名与历史代号保留边界**：项目正式中文名为「巫数乱斗：改」、英文与 Dart 包名为 `carrotjack`（Android `applicationId` 为 `com.endfieldfan.carrotjack`）；开发早期曾用名「巫术乱斗 / `wushu_brawl`」（见早期 Git 提交记录）。仓库中保留的 `lib/ui/widgets/wushu_icon.dart` 以及游戏内玩法术语「巫术祝福 / 巫术商店 / 巫术金块」属有意保留，**切勿为强行统一命名而批量替换或重构**。
 - **Android 依赖覆盖**：将 `path_provider_android` 锁在纯 Kotlin 的 `>=2.2.0 <2.3.0`，以移除 `:jni` 原生 C++/CMake 编译依赖（详见 `docs/gotchas.md`）。
 
 ## 联机架构与体验取舍
 
-- **局域网与公网好友房共用一套纯 Dart 权威服务端**：放弃维护两套同步逻辑，统一由 `lib/multiplayer/server/` 的 `RoomActor` + `WsRoomServer`（纯 `dart:io`，零第三方依赖）托管 `GameEngine`；局域网模式直接内嵌于房主 App 并通过 UDP 信标自动发现（配手输 `IP:端口` 兜底），公网模式通过 `bin/wushu_server.dart` / `server/Dockerfile` 独立部署并由 6 位防混淆房间码进入。
+- **局域网与公网好友房共用一套纯 Dart 权威服务端**：放弃维护两套同步逻辑，统一由 `lib/multiplayer/server/` 的 `RoomActor` + `WsRoomServer`（纯 `dart:io`，零第三方依赖）托管 `GameEngine`；局域网模式直接内嵌于房主 App 并通过 UDP 信标自动发现（配手输 `IP:端口` 兜底），公网模式通过 `bin/carrotjack_server.dart` / `server/Dockerfile` 独立部署并由 6 位防混淆房间码进入。
 - **固定 4 席 AI 补位与免登录纯内存房间**：始终保持 4 席开局（2～4 名真人 + 空位自动补 AI，房主可调 AI 难度）以完整复用既有牌桌几何与金币排名平衡；玩家身份采用本地持久化 `deviceToken` + 自定义昵称，服务端纯内存无数据库。
 - **服务端全员 `drawPile` 重排脱敏与隐蔽决策裁剪**：`StateProjector` 向任意客户端推送前均按 `(suit, rank, enchantment, id)` 确定性重排全员（含自己）`drawPile` 以杜绝窥探牌堆顶，同时用 `PlayerState.topDrawEnchantment` 保留牌堆顶附术卡背视觉线索；对手未揭晓决策映射为 `StepDecision.lockedHidden`，商店卡槽与盘中交互候选牌全部裁剪。
 - **断线不启用 AI 托管与「无限时间」防死锁宽限**：**意外断线**保留席位支持同 `deviceToken` 无缝重连拉取最新快照，期间绝不启用 AI 替玩家花钱或改牌库，仅按阶段超时非破坏兜底（自动停牌、保留回溯牌、跳过未完卡包/变化包并就绪商店）；在「无限时间」档位下，仅当阻塞当前进度的真人掉线时自动启用 20 秒掉线宽限计时防死锁。与之区分，**主动点「确认离场」**视为明确弃权，服务端立刻通过 `ConvertSeatToAiAction` 将该席位永久转为 AI 接管，保证剩余玩家零等待。

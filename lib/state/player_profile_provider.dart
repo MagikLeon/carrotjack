@@ -66,7 +66,7 @@ class PlayerProfile {
 }
 
 class PlayerProfileNotifier extends Notifier<PlayerProfile> {
-  static const String _fileName = 'wushu_brawl_profile.json';
+  static const String _fileName = 'carrotjack_profile.json';
   bool _loaded = false;
   String _builtInCloudServerUrl = '';
 
@@ -95,7 +95,7 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
 
   static String _generateToken() {
     final rng = Random.secure();
-    final buf = StringBuffer('wb_');
+    final buf = StringBuffer('cj_');
     for (int i = 0; i < 16; i++) {
       buf.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
     }

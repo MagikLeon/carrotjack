@@ -1,4 +1,4 @@
-package com.endfieldfan.wushu_brawl
+package com.endfieldfan.carrotjack
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -38,7 +38,7 @@ class SoundService {
         defaultTargetPlatform == TargetPlatform.iOS) {
       try {
         for (int i = 0; i < _poolSize; i++) {
-          final player = AudioPlayer(playerId: 'wushu_sfx_$i');
+          final player = AudioPlayer(playerId: 'carrotjack_sfx_$i');
           player.setReleaseMode(ReleaseMode.stop);
           player.setPlayerMode(PlayerMode.lowLatency);
           _pool.add(player);

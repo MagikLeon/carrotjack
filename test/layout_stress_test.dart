@@ -6,21 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wushu_brawl/engine/config/game_balance_config.dart';
-import 'package:wushu_brawl/engine/models/blessing_model.dart';
-import 'package:wushu_brawl/engine/models/card_model.dart';
-import 'package:wushu_brawl/engine/models/game_state.dart';
-import 'package:wushu_brawl/engine/models/player_model.dart';
-import 'package:wushu_brawl/engine/models/shop_model.dart';
-import 'package:wushu_brawl/engine/models/trigger_event.dart';
-import 'package:wushu_brawl/state/match_controller.dart';
-import 'package:wushu_brawl/state/match_view_state.dart';
-import 'package:wushu_brawl/ui/screens/home_screen.dart';
-import 'package:wushu_brawl/ui/screens/match_screen.dart';
-import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
-import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
-import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
-import 'package:wushu_brawl/ui/widgets/playing_card_widget.dart';
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/state/match_view_state.dart';
+import 'package:carrotjack/ui/screens/home_screen.dart';
+import 'package:carrotjack/ui/screens/match_screen.dart';
+import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
+import 'package:carrotjack/ui/theme/endfield_theme.dart';
+import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
+import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 
 class _FixedMatchController extends MatchController {
   _FixedMatchController(this._fixedState);
@@ -35,35 +35,40 @@ class _FixedMatchController extends MatchController {
 }
 
 Future<void> _loadPreviewFonts() async {
-  // Load Arial (includes ASCII + ♠ ♥ ♣ ♦ suit glyphs) as primary Roboto,
-  // and a Windows CJK TTF font as Microsoft YaHei fallback so exported screenshots
-  // show crisp Chinese + numbers + card suits instead of Ahem test boxes.
-  const latinSuitCandidates = [
-    r'C:\Windows\Fonts\arial.ttf',
-    r'C:\Windows\Fonts\seguisym.ttf',
+  // Load Arial regular + bold (includes ASCII + ♠ ♥ ♣ ♦ suit glyphs) as primary
+  // Roboto, and Windows CJK regular + bold TTF fonts as Microsoft YaHei fallback
+  // so exported screenshots show crisp Chinese + numbers + bold weights instead
+  // of Ahem test boxes or flat regular-only text.
+  const latinFontSets = [
+    [r'C:\Windows\Fonts\arial.ttf', r'C:\Windows\Fonts\arialbd.ttf'],
+    [r'C:\Windows\Fonts\seguisym.ttf'],
   ];
-  for (final path in latinSuitCandidates) {
-    final file = File(path);
-    if (file.existsSync()) {
-      final bytes = await file.readAsBytes();
+  for (final paths in latinFontSets) {
+    final existing = paths.map(File.new).where((f) => f.existsSync()).toList();
+    if (existing.isNotEmpty) {
       final loader = FontLoader('Roboto');
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+      for (final file in existing) {
+        final bytes = await file.readAsBytes();
+        loader.addFont(Future.value(ByteData.sublistView(bytes)));
+      }
       await loader.load();
       break;
     }
   }
 
-  const cjkCandidates = [
-    r'C:\Windows\Fonts\Deng.ttf',
-    r'C:\Windows\Fonts\simhei.ttf',
-    r'C:\Windows\Fonts\msyh.ttc',
+  const cjkFontSets = [
+    [r'C:\Windows\Fonts\Deng.ttf', r'C:\Windows\Fonts\Dengb.ttf'],
+    [r'C:\Windows\Fonts\simhei.ttf'],
+    [r'C:\Windows\Fonts\msyh.ttc', r'C:\Windows\Fonts\msyhbd.ttc'],
   ];
-  for (final path in cjkCandidates) {
-    final file = File(path);
-    if (file.existsSync()) {
-      final bytes = await file.readAsBytes();
+  for (final paths in cjkFontSets) {
+    final existing = paths.map(File.new).where((f) => f.existsSync()).toList();
+    if (existing.isNotEmpty) {
       final loader = FontLoader('Microsoft YaHei');
-      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+      for (final file in existing) {
+        final bytes = await file.readAsBytes();
+        loader.addFont(Future.value(ByteData.sublistView(bytes)));
+      }
       await loader.load();
       break;
     }

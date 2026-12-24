@@ -9,7 +9,7 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 ```
 
 - **`lib/engine/`（纯 Dart，无 Flutter 依赖）**：通过密封类 `GameAction`（`lib/engine/game_actions.dart`）驱动 `GameEngine.dispatch()`，每次返回不可变的新 `GameState`，配合手工 JSON 编解码（`lib/engine/serialization/engine_json.dart`）与视角防泄密投影（`lib/engine/projection/state_projector.dart`）供单机与联机服务端共用。
-- **`lib/multiplayer/`（共享协议与权威房间服务）**：`models/`、`protocol/` 与 `server/`（`RoomActor`、`RoomManager`、`WsRoomServer`）保持纯 Dart 零第三方依赖，同一套权威 WebSocket 房间服务既可直接内嵌于局域网房主 App 的 `dart:io` 进程，也可由 `bin/wushu_server.dart` / `server/Dockerfile` 独立部署至公网；`client/mp_client.dart` 封装跨端 `web_socket_channel` 与退避重连，`lan/lan_discovery.dart` 负责 UDP 局域网房间广播与发现。
+- **`lib/multiplayer/`（共享协议与权威房间服务）**：`models/`、`protocol/` 与 `server/`（`RoomActor`、`RoomManager`、`WsRoomServer`）保持纯 Dart 零第三方依赖，同一套权威 WebSocket 房间服务既可直接内嵌于局域网房主 App 的 `dart:io` 进程，也可由 `bin/carrotjack_server.dart` / `server/Dockerfile` 独立部署至公网；`client/mp_client.dart` 封装跨端 `web_socket_channel` 与退避重连，`lan/lan_discovery.dart` 负责 UDP 局域网房间广播与发现。
 - **`lib/state/`（Riverpod 状态层）**：
   - `match_controller.dart` + `match_view_state.dart`：通过统一的 `MatchViewState`（含 `localPlayerId`、`localSeatIndex`、`phaseDeadline`、`seatPresence`、`rematchLabel`）驱动牌桌与弹窗，确保局内 UI **零单/联机分支**；远程事件复用同一套 `_pendingEvents` 播放队列，并在网络抖动/积压时自动临时加速追帧。
   - `multiplayer_controller.dart` + `player_profile_provider.dart`：托管局域网建房/扫描、公网房间码连接、本地 `deviceToken`/昵称持久化及外层 `connectionStatusProvider`（单机恒为 `connected`，使 `ConnectionOverlay` 零开销隐身）。

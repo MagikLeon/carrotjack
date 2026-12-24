@@ -1,21 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wushu_brawl/engine/config/game_balance_config.dart';
-import 'package:wushu_brawl/engine/models/blessing_model.dart';
-import 'package:wushu_brawl/engine/models/card_model.dart';
-import 'package:wushu_brawl/engine/models/game_state.dart';
-import 'package:wushu_brawl/engine/models/player_model.dart';
-import 'package:wushu_brawl/engine/models/trigger_event.dart';
-import 'package:wushu_brawl/main.dart';
-import 'package:wushu_brawl/state/animation_timings.dart';
-import 'package:wushu_brawl/state/match_controller.dart';
-import 'package:wushu_brawl/ui/screens/match_screen.dart';
-import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
-import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
-import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
-import 'package:wushu_brawl/ui/widgets/playing_card_widget.dart';
-import 'package:wushu_brawl/ui/widgets/tabletop_board.dart';
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/main.dart';
+import 'package:carrotjack/state/animation_timings.dart';
+import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/ui/screens/match_screen.dart';
+import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
+import 'package:carrotjack/ui/theme/endfield_theme.dart';
+import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
+import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
+import 'package:carrotjack/ui/widgets/tabletop_board.dart';
 
 class _FixedMatchController extends MatchController {
   _FixedMatchController(this._fixedState);
@@ -39,12 +39,12 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const WushuBrawlApp(),
+        child: const CarrotJackApp(),
       ),
     );
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('巫术乱斗'), findsOneWidget);
+    expect(find.text('巫数乱斗：改'), findsOneWidget);
 
     // Start a 4-player match -> Step 1 automatically begins clockwise dealing!
     await tester.tap(find.text('开始 4 人对局'));

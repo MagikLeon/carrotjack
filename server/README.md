@@ -1,4 +1,4 @@
-# 巫术乱斗云端房间服务（纯 Dart / 纯内存 / 零数据库）
+# 巫数乱斗：改 (`carrotjack`) 云端房间服务（纯 Dart / 纯内存 / 零数据库）
 
 本服务直接复用主仓库的 `lib/engine/` 与 `lib/multiplayer/server/` 纯 Dart 代码，支持好友 6 位房间码异地开房、断线重连、房主自动移交与原房续战。
 
@@ -7,7 +7,7 @@
 在仓库根目录执行：
 
 ```powershell
-dart run bin/wushu_server.dart --port 8080
+dart run bin/carrotjack_server.dart --port 8080
 ```
 
 健康检查：`http://127.0.0.1:8080/health`（返回 `{"ok":true,"protocolVersion":1,"rooms":0}`）。
@@ -17,8 +17,8 @@ dart run bin/wushu_server.dart --port 8080
 在仓库根目录构建并启动：
 
 ```bash
-docker build -f server/Dockerfile -t wushu-brawl-server .
-docker run -d --restart unless-stopped --name wushu-server -p 127.0.0.1:8080:8080 wushu-brawl-server
+docker build -f server/Dockerfile -t carrotjack-server .
+docker run -d --restart unless-stopped --name carrotjack-server -p 127.0.0.1:8080:8080 carrotjack-server
 ```
 
 ## 3. 配置 HTTPS / WSS（推荐用 Caddy）

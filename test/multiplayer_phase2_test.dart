@@ -3,16 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wushu_brawl/engine/config/game_balance_config.dart';
-import 'package:wushu_brawl/engine/game_actions.dart';
-import 'package:wushu_brawl/engine/models/card_model.dart';
-import 'package:wushu_brawl/engine/models/game_state.dart';
-import 'package:wushu_brawl/engine/models/player_model.dart';
-import 'package:wushu_brawl/multiplayer/models/room_models.dart';
-import 'package:wushu_brawl/multiplayer/protocol/mp_messages.dart';
-import 'package:wushu_brawl/multiplayer/protocol/protocol_version.dart';
-import 'package:wushu_brawl/multiplayer/server/room_actor.dart';
-import 'package:wushu_brawl/multiplayer/server/ws_room_server.dart';
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/game_actions.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/multiplayer/models/room_models.dart';
+import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
+import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
+import 'package:carrotjack/multiplayer/server/room_actor.dart';
+import 'package:carrotjack/multiplayer/server/ws_room_server.dart';
 
 /// Lightweight real `dart:io` WebSocket test client for full-stack server testing.
 class _TestWsClient {

@@ -63,7 +63,7 @@ enum TurnTimerPreset {
   final int disconnectGraceSeconds;
 }
 
-/// Centralized tunable balance & economy configuration for 巫术乱斗.
+/// Centralized tunable balance & economy configuration for 巫数乱斗：改 (carrotjack).
 /// All prices, HP, round damages, and discount rules live here for 1-second tweaking.
 class GameBalanceConfig {
   const GameBalanceConfig({

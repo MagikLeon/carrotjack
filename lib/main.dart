@@ -14,16 +14,16 @@ Future<void> main() async {
   ]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-  runApp(const ProviderScope(child: WushuBrawlApp()));
+  runApp(const ProviderScope(child: CarrotJackApp()));
 }
 
-class WushuBrawlApp extends StatelessWidget {
-  const WushuBrawlApp({super.key});
+class CarrotJackApp extends StatelessWidget {
+  const CarrotJackApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '巫术乱斗',
+      title: '巫数乱斗：改',
       debugShowCheckedModeBanner: false,
       theme: buildEndfieldTheme(),
       builder: (context, child) => EnchantmentClockScope(

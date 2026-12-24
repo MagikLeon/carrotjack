@@ -24,7 +24,7 @@ class SeatSetup {
   final SeatType seatType;
 }
 
-/// Pure Dart authoritative state machine for 巫术乱斗.
+/// Pure Dart authoritative state machine for 巫数乱斗：改 (carrotjack).
 /// Zero Flutter imports — cleanly reusable for local single-player and future multiplayer servers.
 class GameEngine {
   GameEngine({

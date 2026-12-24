@@ -13,8 +13,8 @@ lib/multiplayer/
 └── lan/lan_discovery.dart         # 局域网 UDP 信标广播与发现（配手输 IP:端口 兜底）
 ```
 
-- **单套权威服务端共用**：局域网模式直接把 `WsRoomServer` 内嵌进房主 App（`singleRoomMode: true`），公网好友房通过 [bin/wushu_server.dart](../bin/wushu_server.dart) + [server/Dockerfile](../server/Dockerfile) 独立编译原生二进制（纯内存、约 20 MB、零数据库、暴露 `/ws` 与 `/health`）。
-- **纯 Dart 隔离红线**：`lib/engine/`、`lib/multiplayer/{models,protocol,server}/` 与 `bin/wushu_server.dart` **严禁**引入 Flutter、`material_ui`、`audioplayers` 或 `web_socket_channel`。公网共享枚举（如 `AnimationSpeed`）须下沉至 `lib/engine/config/game_balance_config.dart`。
+- **单套权威服务端共用**：局域网模式直接把 `WsRoomServer` 内嵌进房主 App（`singleRoomMode: true`），公网好友房通过 [bin/carrotjack_server.dart](../bin/carrotjack_server.dart) + [server/Dockerfile](../server/Dockerfile) 独立编译原生二进制（纯内存、约 20 MB、零数据库、暴露 `/ws` 与 `/health`）。
+- **纯 Dart 隔离红线**：`lib/engine/`、`lib/multiplayer/{models,protocol,server}/` 与 `bin/carrotjack_server.dart` **严禁**引入 Flutter、`material_ui`、`audioplayers` 或 `web_socket_channel`。公网共享枚举（如 `AnimationSpeed`）须下沉至 `lib/engine/config/game_balance_config.dart`。
 - **服务端 SDK 下限约束**：[server/server_pubspec.yaml](../server/server_pubspec.yaml) 必须保持 `sdk: '>=3.12.0 <4.0.0'`（启用私有命名参数 `required this._config` 等 Dart 3.12+ 语法，避免 `dart compile exe` 在 Docker 中失败）。
 
 ## 2. 房间状态机、身份与防作弊投影
