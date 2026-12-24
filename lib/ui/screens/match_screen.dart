@@ -543,7 +543,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             totalRequiredCount: requiredCount,
                             phaseDeadline: viewState.phaseDeadline,
                             onProceed: () {
-                              if (localEliminated && !isMatchOver) {
+                              if (localEliminated &&
+                                  !isMatchOver &&
+                                  requiredCount > 0) {
                                 setState(
                                   () => _dismissedSettlementRound =
                                       state.roundNumber,

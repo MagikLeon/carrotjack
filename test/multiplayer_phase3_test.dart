@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wushu_brawl/engine/config/game_balance_config.dart';
 import 'package:wushu_brawl/engine/game_actions.dart';
 import 'package:wushu_brawl/engine/game_engine.dart';
+import 'package:wushu_brawl/engine/models/card_model.dart';
 import 'package:wushu_brawl/engine/models/game_state.dart';
 import 'package:wushu_brawl/engine/models/player_model.dart';
 import 'package:wushu_brawl/multiplayer/client/local_server_config.dart';
@@ -31,6 +32,7 @@ import 'package:wushu_brawl/ui/screens/rules_settings_screen.dart';
 import 'package:wushu_brawl/ui/theme/endfield_theme.dart';
 import 'package:wushu_brawl/ui/widgets/connection_overlay.dart';
 import 'package:wushu_brawl/ui/widgets/enchantment_clock.dart';
+import 'package:wushu_brawl/ui/widgets/player_info_dialog.dart';
 
 class _StubMultiplayerController extends MultiplayerController {
   _StubMultiplayerController(this._initial);
@@ -70,9 +72,15 @@ class _StubProfileNotifier extends PlayerProfileNotifier {
 class _FixedMatchCtrl extends MatchController {
   _FixedMatchCtrl(this._initial);
   final GameState _initial;
+  int proceedCalls = 0;
 
   @override
   GameState? build() => _initial;
+
+  @override
+  void proceedFromSettlement() {
+    proceedCalls++;
+  }
 }
 
 class _FixedUiMeta extends MatchUiMetaNotifier {
@@ -777,6 +785,125 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('联机对战 // MULTIPLAYER LINK'), findsOneWidget);
         expect(find.text('HOME_SENTINEL'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Eliminated single-player spectator proceeds from settlement and shop deck hides temporary cards',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // 1. Single-player: only human is eliminated (requiredCount == 0), 2 AIs remain alive.
+        final engine = GameEngine(seed: 11);
+        final base = engine.state;
+        final eliminatedHuman = base.players[0].copyWith(hp: 0);
+        final spSettlement = base.copyWith(
+          phase: GamePhase.roundSettlement,
+          players: [
+            eliminatedHuman,
+            base.players[1],
+            base.players[2],
+            base.players[3],
+          ],
+          lastSettlement: RoundSettlementRecord(
+            roundNumber: 1,
+            results: [
+              PlayerRoundResult(
+                playerId: eliminatedHuman.id,
+                playerName: eliminatedHuman.name,
+                rank: 4,
+                busted: true,
+                basePoints: 24,
+                extraPoints: 0,
+                finalPoints: 24,
+                pointLimit: 21,
+                hpDelta: -1,
+                goldDelta: 0,
+                hpAfter: 0,
+                handSnapshot: const [],
+                notes: const [],
+              ),
+            ],
+          ),
+        );
+
+        final ctrl = _FixedMatchCtrl(spSettlement);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              matchControllerProvider.overrideWith(() => ctrl),
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(MatchUiMeta(localPlayerId: eliminatedHuman.id)),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.2,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('继续观战'), findsOneWidget);
+
+        await tester.tap(find.text('继续观战'));
+        await tester.pump();
+        expect(ctrl.proceedCalls, 1);
+
+        // 2. Shop phase deck modal only displays permanentDeck (excludes last round's temporary cards).
+        const tempCard = PlayingCard(
+          id: 'temp_three_1',
+          suit: CardSuit.heart,
+          rank: CardRank.three,
+          enchantment: CardEnchantment.gold,
+          isTemporary: true,
+        );
+        final shopHuman = base.players[0].copyWith(
+          drawPile: [...base.players[0].drawPile, tempCard],
+          hand: const [tempCard],
+        );
+        final shopState = base.copyWith(
+          phase: GamePhase.shop,
+          players: [shopHuman, base.players[1], base.players[2], base.players[3]],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.2,
+              child: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: EndfieldButton(
+                      label: '打开牌库',
+                      onPressed: () => showPlayerInfoDialog(
+                        ctx,
+                        player: shopHuman,
+                        gameState: shopState,
+                        initialTab: PlayerInfoTab.deck,
+                        localPlayerId: shopHuman.id,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('打开牌库'));
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(
+          find.text('总计 ${shopHuman.permanentDeck.length} 张'),
+          findsOneWidget,
+        );
+        expect(find.text('临'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

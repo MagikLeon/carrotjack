@@ -511,9 +511,11 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
           ),
         );
       case PlayerInfoTab.deck:
-        final allCount = _collectRoundDeckCards(p).length;
         final inShop = state.phase == GamePhase.shop ||
             state.phase == GamePhase.matchOver;
+        final allCount = inShop
+            ? p.permanentDeck.length
+            : _collectRoundDeckCards(p).length;
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           color: EndfieldColors.dialDark,
@@ -841,7 +843,9 @@ class _DeckTabView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allCards = _collectRoundDeckCards(player);
+    final allCards = isShopOrSettlement
+        ? player.permanentDeck
+        : _collectRoundDeckCards(player);
     final handIds = player.hand.map((c) => c.id).toSet();
     final discardedIds = player.discardedThisRound.map((c) => c.id).toSet();
 
