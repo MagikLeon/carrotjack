@@ -1,7 +1,7 @@
 name: carrotjack
 description: Standalone pure-Dart cloud room server for 巫数乱斗：改 (carrotjack, zero Flutter / third-party dependencies).
 publish_to: 'none'
-version: 1.0.0
+version: 0.1.0
 
 environment:
   sdk: '>=3.12.0 <4.0.0'

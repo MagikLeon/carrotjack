@@ -93,35 +93,84 @@ class _FixedUiMeta extends MatchUiMetaNotifier {
 
 bool _mpFontsLoaded = false;
 
+File? _findMpMaterialIconsFont() {
+  final sep = Platform.pathSeparator;
+  final relFromRoot = [
+    'bin',
+    'cache',
+    'artifacts',
+    'material_fonts',
+    'MaterialIcons-Regular.otf',
+  ].join(sep);
+
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'];
+  if (flutterRoot != null && flutterRoot.isNotEmpty) {
+    final file = File('$flutterRoot$sep$relFromRoot');
+    if (file.existsSync()) return file;
+  }
+
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 8; i++) {
+    for (final rel in [
+      ['material_fonts', 'MaterialIcons-Regular.otf'].join(sep),
+      ['artifacts', 'material_fonts', 'MaterialIcons-Regular.otf'].join(sep),
+      relFromRoot,
+    ]) {
+      final candidate = File('${dir.path}$sep$rel');
+      if (candidate.existsSync()) return candidate;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  return null;
+}
+
 Future<void> _loadMpPreviewFonts() async {
   if (_mpFontsLoaded) return;
   _mpFontsLoaded = true;
-  final fontCandidates = [
-    (
-      'Microsoft YaHei',
-      [r'C:\Windows\Fonts\msyh.ttc', r'C:\Windows\Fonts\msyhbd.ttc'],
-    ),
-    (
-      'MaterialIcons',
-      [
-        r'C:\tools\flutter\bin\cache\artifacts\material_fonts\MaterialIcons-Regular.otf',
-      ],
-    ),
+
+  const latinFontSets = [
+    [r'C:\Windows\Fonts\arial.ttf', r'C:\Windows\Fonts\arialbd.ttf'],
+    [r'C:\Windows\Fonts\seguisym.ttf'],
   ];
-  for (final (family, paths) in fontCandidates) {
-    final loader = FontLoader(family);
-    bool added = false;
-    for (final p in paths) {
-      final f = File(p);
-      if (f.existsSync()) {
-        final bytes = f.readAsBytesSync();
+  for (final paths in latinFontSets) {
+    final existing = paths.map(File.new).where((f) => f.existsSync()).toList();
+    if (existing.isNotEmpty) {
+      final loader = FontLoader('Roboto');
+      for (final file in existing) {
+        final bytes = await file.readAsBytes();
         loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-        added = true;
       }
-    }
-    if (added) {
       await loader.load();
+      break;
     }
+  }
+
+  const cjkFontSets = [
+    [r'C:\Windows\Fonts\Deng.ttf', r'C:\Windows\Fonts\Dengb.ttf'],
+    [r'C:\Windows\Fonts\simhei.ttf'],
+    [r'C:\Windows\Fonts\msyh.ttc', r'C:\Windows\Fonts\msyhbd.ttc'],
+  ];
+  for (final paths in cjkFontSets) {
+    final existing = paths.map(File.new).where((f) => f.existsSync()).toList();
+    if (existing.isNotEmpty) {
+      final loader = FontLoader('Microsoft YaHei');
+      for (final file in existing) {
+        final bytes = await file.readAsBytes();
+        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+      }
+      await loader.load();
+      break;
+    }
+  }
+
+  final iconFontFile = _findMpMaterialIconsFont();
+  if (iconFontFile != null) {
+    final bytes = await iconFontFile.readAsBytes();
+    final loader = FontLoader('MaterialIcons');
+    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    await loader.load();
   }
 }
 
@@ -677,10 +726,7 @@ void main() {
         await tester.pump();
 
         expect(find.text('已内置默认服 · 留空直连'), findsOneWidget);
-        expect(
-          find.text('留空默认连接内置联机服（也可填入自定义 wss:// 地址）'),
-          findsOneWidget,
-        );
+        expect(find.text('留空默认连接内置联机服（也可填入自定义 wss:// 地址）'), findsOneWidget);
         final endpointField = tester.widget<TextField>(
           find.byType(TextField).first,
         );
@@ -835,7 +881,9 @@ void main() {
             overrides: [
               matchControllerProvider.overrideWith(() => ctrl),
               matchUiMetaProvider.overrideWith(
-                () => _FixedUiMeta(MatchUiMeta(localPlayerId: eliminatedHuman.id)),
+                () => _FixedUiMeta(
+                  MatchUiMeta(localPlayerId: eliminatedHuman.id),
+                ),
               ),
             ],
             child: MaterialApp(
@@ -868,7 +916,12 @@ void main() {
         );
         final shopState = base.copyWith(
           phase: GamePhase.shop,
-          players: [shopHuman, base.players[1], base.players[2], base.players[3]],
+          players: [
+            shopHuman,
+            base.players[1],
+            base.players[2],
+            base.players[3],
+          ],
         );
 
         await tester.pumpWidget(
