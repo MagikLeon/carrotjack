@@ -35,6 +35,8 @@ class AppSettings {
 
   AiDifficulty get aiDifficulty => matchRules.aiDifficulty;
   AnimationSpeed get animationSpeed => matchRules.animationSpeed;
+  ArchetypeBoostPreset get archetypeBoostPreset =>
+      matchRules.archetypeBoostPreset;
 
   AppSettings copyWith({
     MatchRulesConfig? matchRules,
@@ -82,6 +84,12 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   void setAnimationSpeed(AnimationSpeed speed) {
     state = state.copyWith(
       matchRules: state.matchRules.copyWith(animationSpeed: speed),
+    );
+  }
+
+  void setArchetypeBoostPreset(ArchetypeBoostPreset preset) {
+    state = state.copyWith(
+      matchRules: state.matchRules.copyWith(archetypeBoostPreset: preset),
     );
   }
 

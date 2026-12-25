@@ -10,7 +10,7 @@
 - **结算三阶段流水线与手牌快照隔离**：`BlessingEffects.onSettlePlayer` 保持逐席顺时针连播，内部显式分为 **① 手牌删改层（`_applySettlementHandMutations`：如「7的膨胀」删非 7 牌并按剩余手牌重算 `basePoints`，保底 `≥ 0`，已爆牌保持 `0` 分不救回，同时保留 `player.hand` 供牌桌播放逐张销毁动画）→ ② 计分结算层（`_applySettlementScoring`：只读冻结的 `settledHand`，先改 `basePoints` 再累加额外分；爆牌时跳过纯额外分、复合祝福仅发金块且不弹额外分提示）→ ③ 经济与牌库养成层（`_applySettlementEconomyAndDeck`：只读 `settledHand` 做判定，避免「众魂」「联姻」等改牌中途串扰，爆牌照常生效，且 `7的膨胀` 纯 7 / `昭示奔放` 加牌以 `TriggerTiming.settlement` 联动播报「扩军/新兵训练/汇聚」）**；最终 `settledHand` 通过 `SettledScoreSnapshot.handSnapshot` 传入结算排行弹窗，与重算后点数保持一致。
 - **附加祝福刷新限制**：常规祝福未满 `4/4` 前绝不刷出附加祝福；满 `4/4` 后不再刷常规祝福，且每次商店/刷新**最多出现 1 个**附加祝福。
 - **商店跨轮锁定与折扣规则**：`ShopSlot.locked` 通过 `PlayerState.lockedShopSlots` 跨战斗回合保留；同轮刷新保留锁位与当前折扣且排除重复祝福（已锁 1 个附加祝福时不再刷第 2 个）；跨轮进入新商店时，折扣跟随**新一轮**商店折扣状态；购买后自动解锁。
-- **首轮 3 格全祝福与已有体系可配加权刷新**：第 1 轮商店（含同轮刷新）固定 3 格且全为常规祝福（UI 按 5 格单卡宽度居中展示，不拉伸变形），第 2 轮起扩展为 5 格混刷卡包与变化；商店进入与刷新统一采用无放回加权抽样（玩家与 AI 共用），参数收口在 `GameBalanceConfig`（`ownedArchetypeWeightMultiplier` 默认 `2.5`、`ownedArchetypeStackBonus` 默认 `0.5`、`archetypeBoostExclusions` 默认排除 `utility`），仅统计玩家已拥有的常规祝福、不把未购锁定槽位计入已有体系，并同步接入 `EngineJson` 序列化。
+- **首轮 3 格全祝福与已有体系可配加权刷新**：第 1 轮商店（含同轮刷新）固定 3 格且全为常规祝福（UI 按 5 格单卡宽度居中展示，不拉伸变形），第 2 轮起扩展为 5 格混刷卡包与变化；商店进入与刷新统一采用无放回加权抽样（玩家与 AI 共用），参数收口在 `GameBalanceConfig` 与 `ArchetypeBoostPreset`（开放 3 档可视化预设「商店体系偏好」：`关闭 1.0/+0.0`、`标准 2.5/+0.5`、`强定向 4.0/+1.0`；`archetypeBoostExclusions` 默认排除 `utility`），单机修改于下局生效、联机由房主大厅统一设定，仅统计玩家已拥有的常规祝福、不把未购锁定槽位计入已有体系，并同步接入 `EngineJson` 序列化。
 - **变化包改为同屏同时选择**：放弃“先选牌再选效果”的两步弹窗，改为同屏左侧选效果、右侧选牌（`ResolveChangeAction`，支持放弃）。
 - **直观系祝福分类命名与「同花纯色 / 彩花多色」7+7 拆分**：沿用直观易认的 4～5 字体系命名（放弃中二风格）；为避免原 14 张「花色同花」卡池体量远超其余 6～7 张流派而导致同类提权失衡，将其拆分为 `suit`（**同花纯色**，7 张带引号纯色牌）与 `chromatic`（**彩花多色**，7 张花车/绯色/黑色/4 张昭示），使全部 7 个参与提权的流派规模均落在 6～7 张。
 

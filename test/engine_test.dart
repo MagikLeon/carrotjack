@@ -559,20 +559,34 @@ void main() {
         aiDifficulty: AiDifficulty.hard,
         timerPreset: TurnTimerPreset.relaxed,
         animationSpeed: AnimationSpeed.fast,
+        archetypeBoostPreset: ArchetypeBoostPreset.strong,
       );
       final decodedRules = MatchRulesConfig.fromJson(customRules.toJson());
       expect(decodedRules.aiDifficulty, AiDifficulty.hard);
       expect(decodedRules.timerPreset, TurnTimerPreset.relaxed);
       expect(decodedRules.animationSpeed, AnimationSpeed.fast);
-      expect(decodedRules.toGameBalanceConfig().timerPreset, TurnTimerPreset.relaxed);
-      expect(
-        MatchRulesConfig.singlePlayerDefault.toGameBalanceConfig().timerPreset,
-        TurnTimerPreset.unlimited,
-      );
+      expect(decodedRules.archetypeBoostPreset, ArchetypeBoostPreset.strong);
+      final strongBalance = decodedRules.toGameBalanceConfig();
+      expect(strongBalance.timerPreset, TurnTimerPreset.relaxed);
+      expect(strongBalance.ownedArchetypeWeightMultiplier, 4.0);
+      expect(strongBalance.ownedArchetypeStackBonus, 1.0);
+
+      final offBalance = const MatchRulesConfig(
+        archetypeBoostPreset: ArchetypeBoostPreset.off,
+      ).toGameBalanceConfig();
+      expect(offBalance.ownedArchetypeWeightMultiplier, 1.0);
+      expect(offBalance.ownedArchetypeStackBonus, 0.0);
+
+      final spBalance = MatchRulesConfig.singlePlayerDefault.toGameBalanceConfig();
+      expect(spBalance.timerPreset, TurnTimerPreset.unlimited);
+      expect(spBalance.ownedArchetypeWeightMultiplier, 2.5);
+      expect(spBalance.ownedArchetypeStackBonus, 0.5);
+
       final defaultRules = MatchRulesConfig.fromJson(const {});
       expect(defaultRules.aiDifficulty, AiDifficulty.normal);
       expect(defaultRules.timerPreset, TurnTimerPreset.standard);
       expect(defaultRules.animationSpeed, AnimationSpeed.normal);
+      expect(defaultRules.archetypeBoostPreset, ArchetypeBoostPreset.standard);
     });
 
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {

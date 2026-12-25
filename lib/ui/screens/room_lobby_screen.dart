@@ -470,7 +470,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                   child: SingleChildScrollView(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 11,
-                                      vertical: 8,
+                                      vertical: 5,
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
@@ -492,7 +492,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
-                                        const SizedBox(height: 8),
+                                        const SizedBox(height: 5),
                                         PresetOptionRow<TurnTimerPreset>(
                                           title: '回合倒计时档位',
                                           values: TurnTimerPreset.values,
@@ -513,7 +513,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
-                                        const SizedBox(height: 8),
+                                        const SizedBox(height: 5),
                                         PresetOptionRow<AnimationSpeed>(
                                           title: '对局动画速率',
                                           values: AnimationSpeed.values,
@@ -532,6 +532,28 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
+                                        const SizedBox(height: 5),
+                                        PresetOptionRow<ArchetypeBoostPreset>(
+                                          title: '商店体系偏好',
+                                          values: ArchetypeBoostPreset.values,
+                                          selected:
+                                              room.config.archetypeBoostPreset,
+                                          labelOf: (preset) => preset.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description: room
+                                              .config
+                                              .archetypeBoostPreset
+                                              .description,
+                                          onSelected: (preset) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                archetypeBoostPreset: preset,
+                                              ),
+                                            );
+                                          },
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -539,9 +561,9 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                     11,
-                                    6,
+                                    4,
                                     11,
-                                    10,
+                                    7,
                                   ),
                                   child: isHost
                                       ? EndfieldButton(

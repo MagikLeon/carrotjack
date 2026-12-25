@@ -663,6 +663,7 @@ void main() {
                     hostRulesOverride: MatchRulesConfig(
                       aiDifficulty: AiDifficulty.hard,
                       animationSpeed: AnimationSpeed.fast,
+                      archetypeBoostPreset: ArchetypeBoostPreset.strong,
                     ),
                   ),
                 ),
@@ -676,7 +677,9 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('仅单机生效'), findsOneWidget);
-        expect(find.text('房主统一控制'), findsOneWidget);
+        expect(find.text('房主统一控制'), findsNWidgets(2));
+        expect(find.text('商店体系偏好'), findsOneWidget);
+        expect(find.textContaining('当前 强定向'), findsOneWidget);
         expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },

@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/player_model.dart';
-import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/preset_option_row.dart';
@@ -83,7 +83,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                               _RuleSection(
                                 code: '04',
                                 title: '巫术商店与首购折扣',
-                                body: '首轮 3 个商品位且全为祝福，第 2 轮起扩展为 5 个商品位并混刷卡包与变化；商店生成常规祝福时，已拥有体系（除基础增益）出现概率会适度提升。常规祝福最多 4 个且不可丢弃，满格后仅刷不占槽位的附加祝福、卡包与变化。\n定价：常规祝福 6 金（首购折扣 3 金）、附加祝福 10 金（折扣 6 金）、卡包 1 金、变化 2 金；刷新费阶梯递增：0 / 1 / 2 / 3（封顶）。',
+                                body: '首轮 3 个商品位且全为祝福，第 2 轮起扩展为 5 个商品位并混刷卡包与变化；商店生成常规祝福时，已拥有体系（除基础增益）出现概率会按右侧「商店体系偏好」提升。常规祝福最多 4 个且不可丢弃，满格后仅刷不占槽位的附加祝福、卡包与变化。\n定价：常规祝福 6 金（首购折扣 3 金）、附加祝福 10 金（折扣 6 金）、卡包 1 金、变化 2 金；刷新费阶梯递增：0 / 1 / 2 / 3（封顶）。',
                               ),
                             ],
                           ),
@@ -131,6 +131,20 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   description: isHostManaged
                                       ? '联机对局速率由房主在大厅统一设定（当前 ${effectiveSpeed.label}）'
                                       : '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
+                                ),
+                                const Divider(height: 14),
+                                PresetOptionRow<ArchetypeBoostPreset>(
+                                  title: '商店体系偏好',
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
+                                  values: ArchetypeBoostPreset.values,
+                                  selected: effectiveRules.archetypeBoostPreset,
+                                  labelOf: (preset) => preset.label,
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setArchetypeBoostPreset,
+                                  description: isHostManaged
+                                      ? '联机体系偏好由房主在大厅统一设定（当前 ${effectiveRules.archetypeBoostPreset.label}）'
+                                      : '${settings.archetypeBoostPreset.description} · 单机修改于下局生效',
                                 ),
                                 const Divider(height: 14),
                                 _switchRow(

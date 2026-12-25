@@ -66,6 +66,25 @@ enum TurnTimerPreset {
   final int disconnectGraceSeconds;
 }
 
+/// Shop owned-archetype preference intensity for normal blessing rolls.
+enum ArchetypeBoostPreset {
+  off(1.0, 0.0, '关闭', '纯均匀随机，不向已有体系倾斜'),
+  standard(2.5, 0.5, '标准', '适度提高已有体系出现率（2.5x）'),
+  strong(4.0, 1.0, '强定向', '大幅提高已有体系出现率（4.0x），更易凑齐套装');
+
+  const ArchetypeBoostPreset(
+    this.weightMultiplier,
+    this.stackBonus,
+    this.label,
+    this.description,
+  );
+
+  final double weightMultiplier;
+  final double stackBonus;
+  final String label;
+  final String description;
+}
+
 /// Shared match-level ruleset used by both single-player settings and
 /// multiplayer rooms (`RoomConfig` is a direct alias of this class).
 ///
@@ -76,6 +95,7 @@ class MatchRulesConfig {
     this.aiDifficulty = AiDifficulty.normal,
     this.timerPreset = TurnTimerPreset.standard,
     this.animationSpeed = AnimationSpeed.normal,
+    this.archetypeBoostPreset = ArchetypeBoostPreset.standard,
   });
 
   /// Default ruleset for offline single-player matches (unlimited turn timers).
@@ -86,34 +106,43 @@ class MatchRulesConfig {
   final AiDifficulty aiDifficulty;
   final TurnTimerPreset timerPreset;
   final AnimationSpeed animationSpeed;
+  final ArchetypeBoostPreset archetypeBoostPreset;
 
   MatchRulesConfig copyWith({
     AiDifficulty? aiDifficulty,
     TurnTimerPreset? timerPreset,
     AnimationSpeed? animationSpeed,
+    ArchetypeBoostPreset? archetypeBoostPreset,
   }) {
     return MatchRulesConfig(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
       timerPreset: timerPreset ?? this.timerPreset,
       animationSpeed: animationSpeed ?? this.animationSpeed,
+      archetypeBoostPreset: archetypeBoostPreset ?? this.archetypeBoostPreset,
     );
   }
 
   /// Derives the authoritative [GameBalanceConfig] for starting a [GameEngine].
   GameBalanceConfig toGameBalanceConfig() {
-    return GameBalanceConfig(timerPreset: timerPreset);
+    return GameBalanceConfig(
+      timerPreset: timerPreset,
+      ownedArchetypeWeightMultiplier: archetypeBoostPreset.weightMultiplier,
+      ownedArchetypeStackBonus: archetypeBoostPreset.stackBonus,
+    );
   }
 
   Map<String, dynamic> toJson() => {
         'aiDifficulty': aiDifficulty.name,
         'timerPreset': timerPreset.name,
         'animationSpeed': animationSpeed.name,
+        'archetypeBoostPreset': archetypeBoostPreset.name,
       };
 
   static MatchRulesConfig fromJson(Map<String, dynamic> m) {
     final diffName = m['aiDifficulty'] as String?;
     final timerName = m['timerPreset'] as String?;
     final speedName = m['animationSpeed'] as String?;
+    final boostName = m['archetypeBoostPreset'] as String?;
     return MatchRulesConfig(
       aiDifficulty: AiDifficulty.values.firstWhere(
         (v) => v.name == diffName,
@@ -126,6 +155,10 @@ class MatchRulesConfig {
       animationSpeed: AnimationSpeed.values.firstWhere(
         (v) => v.name == speedName,
         orElse: () => AnimationSpeed.normal,
+      ),
+      archetypeBoostPreset: ArchetypeBoostPreset.values.firstWhere(
+        (v) => v.name == boostName,
+        orElse: () => ArchetypeBoostPreset.standard,
       ),
     );
   }
