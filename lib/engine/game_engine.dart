@@ -9,6 +9,7 @@ import 'models/game_state.dart';
 import 'models/player_model.dart';
 import 'models/shop_model.dart';
 import 'rules/blessing_effects.dart';
+import 'rules/score_calculator.dart';
 import 'rules/shop_generator.dart';
 
 /// Seat descriptor passed into [GameEngine] for single-player or multiplayer matches.
@@ -237,6 +238,11 @@ class GameEngine {
     }
 
     final starterName = nextPlayers[nextStartIdx].name;
+    final roundStartLogs = <String>[
+      '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===',
+      for (final p in nextPlayers)
+        for (final note in p.roundLogs) '[R$nextRound·开局] ${p.name}：$note',
+    ];
     _state = _state.copyWith(
       roundNumber: nextRound,
       stepNumber: 1,
@@ -253,7 +259,7 @@ class GameEngine {
       settlementReadyPlayerIds: const [],
       battleLog: [
         ..._state.battleLog,
-        '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===',
+        ...roundStartLogs,
       ],
     );
 
@@ -309,12 +315,20 @@ class GameEngine {
 
       final decision = p.stepDecision;
       if (decision == StepDecision.stand) {
+        final limit = p.pointLimit(config.defaultPointLimit);
+        final score = ScoreCalculator.evaluate(
+          hand: p.hand,
+          pointLimit: limit,
+          pointAdjustment: p.roundPointAdjustment,
+        );
         players[idx] = p.copyWith(
           stood: true,
           stepDecision: StepDecision.none,
           roundLogs: [...p.roundLogs, '选择停牌'],
         );
-        logs.add('${p.name} 选择停牌');
+        logs.add(
+          '[R${_state.roundNumber}·S${_state.stepNumber}] ${p.name} 选择停牌（${_formatScoreState(p, score, limit)}｜手牌[${_formatCards(p.hand)}]）',
+        );
       } else if (decision == StepDecision.draw) {
         players[idx] = p.copyWith(stepDecision: StepDecision.none);
         drawQueue.add(idx);
@@ -354,23 +368,31 @@ class GameEngine {
     final seatIdx = _state.revealDrawQueue.first;
     final remainingQueue = _state.revealDrawQueue.sublist(1);
     var players = [..._state.players];
+    final stepLogs = <String>[];
 
     if (players[seatIdx].isAlive &&
         !players[seatIdx].stood &&
         !players[seatIdx].busted) {
-      players = _beginDrawForPlayer(players, seatIdx);
+      players = _beginDrawForPlayer(players, seatIdx, stepLogs);
     }
 
     _state = _state.copyWith(
       players: players,
       activePointerSeatIndex: seatIdx,
       revealDrawQueue: remainingQueue,
+      battleLog: stepLogs.isEmpty
+          ? _state.battleLog
+          : [..._state.battleLog, ...stepLogs],
     );
 
     _checkPostStepState();
   }
 
-  List<PlayerState> _beginDrawForPlayer(List<PlayerState> players, int idx) {
+  List<PlayerState> _beginDrawForPlayer(
+    List<PlayerState> players,
+    int idx,
+    List<String> stepLogs,
+  ) {
     final all = [...players];
     final p = all[idx];
 
@@ -379,6 +401,9 @@ class GameEngine {
       all[idx] = p.copyWith(
         stood: true,
         roundLogs: [...p.roundLogs, '牌库已空，自动停牌'],
+      );
+      stepLogs.add(
+        '[R${_state.roundNumber}·S${_state.stepNumber}] ${p.name} 牌库已空，自动停牌',
       );
       return all;
     }
@@ -401,20 +426,25 @@ class GameEngine {
         stood: true,
         roundLogs: [...current.roundLogs, '牌库已空，自动停牌'],
       );
+      stepLogs.add(
+        '[R${_state.roundNumber}·S${_state.stepNumber}] ${current.name} 牌库已空，自动停牌',
+      );
       return nextPlayers;
     }
     final nextPile = [...current.drawPile];
     final drawn = nextPile.removeAt(0);
     nextPlayers[idx] = current.copyWith(drawPile: nextPile);
 
-    return _processDrawnCard(nextPlayers, idx, drawn);
+    return _processDrawnCard(nextPlayers, idx, drawn, stepLogs);
   }
 
   List<PlayerState> _processDrawnCard(
     List<PlayerState> players,
     int idx,
     PlayingCard drawn,
-  ) {
+    List<String> stepLogs, {
+    String actionLabel = '抽牌',
+  }) {
     // Stage 2: On-card-revealed hooks (drawn from drawPile, before entering hand/scoring, e.g. 附术·回溯)
     final revealRes = BlessingEffects.onCardRevealed(
       players: players,
@@ -427,12 +457,22 @@ class GameEngine {
     }
 
     // Stage 3: On-card-entered-hand hooks (enters hand & scores, draw effects, 3-tier bust)
-    return BlessingEffects.onCardEnteredHand(
+    final prevLogCounts = [for (final pl in revealRes.players) pl.roundLogs.length];
+    final after = BlessingEffects.onCardEnteredHand(
       players: revealRes.players,
       playerIndex: idx,
       drawnCard: revealRes.card,
       rt: _runtime,
     );
+    _recordCardEnteredLogs(
+      afterPlayers: after,
+      playerIndex: idx,
+      drawnCard: revealRes.card,
+      prevLogCounts: prevLogCounts,
+      actionLabel: actionLabel,
+      out: stepLogs,
+    );
+    return after;
   }
 
   void _handleResolveEnlistment(String playerId, String chosenCardId) {
@@ -459,8 +499,20 @@ class GameEngine {
       pendingInteractions: p.pendingInteractions.sublist(1),
     );
 
-    all = _processDrawnCard(all, idx, chosen);
-    _state = _state.copyWith(players: all);
+    final stepLogs = <String>[];
+    all = _processDrawnCard(
+      all,
+      idx,
+      chosen,
+      stepLogs,
+      actionLabel: '入伍检查选抽',
+    );
+    _state = _state.copyWith(
+      players: all,
+      battleLog: stepLogs.isEmpty
+          ? _state.battleLog
+          : [..._state.battleLog, ...stepLogs],
+    );
     _checkPostStepState();
   }
 
@@ -480,22 +532,40 @@ class GameEngine {
       pendingInteractions: p.pendingInteractions.sublist(1),
     );
 
+    final stepLogs = <String>[];
     if (discard) {
       all[idx] = all[idx].copyWith(
         discardedThisRound: [...all[idx].discardedThisRound, card],
         roundLogs: [...all[idx].roundLogs, '回溯：丢弃了 ${card.suit.symbol}${card.displayLabel}'],
       );
+      stepLogs.add(
+        '[R${_state.roundNumber}·S${_state.stepNumber}] ${all[idx].name} 回溯丢弃 $card',
+      );
       BlessingEffects.emitRetrospectDiscard(all[idx], card, _runtime);
     } else {
+      final prevLogCounts = [for (final pl in all) pl.roundLogs.length];
       all = BlessingEffects.onCardEnteredHand(
         players: all,
         playerIndex: idx,
         drawnCard: card,
         rt: _runtime,
       );
+      _recordCardEnteredLogs(
+        afterPlayers: all,
+        playerIndex: idx,
+        drawnCard: card,
+        prevLogCounts: prevLogCounts,
+        actionLabel: '回溯保留',
+        out: stepLogs,
+      );
     }
 
-    _state = _state.copyWith(players: all);
+    _state = _state.copyWith(
+      players: all,
+      battleLog: stepLogs.isEmpty
+          ? _state.battleLog
+          : [..._state.battleLog, ...stepLogs],
+    );
     _checkPostStepState();
   }
 
@@ -516,7 +586,7 @@ class GameEngine {
 
     // Entering a new step: any active player whose drawPile is now empty auto-stands immediately!
     final players = [..._state.players];
-    bool anyAutoStood = false;
+    final autoStandLogs = <String>[];
     for (int i = 0; i < players.length; i++) {
       final p = players[i];
       if (p.isAlive && !p.stood && !p.busted && p.drawPile.isEmpty) {
@@ -524,11 +594,16 @@ class GameEngine {
           stood: true,
           roundLogs: [...p.roundLogs, '牌库已空，自动停牌'],
         );
-        anyAutoStood = true;
+        autoStandLogs.add(
+          '[R${_state.roundNumber}·S${_state.stepNumber}] ${p.name} 牌库已空，自动停牌',
+        );
       }
     }
-    if (anyAutoStood) {
-      _state = _state.copyWith(players: players);
+    if (autoStandLogs.isNotEmpty) {
+      _state = _state.copyWith(
+        players: players,
+        battleLog: [..._state.battleLog, ...autoStandLogs],
+      );
     }
 
     final anyStillActive = _state.players.any(
@@ -615,6 +690,12 @@ class GameEngine {
             ? '${p.name} 结算：${res.basePoints} + 额外 ${res.extraPoints} = ${res.finalPoints} 点'
             : null);
 
+    final settleLogs = <String>[
+      for (final note in triggeredNotes) '[R${_state.roundNumber}·结算] ${p.name}：$note',
+      if (!res.player.busted && (triggeredNotes.isNotEmpty || res.extraPoints > 0))
+        '[R${_state.roundNumber}·结算] ${p.name} 最终点数 ${res.basePoints}+额外${res.extraPoints}=${res.finalPoints}｜手牌[${_formatCards(res.settledHand)}]',
+    ];
+
     _state = _state.copyWith(
       players: players,
       settleQueue: remaining,
@@ -622,6 +703,9 @@ class GameEngine {
       activePointerSeatIndex: seatIdx,
       activeSettlementBanner: banner,
       clearActiveSettlementBanner: banner == null,
+      battleLog: settleLogs.isEmpty
+          ? _state.battleLog
+          : [..._state.battleLog, ...settleLogs],
     );
   }
 
@@ -801,9 +885,16 @@ class GameEngine {
 
     // Enter Witch Shop for all alive players!
     final players = [..._state.players];
+    final enterShopLogs = <String>[
+      '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---',
+    ];
     for (int i = 0; i < players.length; i++) {
       if (!players[i].isAlive) continue;
+      final prevLogCount = players[i].roundLogs.length;
       var p = BlessingEffects.onEnterShop(players[i], _runtime);
+      for (final note in p.roundLogs.sublist(prevLogCount)) {
+        enterShopLogs.add('[R${_state.roundNumber}·进店] ${p.name}：$note');
+      }
       final shop = ShopGenerator.generateShop(
         player: p,
         roundNumber: _state.roundNumber,
@@ -822,7 +913,7 @@ class GameEngine {
       phase: GamePhase.shop,
       players: players,
       settlementReadyPlayerIds: const [],
-      battleLog: [..._state.battleLog, '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'],
+      battleLog: [..._state.battleLog, ...enterShopLogs],
     );
   }
 
@@ -914,6 +1005,9 @@ class GameEngine {
       lockedShopSlots: nextLocked,
     );
 
+    final prevLogCount = p.roundLogs.length;
+    final shopLogs = <String>[];
+
     // Trigger 消费主义 on purchase
     p = BlessingEffects.onShopPurchase(p, _runtime);
 
@@ -921,10 +1015,17 @@ class GameEngine {
     switch (slot.kind) {
       case ShopItemKind.blessing:
         final bId = slot.blessingId!;
+        final def = BlessingCatalog.byId(bId);
         p = BlessingEffects.onObtainBlessing(p, bId, _runtime);
+        shopLogs.add(
+          '[R${_state.roundNumber}·商店] ${p.name} 购买祝福「${def.name}」（-$price金，剩${p.gold}金）',
+        );
         break;
       case ShopItemKind.cardPack:
         final packType = slot.cardPackType!;
+        shopLogs.add(
+          '[R${_state.roundNumber}·商店] ${p.name} 购买${packType.label}（-$price金，剩${p.gold}金）',
+        );
         final candidates = ShopGenerator.generatePackCandidates(
           packType: packType,
           count: config.packChoiceCount,
@@ -944,6 +1045,9 @@ class GameEngine {
         break;
       case ShopItemKind.changePack:
         final changeType = slot.changePackType!;
+        shopLogs.add(
+          '[R${_state.roundNumber}·商店] ${p.name} 购买${changeType.label}（-$price金，剩${p.gold}金）',
+        );
         if (p.permanentDeck.isNotEmpty) {
           final sample = [...p.permanentDeck]..shuffle(_rng);
           final candidates = sample.take(config.changeInspectCount).toList();
@@ -968,9 +1072,16 @@ class GameEngine {
         break;
     }
 
+    for (final note in p.roundLogs.sublist(prevLogCount)) {
+      shopLogs.add('  ↳ ${p.name}：$note');
+    }
+
     final players = [..._state.players];
     players[idx] = p;
-    _state = _state.copyWith(players: players);
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [..._state.battleLog, ...shopLogs],
+    );
   }
 
   void _handleShopToggleLock(String playerId, int slotIndex) {
@@ -1037,7 +1148,13 @@ class GameEngine {
           .where((s) => s.locked && !s.purchased)
           .toList(growable: false),
     );
-    _state = _state.copyWith(players: players);
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [
+        ..._state.battleLog,
+        '[R${_state.roundNumber}·商店] ${p.name} 刷新商店（-$cost金，剩${p.gold}金）',
+      ],
+    );
   }
 
   void _handleResolveBlessingSuit(String playerId, CardSuit suit) {
@@ -1051,12 +1168,21 @@ class GameEngine {
     }
 
     final bId = interaction.blessingId!;
+    final def = BlessingCatalog.byId(bId);
+    final prevLogCount = p.roundLogs.length;
     p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
     p = BlessingEffects.onObtainBlessing(p, bId, _runtime, chosenSuit: suit);
 
+    final shopLogs = <String>[
+      '[R${_state.roundNumber}·商店] ${p.name} 为「${def.name}」选定花色 ${suit.symbol}${suit.label}',
+      for (final note in p.roundLogs.sublist(prevLogCount)) '  ↳ ${p.name}：$note',
+    ];
     final players = [..._state.players];
     players[idx] = p;
-    _state = _state.copyWith(players: players);
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [..._state.battleLog, ...shopLogs],
+    );
   }
 
   void _handleResolvePackCard(String playerId, String? chosenCardId) {
@@ -1069,17 +1195,30 @@ class GameEngine {
       return;
     }
 
+    final prevLogCount = p.roundLogs.length;
+    final shopLogs = <String>[];
     p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
     if (chosenCardId != null) {
       final chosen = interaction.cardCandidates.where((c) => c.id == chosenCardId);
       if (chosen.isNotEmpty) {
         p = BlessingEffects.gainCard(p, chosen.first, _runtime);
+        shopLogs.add(
+          '[R${_state.roundNumber}·商店] ${p.name} 卡包加入 ${chosen.first}',
+        );
       }
+    } else {
+      shopLogs.add('[R${_state.roundNumber}·商店] ${p.name} 跳过卡包选牌');
+    }
+    for (final note in p.roundLogs.sublist(prevLogCount)) {
+      shopLogs.add('  ↳ ${p.name}：$note');
     }
 
     final players = [..._state.players];
     players[idx] = p;
-    _state = _state.copyWith(players: players);
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [..._state.battleLog, ...shopLogs],
+    );
   }
 
   void _handleResolveChange(
@@ -1101,7 +1240,13 @@ class GameEngine {
       p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
       final players = [..._state.players];
       players[idx] = p;
-      _state = _state.copyWith(players: players);
+      _state = _state.copyWith(
+        players: players,
+        battleLog: [
+          ..._state.battleLog,
+          '[R${_state.roundNumber}·商店] ${p.name} 放弃变化包操作',
+        ],
+      );
       return;
     }
 
@@ -1109,6 +1254,13 @@ class GameEngine {
       (o) => o.id == optionId,
       orElse: () => interaction.changeOptions.first,
     );
+    PlayingCard? targetBefore;
+    for (final c in p.permanentDeck) {
+      if (c.id == targetCardId) {
+        targetBefore = c;
+        break;
+      }
+    }
 
     List<PlayingCard> nextDeck;
     switch (option.kind) {
@@ -1145,6 +1297,17 @@ class GameEngine {
         break;
     }
 
+    PlayingCard? targetAfter;
+    for (final c in nextDeck) {
+      if (c.id == targetCardId) {
+        targetAfter = c;
+        break;
+      }
+    }
+    final changeDesc = option.kind == ChangeEffectKind.deleteCard
+        ? '删除 ${targetBefore ?? targetCardId}'
+        : '${option.label}（${targetBefore ?? targetCardId} → ${targetAfter ?? '?'}）';
+
     p = p.copyWith(
       permanentDeck: nextDeck,
       pendingInteractions: p.pendingInteractions.sublist(1),
@@ -1152,7 +1315,13 @@ class GameEngine {
 
     final players = [..._state.players];
     players[idx] = p;
-    _state = _state.copyWith(players: players);
+    _state = _state.copyWith(
+      players: players,
+      battleLog: [
+        ..._state.battleLog,
+        '[R${_state.roundNumber}·商店] ${p.name} 变化包：$changeDesc',
+      ],
+    );
   }
 
   void _handleShopReady(String playerId) {
@@ -1174,6 +1343,49 @@ class GameEngine {
     if (allReady) {
       _startNextRound();
     }
+  }
+
+  void _recordCardEnteredLogs({
+    required List<PlayerState> afterPlayers,
+    required int playerIndex,
+    required PlayingCard drawnCard,
+    required List<int> prevLogCounts,
+    required String actionLabel,
+    required List<String> out,
+  }) {
+    final p = afterPlayers[playerIndex];
+    final limit = p.pointLimit(config.defaultPointLimit);
+    final score = ScoreCalculator.evaluate(
+      hand: p.hand,
+      pointLimit: limit,
+      pointAdjustment: p.roundPointAdjustment,
+    );
+    final statusSuffix = p.busted ? ' [爆牌]' : (p.stood ? ' [停牌]' : '');
+    out.add(
+      '[R${_state.roundNumber}·S${_state.stepNumber}] ${p.name} $actionLabel $drawnCard → ${_formatScoreState(p, score, limit)}$statusSuffix｜手牌[${_formatCards(p.hand)}]',
+    );
+    for (int i = 0; i < afterPlayers.length; i++) {
+      final pl = afterPlayers[i];
+      final prevCount = i < prevLogCounts.length ? prevLogCounts[i] : 0;
+      if (pl.roundLogs.length > prevCount) {
+        for (final note in pl.roundLogs.sublist(prevCount)) {
+          out.add('  ↳ ${pl.name}：$note');
+        }
+      }
+    }
+  }
+
+  String _formatScoreState(PlayerState p, HandScoreResult score, int limit) {
+    final adj = p.roundPointAdjustment == 0
+        ? ''
+        : ' (修正${p.roundPointAdjustment > 0 ? '+' : ''}${p.roundPointAdjustment})';
+    final extra = p.totalExtraPoints == 0 ? '' : ' +额外${p.totalExtraPoints}';
+    return '${score.currentPoints}/$limit$adj$extra';
+  }
+
+  String _formatCards(List<PlayingCard> cards) {
+    if (cards.isEmpty) return '空';
+    return cards.map((c) => c.toString()).join(' ');
   }
 
   int _playerIndex(String playerId) =>

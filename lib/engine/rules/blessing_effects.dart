@@ -175,18 +175,19 @@ class BlessingEffects {
     return p.copyWith(roundLogs: [...p.roundLogs, entry]);
   }
 
-  /// Replaces a card by id across permanentDeck, hand, and drawPile (if present).
+  /// Replaces a card by id across permanentDeck, drawPile, and optionally hand.
   static PlayerState _mutateCardById(
     PlayerState p,
     String cardId,
-    PlayingCard Function(PlayingCard) transform,
-  ) {
+    PlayingCard Function(PlayingCard) transform, {
+    bool mutateHand = true,
+  }) {
     final nextDeck = [
       for (final c in p.permanentDeck) c.id == cardId ? transform(c) : c,
     ];
-    final nextHand = [
-      for (final c in p.hand) c.id == cardId ? transform(c) : c,
-    ];
+    final nextHand = mutateHand
+        ? [for (final c in p.hand) c.id == cardId ? transform(c) : c]
+        : p.hand;
     final nextDrawPile = [
       for (final c in p.drawPile) c.id == cardId ? transform(c) : c,
     ];
@@ -1601,8 +1602,23 @@ class BlessingEffects {
         roundPointAdjustment: cur.roundPointAdjustment + delta,
         qiDeWanGeUsedThisRound: true,
       );
-      cur = _transformRandomDeckCardToSeven(cur, rt);
-      cur = _appendLog(cur, '7的挽歌触发：阻止爆牌，点数设为 21');
+      final transformRes = _transformRandomDeckCardToSeven(
+        cur,
+        rt,
+        excludeHandFirst: true,
+        mutateHand: false,
+      );
+      cur = transformRes.player;
+      final transformLabel = transformRes.before != null &&
+              transformRes.after != null
+          ? '牌库 ${transformRes.before!.suit.symbol}${transformRes.before!.displayLabel} 变为 ${transformRes.after!.suit.symbol}7'
+              '${transformRes.deferredToNextRound ? '（下轮生效）' : ''}'
+          : '牌库随机 1 张牌点数变为 7';
+      final deltaText = delta >= 0 ? '+$delta' : '$delta';
+      cur = _appendLog(
+        cur,
+        '7的挽歌触发：阻止爆牌，点数设为 21（调整 $deltaText；$transformLabel）',
+      );
       _emitPlayerEvent(
         rt: rt,
         player: cur,
@@ -1610,14 +1626,14 @@ class BlessingEffects {
         sourceName: '7的挽歌',
         sourceSubtitle: '巫术祝福效果触发',
         blessingId: BlessingId.qiDeWanGe,
-        effects: const [
-          TriggerEffectItem(
+        effects: [
+          const TriggerEffectItem(
             icon: TriggerEffectIcon.scoreSet,
             label: '阻止爆牌，点数设为 21',
           ),
           TriggerEffectItem(
             icon: TriggerEffectIcon.card,
-            label: '牌库随机 1 张牌点数变为 7',
+            label: transformLabel,
           ),
         ],
         scoreBadgeText: '→21',
@@ -2260,8 +2276,11 @@ class BlessingEffects {
           cur,
           picked.id,
           (c) => c.copyWith(rank: newFace, clearNumberValueOverride: true),
+          mutateHand: false,
         );
-        cur = _appendLog(cur, '联姻：将牌库 1 张牌转化为 ${newFace.label}');
+        final changeText =
+            '牌库 ${picked.suit.symbol}${picked.displayLabel} 转化为 ${picked.suit.symbol}${newFace.label}';
+        cur = _appendLog(cur, '联姻：将$changeText');
         _emitPlayerEvent(
           rt: rt,
           player: cur,
@@ -2272,7 +2291,7 @@ class BlessingEffects {
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.card,
-              label: '牌库 1 张牌转化为 ${newFace.label}',
+              label: changeText,
             ),
           ],
           overrideScore: basePoints,
@@ -2403,12 +2422,23 @@ class BlessingEffects {
         initialHand.where((c) => c.matchesSuit(CardSuit.spade)).length >= 3) {
       final nums = cur.permanentDeck.where((c) => c.isNumberCard).toList()
         ..shuffle(rt.rng);
+      final changedLabels = <String>[];
       for (final target in nums.take(2)) {
-        cur = _mutateCardById(cur, target.id, (c) => c.shiftNumberValue(-1));
+        final shifted = target.shiftNumberValue(-1);
+        changedLabels.add(
+          '${target.suit.symbol}${target.displayLabel}→${shifted.suit.symbol}${shifted.displayLabel}',
+        );
+        cur = _mutateCardById(
+          cur,
+          target.id,
+          (c) => c.shiftNumberValue(-1),
+          mutateHand: false,
+        );
       }
       if (nums.isNotEmpty) {
         final count = min(2, nums.length);
-        cur = _appendLog(cur, '昭示哀悼：牌库 $count 张数字牌点数 -1');
+        final detail = changedLabels.join('、');
+        cur = _appendLog(cur, '昭示哀悼：牌库 $count 张数字牌点数 -1（$detail）');
         _emitPlayerEvent(
           rt: rt,
           player: cur,
@@ -2419,7 +2449,7 @@ class BlessingEffects {
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.scoreDown,
-              label: '牌库 $count 张数字牌点数 -1',
+              label: '牌库 $count 张数字牌点数 -1（$detail）',
             ),
           ],
           overrideScore: basePoints,
@@ -2472,8 +2502,16 @@ class BlessingEffects {
       cur = _triggerShiFuZhe(cur, rt);
     }
     if (cur.hasBlessing(BlessingId.qiDeZhiZhuo)) {
-      cur = _transformRandomDeckCardToSeven(cur, rt);
-      cur = _appendLog(cur, '7的执着：进店将 1 张牌库牌变为 7');
+      final res = _transformRandomDeckCardToSeven(
+        cur,
+        rt,
+        mutateHand: false,
+      );
+      cur = res.player;
+      final detail = res.before != null && res.after != null
+          ? '${res.before!.suit.symbol}${res.before!.displayLabel} → ${res.after!.suit.symbol}7'
+          : '1 张牌库牌变为 7';
+      cur = _appendLog(cur, '7的执着：进店将牌库 $detail');
     }
     if (cur.hasBlessing(BlessingId.qiDeYinLi)) {
       cur = _triggerQiDeYinLi(cur);
@@ -2554,18 +2592,76 @@ class BlessingEffects {
     return _enchantRandomDeckCard(p, CardEnchantment.gold, rt, '永续支票');
   }
 
-  static PlayerState _transformRandomDeckCardToSeven(
+  static ({
+    PlayerState player,
+    PlayingCard? before,
+    PlayingCard? after,
+    bool deferredToNextRound,
+  }) _transformRandomDeckCardToSeven(
     PlayerState p,
-    BlessingRuntime rt,
-  ) {
-    final nonSevens = p.permanentDeck.where((c) => !c.isSeven).toList();
-    final pool = nonSevens.isNotEmpty ? nonSevens : p.permanentDeck;
-    if (pool.isEmpty) return p;
+    BlessingRuntime rt, {
+    bool excludeHandFirst = false,
+    bool mutateHand = true,
+  }) {
+    final handIds = p.hand.map((c) => c.id).toSet();
+    final drawIds = p.drawPile.map((c) => c.id).toSet();
+    List<PlayingCard> pool;
+    if (excludeHandFirst) {
+      final drawNonSevens = p.permanentDeck
+          .where((c) => !c.isSeven && drawIds.contains(c.id))
+          .toList();
+      final offHandNonSevens = p.permanentDeck
+          .where((c) => !c.isSeven && !handIds.contains(c.id))
+          .toList();
+      final allNonSevens = p.permanentDeck.where((c) => !c.isSeven).toList();
+      final drawAny = p.permanentDeck
+          .where((c) => drawIds.contains(c.id))
+          .toList();
+      final offHandAny = p.permanentDeck
+          .where((c) => !handIds.contains(c.id))
+          .toList();
+      if (drawNonSevens.isNotEmpty) {
+        pool = drawNonSevens;
+      } else if (offHandNonSevens.isNotEmpty) {
+        pool = offHandNonSevens;
+      } else if (allNonSevens.isNotEmpty) {
+        pool = allNonSevens;
+      } else if (drawAny.isNotEmpty) {
+        pool = drawAny;
+      } else if (offHandAny.isNotEmpty) {
+        pool = offHandAny;
+      } else {
+        pool = p.permanentDeck;
+      }
+    } else {
+      final nonSevens = p.permanentDeck.where((c) => !c.isSeven).toList();
+      pool = nonSevens.isNotEmpty ? nonSevens : p.permanentDeck;
+    }
+    if (pool.isEmpty) {
+      return (
+        player: p,
+        before: null,
+        after: null,
+        deferredToNextRound: false,
+      );
+    }
     final picked = pool[rt.rng.nextInt(pool.length)];
-    return _mutateCardById(
+    final transformed = picked.copyWith(
+      rank: CardRank.seven,
+      clearNumberValueOverride: true,
+    );
+    final deferred = !mutateHand && handIds.contains(picked.id);
+    final updated = _mutateCardById(
       p,
       picked.id,
       (c) => c.copyWith(rank: CardRank.seven, clearNumberValueOverride: true),
+      mutateHand: mutateHand,
+    );
+    return (
+      player: updated,
+      before: picked,
+      after: transformed,
+      deferredToNextRound: deferred,
     );
   }
 

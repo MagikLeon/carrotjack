@@ -13,6 +13,7 @@ import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
+import 'package:carrotjack/engine/rules/match_log_exporter.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 import 'package:carrotjack/engine/rules/shop_generator.dart';
 import 'package:carrotjack/engine/serialization/engine_json.dart';
@@ -2437,6 +2438,200 @@ void main() {
         r8.lastSettlement!.results.map((r) => '${r.playerId}:${r.goldDelta}').toList(),
         ['human:10', 'ai_1:9', 'ai_2:8', 'ai_3:7'],
       );
+    });
+  });
+
+  group('7的挽歌 / 结算改牌隔离 & 详细日志导出', () {
+    BlessingRuntime makeTestRt([int seed = 101]) {
+      int cardSeq = 500;
+      int interSeq = 500;
+      return BlessingRuntime(
+        config: GameBalanceConfig.standard,
+        rng: Random(seed),
+        nextCardId: () => 'tc_${++cardSeq}',
+        nextInteractionId: () => 'ti_${++interSeq}',
+      );
+    }
+
+    test('7的挽歌 never mutates live hand into 7 or drifts score from 21 to 18 when drawn card is only non-7', () {
+      final rt = makeTestRt(7);
+      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven);
+      const c2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const c3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.ten);
+      const c4 = PlayingCard(id: 'c4', suit: CardSuit.diamond, rank: CardRank.seven);
+
+      const initial = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 4,
+        gold: 1,
+        permanentDeck: [c1, c2, c3, c4],
+        drawPile: [c4],
+        hand: [c1, c2],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeZhiZhuo),
+        ],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: const [initial],
+        playerIndex: 0,
+        drawnCard: c3,
+        rt: rt,
+      ).single;
+      final events = rt.drainEvents();
+
+      expect(after.busted, isFalse);
+      expect(after.qiDeWanGeUsedThisRound, isTrue);
+      // Hand keeps c3 as 10 so score remains strictly 21 (never 18!)
+      expect(after.hand.map((c) => c.rank).toList(), [
+        CardRank.seven,
+        CardRank.seven,
+        CardRank.ten,
+      ]);
+      final liveScore = ScoreCalculator.evaluate(
+        hand: after.hand,
+        pointLimit: after.pointLimit(21),
+        pointAdjustment: after.roundPointAdjustment,
+      );
+      expect(liveScore.currentPoints, 21);
+      // Permanent deck updates c3 -> 7 for next round, and trigger event notes deferred effect
+      expect(
+        after.permanentDeck.firstWhere((c) => c.id == 'c3').rank,
+        CardRank.seven,
+      );
+      final wanGeEvent = events.firstWhere((e) => e.sourceName == '7的挽歌');
+      expect(wanGeEvent.effects.last.label, contains('下轮生效'));
+
+      // Settling with 7的解放 doubles 21 -> 42 and awards +3 gold
+      final settled = BlessingEffects.onSettlePlayer(after, rt);
+      expect(settled.basePoints, 42);
+      expect(settled.finalPoints, 42);
+      expect(settled.player.gold, 4);
+    });
+
+    test('7的挽歌 prioritizes undrawn drawPile non-7 card over hand non-7 card', () {
+      final rt = makeTestRt(19);
+      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven);
+      const c2 = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven);
+      const c3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.ten);
+      const dNon7 = PlayingCard(id: 'd1', suit: CardSuit.spade, rank: CardRank.four);
+
+      const initial = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [c1, c2, c3, dNon7],
+        drawPile: [dNon7],
+        hand: [c1, c2],
+        blessings: [OwnedBlessing(id: BlessingId.qiDeWanGe)],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: const [initial],
+        playerIndex: 0,
+        drawnCard: c3,
+        rt: rt,
+      ).single;
+
+      expect(after.hand.last.rank, CardRank.ten);
+      expect(after.drawPile.single.rank, CardRank.seven);
+      expect(
+        after.permanentDeck.firstWhere((c) => c.id == 'd1').rank,
+        CardRank.seven,
+      );
+      expect(
+        after.permanentDeck.firstWhere((c) => c.id == 'c3').rank,
+        CardRank.ten,
+      );
+      final liveScore = ScoreCalculator.evaluate(
+        hand: after.hand,
+        pointLimit: after.pointLimit(21),
+        pointAdjustment: after.roundPointAdjustment,
+      );
+      expect(liveScore.currentPoints, 21);
+    });
+
+    test('Settlement 联姻 and 昭示哀悼 mutate permanentDeck without altering settledHand display', () {
+      final rt = makeTestRt(23);
+      const s4 = PlayingCard(id: 's4', suit: CardSuit.spade, rank: CardRank.four);
+      const s5 = PlayingCard(id: 's5', suit: CardSuit.spade, rank: CardRank.five);
+      const s6 = PlayingCard(id: 's6', suit: CardSuit.spade, rank: CardRank.six);
+      const p = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [s4, s5, s6],
+        hand: [s4, s5, s6],
+        stood: true,
+        blessings: [
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhaoShiAiDao),
+        ],
+      );
+
+      final settled = BlessingEffects.onSettlePlayer(p, rt);
+      expect(settled.basePoints, 15);
+      // Settled hand preserves the original scored hand ranks
+      expect(settled.settledHand.map((c) => c.rank).toList(), [
+        CardRank.four,
+        CardRank.five,
+        CardRank.six,
+      ]);
+      // Permanent deck received both mutations (1 face card from 联姻 + remaining number cards -1 from 昭示哀悼)
+      expect(settled.player.permanentDeck.where((c) => c.isFaceCard).length, 1);
+      final remainingNumbers = settled.player.permanentDeck
+          .where((c) => c.isNumberCard)
+          .map((c) => c.effectiveValue)
+          .toList();
+      expect(remainingNumbers.length, 2);
+      expect(remainingNumbers.every((v) => v <= 5), isTrue);
+    });
+
+    test('GameEngine records detailed public battleLog and MatchLogExporter formats snapshot + timeline', () {
+      final engine = GameEngine(seed: 42);
+      // Reveal all 4 initial draws
+      for (int i = 0; i < 4; i++) {
+        engine.dispatch(const AdvanceStepRevealAction());
+      }
+      expect(engine.state.phase, GamePhase.stepDecision);
+      // Stand everyone to reach settlement
+      for (final p in engine.state.players) {
+        engine.dispatch(StandAction(playerId: p.id));
+      }
+
+      final logs = engine.state.battleLog;
+      expect(logs.any((l) => l.contains('抽牌')), isTrue);
+      expect(logs.any((l) => l.contains('选择停牌')), isTrue);
+
+      final exported = MatchLogExporter.buildDetailedLog(
+        engine.state,
+        localPlayerId: 'human',
+      );
+      expect(exported, contains('=== 巫数乱斗：改｜详细战局日志导出 ==='));
+      expect(exported, contains('--- 当前 4 席状态快照 ---'));
+      expect(exported, contains('(真人/本机)'));
+      expect(exported, contains('点数:'));
+      expect(exported, contains('本轮一次性标记:'));
+      expect(exported, contains('牌库('));
+      expect(exported, contains('--- 战局时间线日志'));
+      expect(exported, contains('抽牌'));
+      expect(exported, contains('选择停牌'));
     });
   });
 }

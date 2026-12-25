@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +11,7 @@ import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../../engine/models/shop_model.dart';
 import '../../engine/models/trigger_event.dart';
+import '../../engine/rules/match_log_exporter.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
@@ -340,8 +343,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               icon: Icons.receipt_long,
                               tooltip: '日志',
                               scale: uiScale,
-                              onTap: () =>
-                                  _showBattleLog(context, state.battleLog),
+                              onTap: () => _showBattleLog(
+                                context,
+                                state,
+                                localPlayerId: viewState.localPlayerId,
+                              ),
                             ),
                             SizedBox(width: 4 * uiScale),
                             _toolHudBtn(
@@ -606,88 +612,17 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     );
   }
 
-  void _showBattleLog(BuildContext context, List<String> logs) {
-    final screen = MediaQuery.sizeOf(context);
-    final isTablet = screen.width >= 900 && screen.height >= 500;
-    final logMaxW = isTablet ? (screen.width * 0.58).clamp(520.0, 740.0) : 520.0;
-    final logMaxH =
-        isTablet ? (screen.height * 0.68).clamp(320.0, 520.0) : 320.0;
-    final textScale = isTablet ? 1.12 : 1.0;
-
+  void _showBattleLog(
+    BuildContext context,
+    GameState state, {
+    String? localPlayerId,
+  }) {
     showDialog<void>(
       context: context,
       barrierColor: const Color(0xC410181F),
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: logMaxW, maxHeight: logMaxH),
-          child: Container(
-            color: EndfieldColors.bgPanelLight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      Text(
-                        '战局日志 // TELEMETRY LOG',
-                        style: TextStyle(
-                          fontSize: 13.5 * textScale,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const Spacer(),
-                      GestureDetector(
-                        onTap: () => Navigator.of(ctx).pop(),
-                        child: const Icon(Icons.close, size: 18, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    reverse: true,
-                    itemCount: logs.length,
-                    itemBuilder: (_, idx) {
-                      final entry = logs[logs.length - 1 - idx];
-                      final isHeader =
-                          entry.startsWith('===') || entry.startsWith('---');
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Container(
-                          color: isHeader
-                              ? EndfieldColors.yellow.withValues(alpha: 0.45)
-                              : Colors.transparent,
-                          padding: isHeader
-                              ? const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                )
-                              : EdgeInsets.zero,
-                          child: Text(
-                            entry,
-                            style: TextStyle(
-                              fontSize: 11.5 * textScale,
-                              fontWeight:
-                                  isHeader ? FontWeight.w900 : FontWeight.w500,
-                              color: isHeader
-                                  ? EndfieldColors.ink
-                                  : EndfieldColors.textBody,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      builder: (_) => _BattleLogDialog(
+        state: state,
+        localPlayerId: localPlayerId,
       ),
     );
   }
@@ -2621,6 +2556,174 @@ class _SpectatorNoticeCard extends StatelessWidget {
             onPressed: onLeave,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BattleLogDialog extends StatefulWidget {
+  const _BattleLogDialog({
+    required this.state,
+    this.localPlayerId,
+  });
+
+  final GameState state;
+  final String? localPlayerId;
+
+  @override
+  State<_BattleLogDialog> createState() => _BattleLogDialogState();
+}
+
+class _BattleLogDialogState extends State<_BattleLogDialog> {
+  bool _copied = false;
+  Timer? _copiedResetTimer;
+
+  @override
+  void dispose() {
+    _copiedResetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyDetailedLog() async {
+    final report = MatchLogExporter.buildDetailedLog(
+      widget.state,
+      localPlayerId: widget.localPlayerId,
+    );
+    await Clipboard.setData(ClipboardData(text: report));
+    if (!mounted) return;
+    _copiedResetTimer?.cancel();
+    setState(() => _copied = true);
+    _copiedResetTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final logs = widget.state.battleLog;
+    final screen = MediaQuery.sizeOf(context);
+    final isTablet = screen.width >= 900 && screen.height >= 500;
+    final logMaxW = isTablet ? (screen.width * 0.62).clamp(540.0, 780.0) : 540.0;
+    final logMaxH =
+        isTablet ? (screen.height * 0.68).clamp(320.0, 540.0) : 320.0;
+    final textScale = isTablet ? 1.12 : 1.0;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: logMaxW, maxHeight: logMaxH),
+        child: Container(
+          color: EndfieldColors.bgPanelLight,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: EndfieldColors.dialDark,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '战局日志 // TELEMETRY LOG',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5 * textScale,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: _copyDetailedLog,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 9 * textScale,
+                          vertical: 4 * textScale,
+                        ),
+                        color: _copied
+                            ? EndfieldColors.emerald
+                            : EndfieldColors.yellow,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _copied ? Icons.check : Icons.content_copy,
+                              size: 12 * textScale,
+                              color: _copied ? Colors.white : EndfieldColors.ink,
+                            ),
+                            SizedBox(width: 4 * textScale),
+                            Text(
+                              _copied ? '已复制详细日志' : '导出详细日志',
+                              style: TextStyle(
+                                fontSize: 11 * textScale,
+                                fontWeight: FontWeight.w900,
+                                color:
+                                    _copied ? Colors.white : EndfieldColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const Icon(Icons.close, size: 18, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  reverse: true,
+                  itemCount: logs.length,
+                  itemBuilder: (_, idx) {
+                    final entry = logs[logs.length - 1 - idx];
+                    final isHeader =
+                        entry.startsWith('===') || entry.startsWith('---');
+                    final isSubEntry = entry.startsWith('  ↳ ');
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        top: isSubEntry ? 1 : 2,
+                        bottom: 2,
+                        left: isSubEntry ? 8 : 0,
+                      ),
+                      child: Container(
+                        color: isHeader
+                            ? EndfieldColors.yellow.withValues(alpha: 0.45)
+                            : Colors.transparent,
+                        padding: isHeader
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              )
+                            : EdgeInsets.zero,
+                        child: Text(
+                          entry,
+                          style: TextStyle(
+                            fontSize: (isSubEntry ? 10.8 : 11.5) * textScale,
+                            fontWeight:
+                                isHeader ? FontWeight.w900 : FontWeight.w500,
+                            color: isHeader
+                                ? EndfieldColors.ink
+                                : (isSubEntry
+                                    ? EndfieldColors.textSecondary
+                                    : EndfieldColors.textBody),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
