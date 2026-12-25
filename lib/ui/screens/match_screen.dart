@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../config/app_info.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/models/blessing_model.dart';
 import '../../engine/models/game_state.dart';
@@ -2588,6 +2589,7 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
     final report = MatchLogExporter.buildDetailedLog(
       widget.state,
       localPlayerId: widget.localPlayerId,
+      appVersion: AppInfo.fullVersion,
     );
     await Clipboard.setData(ClipboardData(text: report));
     if (!mounted) return;

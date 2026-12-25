@@ -52,3 +52,10 @@
   flutter test test/layout_stress_test.dart
   ```
 - 布局须同时兼容手机横屏（常规 **`915×412`**、紧凑 **`800×360`**）与平板横屏（16:10 **`1280×800`**、4:3 **`1024×768`**），确保 15 张满牌下零溢出、四角牌堆无遮挡、大屏下表盘居中且四席托盘/铭牌/牌堆保持紧凑贴合。
+- **同步更新 `README.md` 展示图（`docs/images/`）**：若改动影响 README 展示页面，先分别运行 `flutter test test/layout_stress_test.dart` 与 `flutter test test/multiplayer_phase3_test.dart` 生成最新截图，再按下列映射复制覆盖到 `docs/images/`（`docs/images/app_icon.png` 为应用图标，无需由测试生成）：
+  - `docs/images/home_screen.png` ← `test_screenshots/preview_home_screen_915x412.png`（`layout_stress_test.dart`）
+  - `docs/images/match_table.png` ← `test_screenshots/stress_8cards_915x412.png`（`layout_stress_test.dart`）
+  - `docs/images/shop_overlay.png` ← `test_screenshots/preview_shop_icons_915x412.png`（`layout_stress_test.dart`）
+  - `docs/images/trigger_baojun.png` ← `test_screenshots/preview_trigger_baojun_915x412.png`（`layout_stress_test.dart`）
+  - `docs/images/enchanted_faces.png` ← `test_screenshots/preview_enchanted_faces_915x412.png`（`layout_stress_test.dart`）
+  - `docs/images/mp_lobby.png` ← `test_screenshots/mp_lobby_915x412.png`（`multiplayer_phase3_test.dart`）

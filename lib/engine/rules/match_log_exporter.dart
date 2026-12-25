@@ -15,6 +15,7 @@ class MatchLogExporter {
   static String buildDetailedLog(
     GameState state, {
     String? localPlayerId,
+    String? appVersion,
   }) {
     final buf = StringBuffer();
     final starter = state.startingPlayerIndex >= 0 &&
@@ -25,7 +26,12 @@ class MatchLogExporter {
         ? '未知'
         : '${_seatCode(starter.seatIndex)} ${starter.name}';
 
-    buf.writeln('=== 巫数乱斗：改｜详细战局日志导出 ===');
+    final normalizedVersion = appVersion?.trim();
+    final versionSuffix =
+        (normalizedVersion != null && normalizedVersion.isNotEmpty)
+            ? ' $normalizedVersion'
+            : '';
+    buf.writeln('=== 巫数乱斗：改$versionSuffix｜详细战局日志导出 ===');
     buf.writeln(
       '轮次: 第 ${state.roundNumber} 轮 第 ${state.stepNumber} 回合'
       '｜阶段: ${_phaseLabel(state.phase)} (${state.phase.name})'

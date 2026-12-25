@@ -1504,9 +1504,13 @@ void main() {
           if (w == 800) {
             final scrollable = find.byType(SingleChildScrollView);
             expect(scrollable, findsOneWidget);
-            await tester.drag(scrollable, const Offset(0, -300));
+            await tester.drag(scrollable, const Offset(0, -520));
             await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
             expect(tester.takeException(), isNull);
+
+            expect(find.byKey(const Key('copy_github_repo_button')), findsOneWidget);
+            expect(find.byKey(const Key('copy_github_release_button')), findsOneWidget);
 
             await tester.runAsync(() async {
               final boundary = boundaryKey.currentContext!.findRenderObject()!
@@ -1518,6 +1522,31 @@ void main() {
               await File('${dir.path}/preview_settings_800x360_scrolled.png')
                   .writeAsBytes(byteData!.buffer.asUint8List());
             });
+
+            // Verify copy button writes expected URL and shows floating feedback
+            String? copiedText;
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                final args = call.arguments as Map<dynamic, dynamic>?;
+                copiedText = args?['text'] as String?;
+              }
+              return null;
+            });
+            try {
+              await tester.tap(find.byKey(const Key('copy_github_release_button')));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 250));
+              expect(
+                copiedText,
+                'https://github.com/MagikLeon/carrotjack/releases/latest',
+              );
+              expect(find.textContaining('已复制最新版下载页链接'), findsOneWidget);
+              expect(tester.takeException(), isNull);
+            } finally {
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+                  .setMockMethodCallHandler(SystemChannels.platform, null);
+            }
           }
         } finally {
           tester.view.resetPhysicalSize();

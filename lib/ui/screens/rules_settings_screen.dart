@@ -1,6 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../audio/sound_service.dart';
+import '../../config/app_info.dart';
 import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/player_model.dart';
 import '../../state/match_controller.dart';
@@ -183,6 +186,10 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   value: settings.showDialHpBadge,
                                   onChanged: notifier.setShowDialHpBadge,
                                 ),
+                                const Divider(height: 16),
+                                _AboutProjectCard(
+                                  sfxEnabled: settings.sfxEnabled,
+                                ),
                               ],
                             ),
                           ),
@@ -293,6 +300,218 @@ class _RuleSection extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AboutProjectCard extends StatelessWidget {
+  const _AboutProjectCard({required this.sfxEnabled});
+
+  final bool sfxEnabled;
+
+  Future<void> _copyUrl(
+    BuildContext context, {
+    required String url,
+    required String toastLabel,
+  }) async {
+    SoundService.instance.play(GameSfx.uiClick, enabled: sfxEnabled);
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: EndfieldColors.dialSurface,
+          duration: const Duration(seconds: 2),
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          content: Row(
+            children: [
+              const Icon(
+                Icons.check_circle_outline,
+                size: 16,
+                color: EndfieldColors.yellow,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$toastLabel：$url',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: EndfieldColors.dialInk,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              '关于与开源',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: EndfieldColors.ink,
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              color: EndfieldColors.ink,
+              child: Text(
+                AppInfo.fullVersion,
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  color: EndfieldColors.yellow,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: EndfieldColors.bgPanelLight,
+            border: Border.all(color: EndfieldColors.borderBright),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.code_rounded,
+                    size: 13,
+                    color: EndfieldColors.textSecondary,
+                  ),
+                  const SizedBox(width: 5),
+                  const Expanded(
+                    child: Text(
+                      AppInfo.githubRepoLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: EndfieldColors.textBody,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: _CopyLinkButton(
+                      key: const Key('copy_github_repo_button'),
+                      icon: Icons.copy_rounded,
+                      label: '复制仓库',
+                      onTap: () => _copyUrl(
+                        context,
+                        url: AppInfo.githubRepoUrl,
+                        toastLabel: '已复制 GitHub 仓库链接',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _CopyLinkButton(
+                      key: const Key('copy_github_release_button'),
+                      icon: Icons.download_rounded,
+                      label: '复制下载页',
+                      accent: true,
+                      onTap: () => _copyUrl(
+                        context,
+                        url: AppInfo.githubLatestReleaseUrl,
+                        toastLabel: '已复制最新版下载页链接',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          '非商业粉丝二创 · 作者 ${AppInfo.author}',
+          style: TextStyle(
+            fontSize: 10,
+            color: EndfieldColors.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CopyLinkButton extends StatelessWidget {
+  const _CopyLinkButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.accent = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = accent ? EndfieldColors.ink : Colors.white;
+    final fg = accent ? EndfieldColors.yellow : EndfieldColors.ink;
+    final border = accent ? EndfieldColors.ink : EndfieldColors.borderBright;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        decoration: BoxDecoration(
+          color: bg,
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 12, color: fg),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

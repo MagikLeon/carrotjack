@@ -2622,8 +2622,9 @@ void main() {
       final exported = MatchLogExporter.buildDetailedLog(
         engine.state,
         localPlayerId: 'human',
+        appVersion: 'v0.2.0+2',
       );
-      expect(exported, contains('=== 巫数乱斗：改｜详细战局日志导出 ==='));
+      expect(exported, contains('=== 巫数乱斗：改 v0.2.0+2｜详细战局日志导出 ==='));
       expect(exported, contains('--- 当前 4 席状态快照 ---'));
       expect(exported, contains('(真人/本机)'));
       expect(exported, contains('点数:'));

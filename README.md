@@ -9,6 +9,7 @@
 支持 **单机离线对战** · **同 Wi-Fi / 热点局域网开黑** · **公网 6 位房间码好友联机**
 
 <p>
+  <a href="https://github.com/MagikLeon/carrotjack/releases/latest"><img src="https://img.shields.io/github/v/release/MagikLeon/carrotjack?style=flat-square&label=Release&color=F5C400" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Flutter-Android%20%E6%A8%AA%E5%B1%8F-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter Android" />
   <img src="https://img.shields.io/badge/Dart-%5E3.14.3-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart SDK" />
   <img src="https://img.shields.io/badge/Riverpod-3.x-2D3748?style=flat-square" alt="Riverpod" />
@@ -16,7 +17,7 @@
   <img src="https://img.shields.io/badge/License-MIT%EF%BC%88%E4%BB%85%E4%BB%A3%E7%A0%81%E4%B8%8E%E9%9F%B3%E6%95%88%EF%BC%89-16A34A?style=flat-square" alt="License" />
 </p>
 
-[界面预览](#界面预览) · [玩法速览](#30-秒玩法速览) · [快速体验](#快速体验与联机方式) · [系统架构](#系统架构与核心模块) · [本地构建](#本地开发与构建) · [服务端部署](#公网好友开房服务端部署) · [反馈与声明](#问题反馈与交流)
+[下载 APK](https://github.com/MagikLeon/carrotjack/releases/latest) · [界面预览](#界面预览) · [玩法速览](#30-秒玩法速览) · [快速体验](#快速体验与联机方式) · [系统架构](#系统架构与核心模块) · [本地构建](#本地开发与构建) · [服务端部署](#公网好友开房服务端部署) · [反馈与声明](#问题反馈与交流)
 
 <br />
 
@@ -84,8 +85,8 @@ flowchart LR
 
 ### 获取与安装（Android）
 
-- **直接安装（如已发布）**：前往仓库右侧 **Releases** 页面下载最新 `.apk` 安装包（游戏锁定横屏沉浸体验）。
-- **自行编译**：如当前尚未发布安装包或想体验最新提交，请参考下方 [本地开发与构建](#本地开发与构建) 生成 `app-debug.apk`。
+- **直接安装（推荐）**：前往 [GitHub Releases 最新版](https://github.com/MagikLeon/carrotjack/releases/latest) 下载最新 `.apk` 安装包（游戏锁定横屏沉浸体验）。
+- **自行编译**：如果想体验仓库最新提交或自定义内置公网服地址，请参考下方 [本地开发与构建](#本地开发与构建) 生成 `app-debug.apk`。
 
 ### 三种游玩模式
 
@@ -231,7 +232,7 @@ docker run -d --restart unless-stopped --name carrotjack-server -p 127.0.0.1:808
 
 ## 问题反馈与交流
 
-游玩或部署过程中如果遇到任何问题、Bug，或者有祝福平衡性调整、交互优化与新玩法建议，欢迎直接在仓库提交 **Issue** 交流！
+游玩或部署过程中如果遇到任何问题、Bug，或者有祝福平衡性调整、交互优化与新玩法建议，欢迎直接在仓库提交 [GitHub Issue](https://github.com/MagikLeon/carrotjack/issues) 交流！
 
 - **反馈界面或布局异常**：建议附上机型 / 屏幕分辨率与对应截图。
 - **反馈规则或祝福触发异常**：建议说明当时持有的祝福组合、出牌顺序与预期效果，方便快速定位复现。

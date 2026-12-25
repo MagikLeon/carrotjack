@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../audio/sound_service.dart';
+import '../../config/app_info.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/player_model.dart';
 import '../../state/match_controller.dart';
@@ -109,9 +110,9 @@ class HomeScreen extends ConsumerWidget {
                                 vertical: 2.5,
                               ),
                               color: EndfieldColors.bgSubtle,
-                              child: const Text(
-                                'CARROTJACK · 55 祝福 · 11 卡包变化 · 4 附术',
-                                style: TextStyle(
+                              child: Text(
+                                'CARROTJACK ${AppInfo.versionTag} · 55 祝福 · 11 卡包变化 · 4 附术',
+                                style: const TextStyle(
                                   fontSize: 10.5,
                                   color: EndfieldColors.textBody,
                                   fontWeight: FontWeight.w700,
