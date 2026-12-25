@@ -90,6 +90,20 @@ class TriggerSeatDelta {
   }
 }
 
+/// Records an in-hand card's visual state before and after an on-table mutation
+/// (e.g. 换血 rank shift, 传承/众魂/7的赠物 enchantment grant).
+class CardMutationRecord {
+  const CardMutationRecord({
+    required this.before,
+    required this.after,
+  });
+
+  final PlayingCard before;
+  final PlayingCard after;
+
+  String get cardId => after.id;
+}
+
 /// A single atomic trigger step emitted by the pure Dart engine and played sequentially by the UI.
 class TriggerEvent {
   const TriggerEvent({
@@ -104,6 +118,7 @@ class TriggerEvent {
     this.blessingId,
     this.enchantment,
     this.subjectCardId,
+    this.cardMutations = const [],
     this.removedCardIds = const [],
     this.discardedCard,
     this.discardedHandIndex,
@@ -123,6 +138,10 @@ class TriggerEvent {
 
   /// Optional card id targeted by a card-centric effect (e.g. 黄金/王国 consume flip).
   final String? subjectCardId;
+
+  /// Ordered in-hand card mutations applied by this event (before -> after) so
+  /// the tabletop can preserve pre-mutation appearance until this event plays.
+  final List<CardMutationRecord> cardMutations;
 
   /// Optional ordered card ids being destroyed/removed on the tabletop (e.g. 7的膨胀).
   final List<String> removedCardIds;

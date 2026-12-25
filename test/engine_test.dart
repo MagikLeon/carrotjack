@@ -1314,6 +1314,112 @@ void main() {
       expect(sevenEvents.single.removedCardIds, ['b1', 'b2']);
     });
 
+    test('换血 / 传承 / 众魂 / 7的赠物 emit ordered before->after cardMutations', () {
+      final rt = makeRt();
+
+      // 1. 换血 on a number card >= 5 emits cardMutation (8 -> 7)
+      const eightHeart = PlayingCard(
+        id: 'hx_8',
+        suit: CardSuit.heart,
+        rank: CardRank.eight,
+      );
+      const pHuanXue = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [eightHeart],
+        blessings: [OwnedBlessing(id: BlessingId.huanXue)],
+      );
+      final afterHx = BlessingEffects.onCardEnteredHand(
+        players: const [pHuanXue],
+        playerIndex: 0,
+        drawnCard: eightHeart,
+        rt: rt,
+      ).first;
+      final hxEvents = rt.drainEvents();
+      expect(afterHx.hand.single.rank, CardRank.seven);
+      final hxEv = hxEvents.firstWhere((e) => e.blessingId == BlessingId.huanXue);
+      expect(hxEv.cardMutations.length, 1);
+      expect(hxEv.cardMutations.single.before.rank, CardRank.eight);
+      expect(hxEv.cardMutations.single.after.rank, CardRank.seven);
+
+      // 2. 传承 on consecutive face card without enchantment emits null -> gold
+      const firstFace = PlayingCard(id: 'cc_j', suit: CardSuit.spade, rank: CardRank.jack);
+      const secondFace = PlayingCard(id: 'cc_k', suit: CardSuit.heart, rank: CardRank.king);
+      const pChuanCheng = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [firstFace, secondFace],
+        hand: [firstFace],
+        blessings: [OwnedBlessing(id: BlessingId.chuanCheng)],
+      );
+      final afterCc = BlessingEffects.onCardEnteredHand(
+        players: const [pChuanCheng],
+        playerIndex: 0,
+        drawnCard: secondFace,
+        rt: rt,
+      ).first;
+      final ccEvents = rt.drainEvents();
+      expect(afterCc.hand.last.enchantment, CardEnchantment.gold);
+      final ccEv = ccEvents.firstWhere((e) => e.blessingId == BlessingId.chuanCheng);
+      expect(ccEv.cardMutations.length, 1);
+      expect(ccEv.cardMutations.single.before.enchantment, isNull);
+      expect(ccEv.cardMutations.single.after.enchantment, CardEnchantment.gold);
+
+      // 3. 众魂 + 7的赠物 in settlement chain before -> mid -> after cleanly
+      const c7a = PlayingCard(id: 's_7a', suit: CardSuit.heart, rank: CardRank.seven);
+      const c7b = PlayingCard(id: 's_7b', suit: CardSuit.club, rank: CardRank.seven);
+      const c2 = PlayingCard(id: 's_2', suit: CardSuit.spade, rank: CardRank.two);
+      const c3 = PlayingCard(id: 's_3', suit: CardSuit.diamond, rank: CardRank.three);
+      const pSettle = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [c7a, c7b, c2, c3],
+        hand: [c7a, c7b, c2, c3],
+        blessings: [
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.qiDeZengWu),
+        ],
+      );
+      final settled = BlessingEffects.onSettlePlayer(pSettle, rt);
+      final settleEvents = rt.drainEvents();
+      final zhongHunEv =
+          settleEvents.firstWhere((e) => e.blessingId == BlessingId.zhongHun);
+      expect(zhongHunEv.cardMutations.length, 4);
+      expect(
+        zhongHunEv.cardMutations.every(
+          (m) => m.before.enchantment == null && m.after.enchantment != null,
+        ),
+        isTrue,
+      );
+      final giftEv =
+          settleEvents.firstWhere((e) => e.blessingId == BlessingId.qiDeZengWu);
+      final zhongHunAfterById = {
+        for (final m in zhongHunEv.cardMutations) m.cardId: m.after,
+      };
+      for (final m in giftEv.cardMutations) {
+        expect(m.before.enchantment, zhongHunAfterById[m.cardId]?.enchantment);
+        expect(m.after.enchantment, CardEnchantment.gold);
+      }
+      expect(
+        settled.player.hand.where((c) => c.isSeven).every(
+              (c) => c.enchantment == CardEnchantment.gold,
+            ),
+        isTrue,
+      );
+    });
+
     test('回溯 emits cardDraw preview on draw & discard event on discard; 裁军 emits discardedCard at index 0', () {
       const retroCard = PlayingCard(
         id: 'rc1',

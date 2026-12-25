@@ -13,6 +13,7 @@ import '../theme/endfield_theme.dart';
 import 'blessing_badge.dart';
 import 'player_info_dialog.dart';
 import 'playing_card_widget.dart';
+import 'wushu_icon.dart';
 
 /// Proportioned 2D 4-sided circular tabletop (station numbers on rims, zero card/dial overlap,
 /// unified PlayingCardWidget with smooth 2-row stacking across all 4 seats).
@@ -91,6 +92,20 @@ class _PendingDiscardCard {
   final bool isRetrospect;
 }
 
+class _PendingCardMorph {
+  const _PendingCardMorph({
+    required this.eventId,
+    required this.seatIndex,
+    required this.playerId,
+    required this.mutations,
+  });
+
+  final String eventId;
+  final int seatIndex;
+  final String playerId;
+  final List<CardMutationRecord> mutations;
+}
+
 class _TabletopBoardState extends State<TabletopBoard>
     with TickerProviderStateMixin {
   late int _lastVisualSlot;
@@ -107,6 +122,12 @@ class _TabletopBoardState extends State<TabletopBoard>
   String? _activeConsumeCardId;
   int? _activeConsumeSeatIndex;
   CardEnchantment? _activeConsumeEnchantment;
+
+  late final AnimationController _morphController;
+  String? _activeMorphEventId;
+  _PendingCardMorph? _activeMorph;
+  final Map<String, _PendingCardMorph> _pendingMorphsByEventId = {};
+  final Set<String> _completedMorphEventIds = {};
 
   late final AnimationController _discardController;
   String? _activeDiscardEventId;
@@ -221,6 +242,22 @@ class _TabletopBoardState extends State<TabletopBoard>
         }
       });
 
+    _morphController = AnimationController(
+      vsync: this,
+      duration:
+          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            if (_activeMorph != null) {
+              _completedMorphEventIds.add(_activeMorph!.eventId);
+              _pendingMorphsByEventId.remove(_activeMorph!.eventId);
+            }
+            _activeMorph = null;
+          });
+        }
+      });
+
     _discardController = AnimationController(
       vsync: this,
       duration:
@@ -278,6 +315,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       });
 
     _recordPreConsumeEnchantments(widget.gameState);
+    _recordPendingCardMutations(widget.gameState);
     _recordPendingDiscards(widget.gameState);
     _syncSeenCards(widget.gameState);
     _inspectActivePlaybackEvent(widget.gameState);
@@ -297,6 +335,75 @@ class _TabletopBoardState extends State<TabletopBoard>
         );
       }
     }
+  }
+
+  void _recordPendingCardMutations(GameState s) {
+    if (s.activePlaybackEvent == null && _activeMorph == null) {
+      _pendingMorphsByEventId.clear();
+      return;
+    }
+    final liveIds = <String>{
+      for (final ev in s.lastDispatchEvents) ev.id,
+      if (s.activePlaybackEvent != null) s.activePlaybackEvent!.id,
+      if (_activeMorph != null) _activeMorph!.eventId,
+    };
+    _pendingMorphsByEventId.removeWhere((id, _) => !liveIds.contains(id));
+
+    for (final ev in s.lastDispatchEvents) {
+      if (ev.cardMutations.isNotEmpty &&
+          !_completedMorphEventIds.contains(ev.id)) {
+        _pendingMorphsByEventId.putIfAbsent(
+          ev.id,
+          () => _PendingCardMorph(
+            eventId: ev.id,
+            seatIndex: ev.seatIndex,
+            playerId: ev.playerId,
+            mutations: ev.cardMutations,
+          ),
+        );
+      }
+    }
+
+    final active = s.activePlaybackEvent;
+    if (active != null &&
+        active.cardMutations.isNotEmpty &&
+        !_completedMorphEventIds.contains(active.id)) {
+      _pendingMorphsByEventId.putIfAbsent(
+        active.id,
+        () => _PendingCardMorph(
+          eventId: active.id,
+          seatIndex: active.seatIndex,
+          playerId: active.playerId,
+          mutations: active.cardMutations,
+        ),
+      );
+    }
+  }
+
+  Map<String, PlayingCard> _buildVisualCardOverrides(GameState s) {
+    final overrides = <String, PlayingCard>{};
+    // 1. Earliest uncompleted mutation holds pre-mutation face (supports chained morphs).
+    for (final entry in _pendingMorphsByEventId.values) {
+      if (_completedMorphEventIds.contains(entry.eventId)) continue;
+      for (final m in entry.mutations) {
+        overrides.putIfAbsent(m.cardId, () => m.before);
+      }
+    }
+    // 2. Preserve unconsumed one-shot enchantment (黄金 / 王国) on top of base face.
+    if (_preConsumeEnchantments.isNotEmpty) {
+      for (final p in s.players) {
+        for (final c in _visualHandFor(p)) {
+          final ench = _preConsumeEnchantments[c.id];
+          if (ench != null) {
+            final base = overrides[c.id] ?? c;
+            if (base.enchantment != ench) {
+              overrides[c.id] = base.copyWith(enchantment: ench);
+            }
+          }
+        }
+      }
+    }
+    return overrides;
   }
 
   void _recordPendingDiscards(GameState s) {
@@ -344,6 +451,7 @@ class _TabletopBoardState extends State<TabletopBoard>
 
   void _inspectActivePlaybackEvent(GameState s) {
     _recordPreConsumeEnchantments(s);
+    _recordPendingCardMutations(s);
     _recordPendingDiscards(s);
 
     final ev = s.activePlaybackEvent;
@@ -364,6 +472,27 @@ class _TabletopBoardState extends State<TabletopBoard>
       _consumeController.duration =
           MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
       _consumeController.forward(from: 0.0);
+    }
+
+    // Trigger unified in-hand card morph (e.g. 换血 -1, 传承/众魂/7的赠物/昭示赤诚 enchant)
+    if (ev.cardMutations.isNotEmpty && ev.id != _activeMorphEventId) {
+      if (_activeMorph != null) {
+        _completedMorphEventIds.add(_activeMorph!.eventId);
+        _pendingMorphsByEventId.remove(_activeMorph!.eventId);
+      }
+      _activeMorphEventId = ev.id;
+      final entry = _pendingMorphsByEventId[ev.id] ??
+          _PendingCardMorph(
+            eventId: ev.id,
+            seatIndex: ev.seatIndex,
+            playerId: ev.playerId,
+            mutations: ev.cardMutations,
+          );
+      _pendingMorphsByEventId[ev.id] = entry;
+      _activeMorph = entry;
+      _morphController.duration =
+          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed);
+      _morphController.forward(from: 0.0);
     }
 
     // Trigger single-card round discard (附术·回溯 / 裁军)
@@ -448,6 +577,7 @@ class _TabletopBoardState extends State<TabletopBoard>
   void dispose() {
     _flightController.dispose();
     _consumeController.dispose();
+    _morphController.dispose();
     _discardController.dispose();
     _destroyController.dispose();
     _bustFeedbackController.dispose();
@@ -474,6 +604,8 @@ class _TabletopBoardState extends State<TabletopBoard>
           MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed);
       _consumeController.duration =
           MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
+      _morphController.duration =
+          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed);
       _discardController.duration =
           MatchAnimationTimings.discardAnimDuration(widget.animationSpeed);
       _destroyController.duration =
@@ -495,6 +627,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       }
       _flightController.stop();
       _consumeController.stop();
+      _morphController.stop();
       _discardController.stop();
       _destroyController.stop();
       _bustFeedbackController.stop();
@@ -503,6 +636,10 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
       _activeConsumeEnchantment = null;
+      _activeMorphEventId = null;
+      _activeMorph = null;
+      _pendingMorphsByEventId.clear();
+      _completedMorphEventIds.clear();
       _activeDiscard = null;
       _pendingDiscardsByEventId.clear();
       _completedDiscardEventIds.clear();
@@ -517,7 +654,9 @@ class _TabletopBoardState extends State<TabletopBoard>
     }
 
     _recordPreConsumeEnchantments(widget.gameState);
+    _recordPendingCardMutations(widget.gameState);
     _recordPendingDiscards(widget.gameState);
+    final visualOverrides = _buildVisualCardOverrides(widget.gameState);
 
     // Detect newly dealt card(s) entering any player's visual hand during active round play.
     _FlyingDealCard? newlyDealt;
@@ -527,13 +666,10 @@ class _TabletopBoardState extends State<TabletopBoard>
       final added = visualHand.where((c) => !prevIds.contains(c.id)).toList();
       if (added.length == 1) {
         final drawn = added.last;
-        // Preserve one-shot enchantment (黄金 / 王国) on both back and face during deal flight!
+        // Preserve pre-mutation rank/value and one-shot enchantment (黄金 / 王国) during deal flight!
+        final flightCard = visualOverrides[drawn.id] ?? drawn;
         final flightEnchantment =
-            _preConsumeEnchantments[drawn.id] ?? drawn.enchantment;
-        final flightCard = (flightEnchantment != null &&
-                drawn.enchantment != flightEnchantment)
-            ? drawn.copyWith(enchantment: flightEnchantment)
-            : drawn;
+            _preConsumeEnchantments[drawn.id] ?? flightCard.enchantment;
         newlyDealt = _FlyingDealCard(
           seatIndex: p.seatIndex,
           playerId: p.id,
@@ -585,6 +721,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     final isPointerActive = gameState.phase == GamePhase.resolvingStep ||
         gameState.phase == GamePhase.settlingEffects ||
         gameState.activePlaybackEvent != null;
+    final visualCardOverrides = _buildVisualCardOverrides(gameState);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1057,9 +1194,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cardHeight: topCardH,
                   cardGap: cardGap,
                   animationSpeed: widget.animationSpeed,
-                  hiddenCardId: _hiddenCardIdFor(topAi.id),
+                  hiddenCardIds: _hiddenCardIdsFor(topAi.id),
                   stagedCardId: _pendingRetrospectCardFor(topAi)?.id,
-                  visualEnchantmentOverrides: _preConsumeEnchantments,
+                  visualCardOverrides: visualCardOverrides,
                   destroyProgressForCard: _destroyProgressForCard,
                 ),
               ),
@@ -1083,9 +1220,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                     final s = resolveSeatStatus(human, gameState);
                     return s.showOnTabletop;
                   }(),
-                  hiddenCardId: _hiddenCardIdFor(human.id),
+                  hiddenCardIds: _hiddenCardIdsFor(human.id),
                   stagedCardId: _pendingRetrospectCardFor(human)?.id,
-                  visualEnchantmentOverrides: _preConsumeEnchantments,
+                  visualCardOverrides: visualCardOverrides,
                   destroyProgressForCard: _destroyProgressForCard,
                 ),
               ),
@@ -1107,9 +1244,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
-                    hiddenCardId: _hiddenCardIdFor(leftAi.id),
+                    hiddenCardIds: _hiddenCardIdsFor(leftAi.id),
                     stagedCardId: _pendingRetrospectCardFor(leftAi)?.id,
-                    visualEnchantmentOverrides: _preConsumeEnchantments,
+                    visualCardOverrides: visualCardOverrides,
                     destroyProgressForCard: _destroyProgressForCard,
                   ),
                 ),
@@ -1132,9 +1269,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
-                    hiddenCardId: _hiddenCardIdFor(rightAi.id),
+                    hiddenCardIds: _hiddenCardIdsFor(rightAi.id),
                     stagedCardId: _pendingRetrospectCardFor(rightAi)?.id,
-                    visualEnchantmentOverrides: _preConsumeEnchantments,
+                    visualCardOverrides: visualCardOverrides,
                     destroyProgressForCard: _destroyProgressForCard,
                   ),
                 ),
@@ -1262,6 +1399,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 cardId: _activeConsumeCardId!,
                 seatIndex: _activeConsumeSeatIndex!,
                 enchantment: _activeConsumeEnchantment!,
+                visualCardOverrides: visualCardOverrides,
                 gameState: gameState,
                 tableOffset: Offset(tableLeft, tableTop),
                 tableW: tableW,
@@ -1279,6 +1417,28 @@ class _TabletopBoardState extends State<TabletopBoard>
                   Size(sideCardW, sideCardH),
                 ],
                 cardGap: cardGap,
+              ),
+
+            // 7.5. Unified In-Hand Card Morph Overlay (换血 -1, 传承/众魂/7的赠物/昭示赤诚 enchant, etc.)
+            if (_activeMorph != null)
+              ..._buildCardMorphLayers(
+                morph: _activeMorph!,
+                gameState: gameState,
+                tableOffset: Offset(tableLeft, tableTop),
+                handRects: [
+                  humanHandRect,
+                  leftHandRect,
+                  topHandRect,
+                  rightHandRect,
+                ],
+                cardSizes: [
+                  Size(humanCardW, humanCardH),
+                  Size(sideCardW, sideCardH),
+                  Size(topCardW, topCardH),
+                  Size(sideCardW, sideCardH),
+                ],
+                cardGap: cardGap,
+                uiScale: uiScale,
               ),
 
             // 8. Round Discard Overlay (通用本轮弃置如裁军 + 回溯专属翻面退场变体)
@@ -1334,15 +1494,21 @@ class _TabletopBoardState extends State<TabletopBoard>
     );
   }
 
-  String? _hiddenCardIdFor(String playerId) {
-    if (_activeFlight?.playerId == playerId) return _activeFlight!.card.id;
-    if (_activeDiscard?.playerId == playerId) return _activeDiscard!.card.id;
+  Set<String> _hiddenCardIdsFor(String playerId) {
+    final ids = <String>{};
+    if (_activeFlight?.playerId == playerId) ids.add(_activeFlight!.card.id);
+    if (_activeDiscard?.playerId == playerId) ids.add(_activeDiscard!.card.id);
     if (_activeConsumeCardId != null &&
         _activeConsumeSeatIndex != null &&
         widget.gameState.players[_activeConsumeSeatIndex!].id == playerId) {
-      return _activeConsumeCardId;
+      ids.add(_activeConsumeCardId!);
     }
-    return null;
+    if (_activeMorph != null && _activeMorph!.playerId == playerId) {
+      for (final m in _activeMorph!.mutations) {
+        ids.add(m.cardId);
+      }
+    }
+    return ids;
   }
 
   ({
@@ -1643,6 +1809,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     required String cardId,
     required int seatIndex,
     required CardEnchantment enchantment,
+    required Map<String, PlayingCard> visualCardOverrides,
     required GameState gameState,
     required Offset tableOffset,
     required double tableW,
@@ -1657,7 +1824,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     final cardIdx = visualHand.indexWhere((c) => c.id == cardId);
     if (cardIdx < 0) return const SizedBox.shrink();
 
-    final rawCard = visualHand[cardIdx];
+    final rawCard = visualCardOverrides[cardId] ?? visualHand[cardIdx];
     final enchantedCard = rawCard.copyWith(enchantment: enchantment);
     final plainCard = rawCard.copyWith(clearEnchantment: true);
     final accent = EndfieldColors.enchantmentColor(enchantment);
@@ -1759,6 +1926,304 @@ class _TabletopBoardState extends State<TabletopBoard>
           ),
         );
       },
+    );
+  }
+
+  List<Widget> _buildCardMorphLayers({
+    required _PendingCardMorph morph,
+    required GameState gameState,
+    required Offset tableOffset,
+    required List<Rect> handRects,
+    required List<Size> cardSizes,
+    required double cardGap,
+    required double uiScale,
+  }) {
+    final player = gameState.players[morph.seatIndex];
+    final slot = _toVisualSlot(morph.seatIndex);
+    final visualHand = _visualHandFor(player);
+    final inwardDir = switch (slot) {
+      0 => const Offset(0, -1),
+      1 => const Offset(1, 0),
+      2 => const Offset(0, 1),
+      _ => const Offset(-1, 0),
+    };
+
+    // Match each mutation to its current hand slot and preserve visual order.
+    final resolved = <({CardMutationRecord record, int handIdx})>[];
+    for (final m in morph.mutations) {
+      final idx = visualHand.indexWhere((c) => c.id == m.cardId);
+      if (idx >= 0) {
+        resolved.add((record: m, handIdx: idx));
+      }
+    }
+    if (resolved.isEmpty) return const [];
+    resolved.sort((a, b) => a.handIdx.compareTo(b.handIdx));
+
+    final total = resolved.length;
+    final isSingle = total == 1;
+    const maxStaggerSpan = 0.28;
+    const cardWindow = 1.0 - maxStaggerSpan;
+
+    return [
+      for (int i = 0; i < total; i++)
+        _buildSingleMorphCard(
+          record: resolved[i].record,
+          handIdx: resolved[i].handIdx,
+          totalHandCount: visualHand.length,
+          slot: slot,
+          inwardDir: inwardDir,
+          startFrac: isSingle ? 0.0 : (i / (total - 1)) * maxStaggerSpan,
+          windowFrac: isSingle ? 1.0 : cardWindow,
+          isSingle: isSingle,
+          tableOffset: tableOffset,
+          handRect: handRects[slot],
+          cardSize: cardSizes[slot],
+          cardGap: cardGap,
+          uiScale: uiScale,
+        ),
+    ];
+  }
+
+  Widget _buildSingleMorphCard({
+    required CardMutationRecord record,
+    required int handIdx,
+    required int totalHandCount,
+    required int slot,
+    required Offset inwardDir,
+    required double startFrac,
+    required double windowFrac,
+    required bool isSingle,
+    required Offset tableOffset,
+    required Rect handRect,
+    required Size cardSize,
+    required double cardGap,
+    required double uiScale,
+  }) {
+    final geom = _resolveSeatCardGeometry(
+      seatIndex: slot,
+      cardIndex: handIdx,
+      totalCount: totalHandCount,
+      tableOffset: tableOffset,
+      handRect: handRect,
+      cardSize: cardSize,
+      cardGap: cardGap,
+    );
+    final slotCenter = geom.center;
+    final targetW = geom.width;
+    final targetH = geom.height;
+    final angle = geom.angle;
+    final spec = _resolveCardMorphBadge(record);
+
+    return AnimatedBuilder(
+      animation: _morphController,
+      builder: (context, _) {
+        final t = _morphController.value;
+        final u = ((t - startFrac) / windowFrac).clamp(0.0, 1.0);
+
+        final double liftT;
+        if (u < 0.22) {
+          liftT = Curves.easeOutCubic.transform(u / 0.22);
+        } else if (u > 0.78) {
+          liftT = 1.0 - Curves.easeInCubic.transform((u - 0.78) / 0.22);
+        } else {
+          liftT = 1.0;
+        }
+
+        final liftDist = (isSingle ? 13.0 : 8.5) * uiScale;
+        final pos = slotCenter + inwardDir * (liftDist * liftT);
+        final scale = 1.0 + (isSingle ? 0.20 : 0.12) * liftT;
+
+        double flipScaleX = 1.0;
+        bool showAfter = false;
+        if (u >= 0.24 && u < 0.40) {
+          final f = Curves.easeInQuad.transform((u - 0.24) / 0.16);
+          flipScaleX = (1.0 - f * 0.94).clamp(0.06, 1.0);
+        } else if (u >= 0.40 && u < 0.58) {
+          showAfter = true;
+          final f = Curves.easeOutCubic.transform((u - 0.40) / 0.18);
+          flipScaleX = (0.06 + f * 0.94).clamp(0.06, 1.0);
+        } else if (u >= 0.58) {
+          showAfter = true;
+        }
+
+        final glowPhase = ((u - 0.18) / 0.66).clamp(0.0, 1.0);
+        final glowStrength = math.sin(glowPhase * math.pi);
+
+        final double badgeOpacity;
+        if (u < 0.28 || u > 0.98) {
+          badgeOpacity = 0.0;
+        } else if (u < 0.42) {
+          badgeOpacity = Curves.easeOut.transform((u - 0.28) / 0.14);
+        } else if (u > 0.82) {
+          badgeOpacity = 1.0 - Curves.easeIn.transform((u - 0.82) / 0.16);
+        } else {
+          badgeOpacity = 1.0;
+        }
+        final badgeDrift =
+            ((u - 0.28) / 0.70).clamp(0.0, 1.0) * 6.0 * uiScale;
+
+        final compactBadge = targetW < 38.0 * uiScale && spec.glyph != null;
+
+        return Positioned(
+          left: pos.dx - targetW / 2,
+          top: pos.dy - targetH / 2,
+          width: targetW,
+          height: targetH,
+          child: IgnorePointer(
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Transform.rotate(
+                  angle: angle,
+                  child: Transform.scale(
+                    scaleX: scale * flipScaleX,
+                    scaleY: scale,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3.0),
+                        boxShadow: glowStrength > 0.01
+                            ? [
+                                BoxShadow(
+                                  color: spec.accent.withValues(
+                                    alpha: 0.62 * glowStrength,
+                                  ),
+                                  blurRadius: 11 * glowStrength + 2,
+                                  spreadRadius: 1.4 * glowStrength,
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: PlayingCardWidget(
+                        card: showAfter ? record.after : record.before,
+                        faceUp: true,
+                        width: targetW,
+                        height: targetH,
+                      ),
+                    ),
+                  ),
+                ),
+                if (badgeOpacity > 0.01)
+                  OverflowBox(
+                    maxWidth: math.max(targetW * 2.2, 88.0 * uiScale),
+                    maxHeight: math.max(targetH, 36.0 * uiScale),
+                    child: Transform.translate(
+                      offset: Offset(0, -badgeDrift),
+                      child: Opacity(
+                        opacity: badgeOpacity,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: (compactBadge ? 3.5 : 5.0) * uiScale,
+                            vertical: 2.0 * uiScale,
+                          ),
+                          decoration: BoxDecoration(
+                            color: EndfieldColors.dialDark.withValues(alpha: 0.94),
+                            border: Border.all(
+                              color: spec.accent,
+                              width: 1.1 * uiScale,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.28),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (spec.glyph != null)
+                                spec.glyph!(11.0 * uiScale),
+                              if (spec.glyph != null &&
+                                  !compactBadge &&
+                                  spec.label.isNotEmpty)
+                                SizedBox(width: 2.5 * uiScale),
+                              if (!compactBadge && spec.label.isNotEmpty)
+                                Text(
+                                  spec.label,
+                                  style: TextStyle(
+                                    fontSize: 9.0 * uiScale,
+                                    fontWeight: FontWeight.w900,
+                                    color: spec.textColor,
+                                    height: 1.0,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  ({
+    Color accent,
+    Color textColor,
+    String label,
+    Widget Function(double size)? glyph,
+  }) _resolveCardMorphBadge(CardMutationRecord record) {
+    final before = record.before;
+    final after = record.after;
+
+    // 1. Enchantment gained or changed (传承 / 众魂 / 7的赠物 / 昭示赤诚)
+    if (after.enchantment != null && after.enchantment != before.enchantment) {
+      final ench = after.enchantment!;
+      final color = EndfieldColors.enchantmentColor(ench);
+      return (
+        accent: color,
+        textColor: Colors.white,
+        label: ench.label,
+        glyph: (size) => ChangeGlyphIcon.enchantment(
+          ench,
+          size: size,
+          color: color,
+        ),
+      );
+    }
+
+    // 2. Number card value shift (换血 -1, etc.)
+    if (before.isNumberCard &&
+        after.isNumberCard &&
+        before.effectiveValue != after.effectiveValue) {
+      final delta = after.effectiveValue - before.effectiveValue;
+      return (
+        accent: delta < 0 ? EndfieldColors.magenta : EndfieldColors.emerald,
+        textColor: delta < 0 ? EndfieldColors.yellow : Colors.white,
+        label: delta > 0 ? '+$delta' : '$delta',
+        glyph: null,
+      );
+    }
+
+    // 3. Suit changed
+    if (before.suit != after.suit) {
+      final color = after.suit.isRed ? EndfieldColors.magenta : Colors.white;
+      return (
+        accent: after.suit.isRed
+            ? EndfieldColors.magenta
+            : EndfieldColors.yellow,
+        textColor: Colors.white,
+        label: after.suit.label,
+        glyph: (size) => ChangeGlyphIcon.suit(
+          after.suit,
+          size: size,
+          color: color,
+        ),
+      );
+    }
+
+    // 4. Generic rank transformation fallback
+    return (
+      accent: EndfieldColors.yellow,
+      textColor: EndfieldColors.yellow,
+      label: '→${after.displayLabel}',
+      glyph: null,
     );
   }
 
@@ -3150,9 +3615,9 @@ class _AdaptiveStackedHand extends StatelessWidget {
     this.animationSpeed = AnimationSpeed.normal,
     this.hideEmptyPlaceholder = false,
     this.alignSingleRowToBottom = false,
-    this.hiddenCardId,
+    this.hiddenCardIds = const {},
     this.stagedCardId,
-    this.visualEnchantmentOverrides = const {},
+    this.visualCardOverrides = const {},
     this.destroyProgressForCard,
   });
 
@@ -3165,9 +3630,9 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final AnimationSpeed animationSpeed;
   final bool hideEmptyPlaceholder;
   final bool alignSingleRowToBottom;
-  final String? hiddenCardId;
+  final Set<String> hiddenCardIds;
   final String? stagedCardId;
-  final Map<String, CardEnchantment> visualEnchantmentOverrides;
+  final Map<String, PlayingCard> visualCardOverrides;
   final double Function(String cardId)? destroyProgressForCard;
 
   @override
@@ -3228,13 +3693,10 @@ class _AdaptiveStackedHand extends StatelessWidget {
                 child: Builder(
                   builder: (_) {
                     final raw = cards[i];
-                    final overrideEnch = visualEnchantmentOverrides[raw.id];
-                    final displayCard = overrideEnch != null
-                        ? raw.copyWith(enchantment: overrideEnch)
-                        : raw;
+                    final displayCard = visualCardOverrides[raw.id] ?? raw;
                     final dProg = destroyProgressForCard?.call(raw.id) ?? -1.0;
 
-                    if (raw.id == hiddenCardId) {
+                    if (hiddenCardIds.contains(raw.id)) {
                       return Opacity(
                         opacity: 0.0,
                         child: PlayingCardWidget(

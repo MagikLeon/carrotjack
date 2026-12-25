@@ -16,6 +16,7 @@ import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
+import 'package:carrotjack/ui/widgets/wushu_icon.dart';
 
 class _FixedMatchController extends MatchController {
   _FixedMatchController(this._fixedState);
@@ -978,6 +979,277 @@ void main() {
         expect(consumedHandCard.card?.enchantment, isNull);
         expect(tester.takeException(), isNull);
       }
+    });
+
+    testWidgets(
+        '换血 + 黄金 preserves pre-mutation 8 through draw & consume flip, then morphs 8->7 with -1 badge; multi-card 众魂 morphs with official change glyphs',
+        (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const cardId = 'hx_gold_8';
+      const originalGold8 = PlayingCard(
+        id: cardId,
+        suit: CardSuit.heart,
+        rank: CardRank.eight,
+        enchantment: CardEnchantment.gold,
+      );
+      const plain8 = PlayingCard(
+        id: cardId,
+        suit: CardSuit.heart,
+        rank: CardRank.eight,
+      );
+      const mutatedPlain7 = PlayingCard(
+        id: cardId,
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const filler = PlayingCard(
+        id: 'filler_2',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+      );
+
+      List<PlayerState> makePlayers({
+        required List<PlayingCard> hand,
+        required List<PlayingCard> drawPile,
+      }) =>
+          [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [...hand, ...drawPile],
+              drawPile: drawPile,
+              hand: hand,
+              blessings: const [OwnedBlessing(id: BlessingId.huanXue)],
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ];
+
+      const drawEvent = TriggerEvent(
+        id: 'ev_draw_hx',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.cardDraw,
+        sourceName: '抽牌 ♥8',
+        sourceSubtitle: '新抽手牌',
+        effects: [
+          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +8'),
+        ],
+      );
+      const consumeEvent = TriggerEvent(
+        id: 'ev_consume_gold_hx',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '附术·黄金',
+        sourceSubtitle: '附术效果触发',
+        enchantment: CardEnchantment.gold,
+        subjectCardId: cardId,
+        effects: [
+          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +5'),
+        ],
+      );
+      const huanXueEvent = TriggerEvent(
+        id: 'ev_huanxue_shift',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '换血',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.huanXue,
+        cardMutations: [
+          CardMutationRecord(before: plain8, after: mutatedPlain7),
+        ],
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreDown,
+            label: '该牌点数 -1（变为 7）',
+          ),
+        ],
+      );
+
+      final beforeDraw = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        players: makePlayers(hand: const [], drawPile: const [originalGold8, filler]),
+      );
+      final afterDraw = beforeDraw.copyWith(
+        players: makePlayers(hand: const [mutatedPlain7], drawPile: const [filler]),
+        lastDispatchEvents: const [drawEvent, consumeEvent, huanXueEvent],
+        activePlaybackEvent: drawEvent,
+      );
+      final duringConsume = afterDraw.copyWith(activePlaybackEvent: consumeEvent);
+      final duringHuanXue = afterDraw.copyWith(activePlaybackEvent: huanXueEvent);
+
+      Widget wrapBoard(GameState s) => MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.25,
+              child: Scaffold(
+                body: SizedBox(
+                  width: 720,
+                  height: 360,
+                  child: TabletopBoard(gameState: s),
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(wrapBoard(beforeDraw));
+      await tester.pump();
+
+      // 1. Deal flight: card flies & lands as original ♥8[黄金] despite engine hand already holding ♥7!
+      await tester.pumpWidget(wrapBoard(afterDraw));
+      await tester.pump(const Duration(milliseconds: 180));
+      final flyingCard = tester
+          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+          .firstWhere((w) => w.key == null);
+      expect(flyingCard.card?.rank, CardRank.eight);
+      expect(flyingCard.card?.enchantment, CardEnchantment.gold);
+
+      await tester.pump(const Duration(milliseconds: 220));
+      final landedBeforeConsume = tester.widget<PlayingCardWidget>(
+        find.byKey(const ValueKey('human_$cardId')),
+      );
+      expect(landedBeforeConsume.card?.rank, CardRank.eight);
+      expect(landedBeforeConsume.card?.enchantment, CardEnchantment.gold);
+
+      // 2. 黄金 consume flip: finishes as plain ♥8 (still NOT ♥7 yet!)
+      await tester.pumpWidget(wrapBoard(duringConsume));
+      await tester.pump(
+        Duration(
+          milliseconds:
+              MatchAnimationTimings.consumeFlipAnimMs(AnimationSpeed.normal) +
+                  40,
+        ),
+      );
+      final afterConsumeBeforeHx = tester.widget<PlayingCardWidget>(
+        find.byKey(const ValueKey('human_$cardId')),
+      );
+      expect(afterConsumeBeforeHx.card?.rank, CardRank.eight);
+      expect(afterConsumeBeforeHx.card?.enchantment, isNull);
+
+      // 3. 换血 morph: mid-morph displays '-1' badge and flips from 8 -> 7, then settles as 7!
+      await tester.pumpWidget(wrapBoard(duringHuanXue));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('-1'), findsOneWidget);
+      await tester.pump(
+        Duration(
+          milliseconds:
+              MatchAnimationTimings.cardMorphAnimMs(AnimationSpeed.normal),
+        ),
+      );
+      final afterHuanXue = tester.widget<PlayingCardWidget>(
+        find.byKey(const ValueKey('human_$cardId')),
+      );
+      expect(afterHuanXue.card?.rank, CardRank.seven);
+      expect(tester.takeException(), isNull);
+
+      // 4. Multi-card enchantment morph (众魂) uses official ChangeGlyphIcon without overflow
+      const cA = PlayingCard(id: 'zh_1', suit: CardSuit.spade, rank: CardRank.five);
+      const cB = PlayingCard(id: 'zh_2', suit: CardSuit.diamond, rank: CardRank.six);
+      const cAGold = PlayingCard(
+        id: 'zh_1',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+        enchantment: CardEnchantment.gold,
+      );
+      const cBMulti = PlayingCard(
+        id: 'zh_2',
+        suit: CardSuit.diamond,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.multicolor,
+      );
+      const zhongHunEvent = TriggerEvent(
+        id: 'ev_zhonghun_morph',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.settlement,
+        sourceName: '众魂',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.zhongHun,
+        cardMutations: [
+          CardMutationRecord(before: cA, after: cAGold),
+          CardMutationRecord(before: cB, after: cBMulti),
+        ],
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.enchant,
+            label: '为手牌随机赋予附术',
+          ),
+        ],
+      );
+      final settleState = beforeDraw.copyWith(
+        phase: GamePhase.settlingEffects,
+        players: makePlayers(hand: const [cAGold, cBMulti], drawPile: const []),
+        lastDispatchEvents: const [zhongHunEvent],
+        activePlaybackEvent: zhongHunEvent,
+      );
+      await tester.pumpWidget(wrapBoard(settleState));
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(find.byType(ChangeGlyphIcon), findsNWidgets(2));
+      expect(find.text('黄金'), findsOneWidget);
+      expect(find.text('多彩'), findsOneWidget);
+
+      await tester.pump(
+        Duration(
+          milliseconds:
+              MatchAnimationTimings.cardMorphAnimMs(AnimationSpeed.normal),
+        ),
+      );
+      expect(
+        tester.widget<PlayingCardWidget>(find.byKey(const ValueKey('human_zh_1'))).card?.enchantment,
+        CardEnchantment.gold,
+      );
+      expect(
+        tester.widget<PlayingCardWidget>(find.byKey(const ValueKey('human_zh_2'))).card?.enchantment,
+        CardEnchantment.multicolor,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(

@@ -468,6 +468,17 @@ abstract final class EngineJson {
             : null,
       );
 
+  static Map<String, dynamic> cardMutationToJson(CardMutationRecord r) => {
+    'before': cardToJson(r.before),
+    'after': cardToJson(r.after),
+  };
+
+  static CardMutationRecord cardMutationFromJson(Map<String, dynamic> m) =>
+      CardMutationRecord(
+        before: cardFromJson(_map(m['before'])),
+        after: cardFromJson(_map(m['after'])),
+      );
+
   static Map<String, dynamic> triggerEventToJson(TriggerEvent ev) => {
     'id': ev.id,
     'seatIndex': ev.seatIndex,
@@ -480,6 +491,10 @@ abstract final class EngineJson {
     if (ev.blessingId != null) 'blessingId': ev.blessingId!.name,
     if (ev.enchantment != null) 'enchantment': ev.enchantment!.name,
     if (ev.subjectCardId != null) 'subjectCardId': ev.subjectCardId,
+    if (ev.cardMutations.isNotEmpty)
+      'cardMutations': [
+        for (final r in ev.cardMutations) cardMutationToJson(r),
+      ],
     if (ev.removedCardIds.isNotEmpty) 'removedCardIds': ev.removedCardIds,
     if (ev.discardedCard != null)
       'discardedCard': cardToJson(ev.discardedCard!),
@@ -514,6 +529,11 @@ abstract final class EngineJson {
           'enchantment',
         ),
         subjectCardId: m['subjectCardId'] as String?,
+        cardMutations: List<CardMutationRecord>.unmodifiable(
+          (m['cardMutations'] as List? ?? const []).map(
+            (e) => cardMutationFromJson(_map(e)),
+          ),
+        ),
         removedCardIds: _stringList(m['removedCardIds']),
         discardedCard: m['discardedCard'] != null
             ? cardFromJson(_map(m['discardedCard']))

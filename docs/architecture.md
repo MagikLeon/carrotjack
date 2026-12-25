@@ -25,9 +25,10 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 
 ## 3. `TriggerEvent` 顺序播放队列
 
-- 引擎在一次 `dispatch()` 内将抽牌、附术消耗（`subjectCardId`）、删牌（`removedCardIds`）、防爆救援（如「暴君」）、爆牌、结算与商店触发按发生顺序写入 `GameState.lastDispatchEvents`（`lib/engine/models/game_state.dart`，事件定义见 `lib/engine/models/trigger_event.dart`）。
+- 引擎在一次 `dispatch()` 内将抽牌、附术消耗（`subjectCardId`）、桌面手牌变形（`cardMutations`）、删牌（`removedCardIds`）、防爆救援（如「暴君」）、爆牌、结算与商店触发按发生顺序写入 `GameState.lastDispatchEvents`（`lib/engine/models/game_state.dart`，事件定义见 `lib/engine/models/trigger_event.dart`）。
 - 控制器在 `_playPendingEvents()` 中逐条消费队列，利用 `event.seatDeltas` 中的 `VisualSeatSnapshot` 暂存表盘视觉快照，配合 `activePlaybackEvent` 驱动右侧触发卡与表盘数值飘字，队列播完后恢复最新真实状态。
 - **一次性附术消耗翻面**（黄金 / 王国）：抽牌时暂保留附术外观，播到带 `subjectCardId` 的消耗事件时再执行抬起 → 翻至附术卡背 → 翻回白底普通牌的序列。
+- **统一桌面卡牌变形保真**（`cardMutations`：`换血` / `传承` / `众魂` / `7的赠物` 等）：引擎通过 `BlessingEffects._diffHandMutations` 在 `TriggerEvent.cardMutations` 记录桌面手牌变更前后快照（同步接入 `EngineJson`）；`TabletopBoard` 在事件播到前通过统一 `visualCardOverrides` 维持变更前牌面（兼容前置发牌飞行、黄金/王国消耗及链式变形），播到该事件时在 `eventHoldMs` 节拍内执行微抬正面横翻与正读语义角标（附术变化复用 `ChangeGlyphIcon` 官方剪影图标）。
 
 ## 4. 共享附术动画时钟
 

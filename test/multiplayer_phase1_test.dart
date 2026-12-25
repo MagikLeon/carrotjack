@@ -205,6 +205,20 @@ void main() {
         blessingId: BlessingId.baoJun,
         enchantment: CardEnchantment.gold,
         subjectCardId: 'c_12',
+        cardMutations: const [
+          CardMutationRecord(
+            before: PlayingCard(
+              id: 'c_12',
+              suit: CardSuit.heart,
+              rank: CardRank.eight,
+            ),
+            after: PlayingCard(
+              id: 'c_12',
+              suit: CardSuit.heart,
+              rank: CardRank.seven,
+            ),
+          ),
+        ],
         removedCardIds: const ['c_3', 'c_4'],
         discardedCard: const PlayingCard(
           id: 'c_88',

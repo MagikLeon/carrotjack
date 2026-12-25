@@ -96,6 +96,7 @@ class BlessingEffects {
     BlessingId? blessingId,
     CardEnchantment? enchantment,
     String? subjectCardId,
+    List<CardMutationRecord> cardMutations = const [],
     List<String> removedCardIds = const [],
     PlayingCard? discardedCard,
     int? discardedHandIndex,
@@ -119,6 +120,7 @@ class BlessingEffects {
         blessingId: blessingId,
         enchantment: enchantment,
         subjectCardId: subjectCardId,
+        cardMutations: cardMutations,
         removedCardIds: removedCardIds,
         discardedCard: discardedCard,
         discardedHandIndex: discardedHandIndex,
@@ -196,6 +198,25 @@ class BlessingEffects {
       hand: nextHand,
       drawPile: nextDrawPile,
     );
+  }
+
+  static List<CardMutationRecord> _diffHandMutations(
+    List<PlayingCard> before,
+    List<PlayingCard> after,
+  ) {
+    final beforeById = {for (final c in before) c.id: c};
+    final out = <CardMutationRecord>[];
+    for (final a in after) {
+      final b = beforeById[a.id];
+      if (b != null &&
+          (b.suit != a.suit ||
+              b.rank != a.rank ||
+              b.numberValueOverride != a.numberValueOverride ||
+              b.enchantment != a.enchantment)) {
+        out.add(CardMutationRecord(before: b, after: a));
+      }
+    }
+    return out;
   }
 
   /// Grants a card to [p] (permanent or temporary into drawPile) and triggers
@@ -986,6 +1007,7 @@ class BlessingEffects {
           overrideBusted: false,
         );
       } else {
+        final handBefore = p.hand;
         card = card.shiftNumberValue(-1);
         p = _mutateCardById(p, card.id, (c) => c.shiftNumberValue(-1));
         p = _appendLog(p, '换血：牌面点数 -1（变为 ${card.displayLabel}）');
@@ -996,6 +1018,7 @@ class BlessingEffects {
           sourceName: '换血',
           sourceSubtitle: '巫术祝福效果触发',
           blessingId: BlessingId.huanXue,
+          cardMutations: _diffHandMutations(handBefore, p.hand),
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.scoreDown,
@@ -1236,6 +1259,7 @@ class BlessingEffects {
           label: '本轮额外点数 +3',
         ),
       ];
+      final handBefore = p.hand;
       if (card.enchantment == null) {
         p = _mutateCardById(
           p,
@@ -1259,6 +1283,7 @@ class BlessingEffects {
         sourceName: '传承',
         sourceSubtitle: '巫术祝福效果触发',
         blessingId: BlessingId.chuanCheng,
+        cardMutations: _diffHandMutations(handBefore, p.hand),
         effects: effects,
         extraDelta: 3,
         overrideBusted: false,
@@ -2301,6 +2326,7 @@ class BlessingEffects {
 
     // 2.6 众魂：手牌 ≥4，为每张手牌随机赋予一种附术
     if (cur.hasBlessing(BlessingId.zhongHun) && initialHand.length >= 4) {
+      final handBefore = cur.hand;
       for (final card in initialHand) {
         final ench = rt.randomEnchantment();
         cur = _mutateCardById(
@@ -2317,6 +2343,7 @@ class BlessingEffects {
         sourceName: '众魂',
         sourceSubtitle: '结算祝福效果触发',
         blessingId: BlessingId.zhongHun,
+        cardMutations: _diffHandMutations(handBefore, cur.hand),
         effects: [
           TriggerEffectItem(
             icon: TriggerEffectIcon.enchant,
@@ -2331,6 +2358,7 @@ class BlessingEffects {
     if (cur.hasBlessing(BlessingId.qiDeZhiZhuo) &&
         initialHand.any((c) => c.isSeven) &&
         cur.permanentDeck.isNotEmpty) {
+      final handBefore = cur.hand;
       cur = _enchantRandomDeckCard(cur, CardEnchantment.retrospect, rt, '7的执着');
       _emitPlayerEvent(
         rt: rt,
@@ -2339,6 +2367,7 @@ class BlessingEffects {
         sourceName: '7的执着',
         sourceSubtitle: '结算祝福效果触发',
         blessingId: BlessingId.qiDeZhiZhuo,
+        cardMutations: _diffHandMutations(handBefore, cur.hand),
         effects: const [
           TriggerEffectItem(
             icon: TriggerEffectIcon.enchant,
@@ -2354,6 +2383,7 @@ class BlessingEffects {
     if (cur.hasBlessing(BlessingId.qiDeZengWu)) {
       final sevens = initialHand.where((c) => c.isSeven).toList();
       if (sevens.isNotEmpty) {
+        final handBefore = cur.hand;
         final prevGold = cur.gold;
         cur = addGold(cur, 2, reason: '7的赠物');
         final gainedGold = cur.gold - prevGold;
@@ -2388,6 +2418,7 @@ class BlessingEffects {
             sourceName: '7的赠物',
             sourceSubtitle: '结算祝福效果触发',
             blessingId: BlessingId.qiDeZengWu,
+            cardMutations: _diffHandMutations(handBefore, cur.hand),
             effects: effects,
             overrideScore: basePoints,
           );
@@ -2399,6 +2430,7 @@ class BlessingEffects {
     if (cur.hasBlessing(BlessingId.zhaoShiChiCheng) &&
         initialHand.where((c) => c.matchesSuit(CardSuit.heart)).length >= 3 &&
         cur.permanentDeck.isNotEmpty) {
+      final handBefore = cur.hand;
       cur = _enchantRandomDeckCard(cur, CardEnchantment.multicolor, rt, '昭示赤诚');
       _emitPlayerEvent(
         rt: rt,
@@ -2407,6 +2439,7 @@ class BlessingEffects {
         sourceName: '昭示赤诚',
         sourceSubtitle: '结算祝福效果触发',
         blessingId: BlessingId.zhaoShiChiCheng,
+        cardMutations: _diffHandMutations(handBefore, cur.hand),
         effects: const [
           TriggerEffectItem(
             icon: TriggerEffectIcon.enchant,

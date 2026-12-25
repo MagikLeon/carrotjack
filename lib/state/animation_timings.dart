@@ -20,6 +20,7 @@ abstract final class MatchAnimationTimings {
   // Core UI animation base durations at 1x (ms).
   static const int dealFlightBaseMs = 270;
   static const int consumeFlipBaseMs = 960;
+  static const int cardMorphBaseMs = 600;
   static const int discardCardBaseMs = 520;
   static const int destroyCardBaseMs = 440;
   static const int destroyStepBaseMs = 170;
@@ -58,6 +59,12 @@ abstract final class MatchAnimationTimings {
 
   static Duration consumeFlipAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: consumeFlipAnimMs(speed));
+
+  static int cardMorphAnimMs(AnimationSpeed speed) =>
+      scaleMs(cardMorphBaseMs, speed);
+
+  static Duration cardMorphAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: cardMorphAnimMs(speed));
 
   static int discardAnimMs(AnimationSpeed speed) =>
       scaleMs(discardCardBaseMs, speed);
