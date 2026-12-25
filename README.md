@@ -131,7 +131,7 @@ flowchart TD
 | `lib/ui/screens/` | 首页、对局页（含商店覆盖层）、联机入口与大厅、图鉴页、规则与设置页 |
 | `lib/ui/widgets/` | 牌桌图纸与发牌动画、卡牌与附术动效 / 兔兔肖像、结算与交互覆盖层、共享动画时钟、弹窗与图标封装 |
 | `lib/ui/theme/` | YHMX 白底工业图纸主题、色板与工业风基础组件（`endfield_theme.dart`） |
-| `assets/` | 离线资源：55 祝福图标、9 卡包图标、4 附术卡背（`assets/icons/enchantments/`）、1 普通卡背、9 组合成 WAV 音效 |
+| `assets/` | 离线资源：55 祝福图标、9 卡包图标、11 变化效果图标、4 附术卡背（`assets/icons/enchantments/`）、1 普通卡背、9 组合成 WAV 音效 |
 
 ---
 
@@ -245,8 +245,6 @@ docker run -d --restart unless-stopped --name carrotjack-server -p 127.0.0.1:808
 - **非商业粉丝二创免责声明**：本项目由 **Magik Leon（神奇小凉 / sqxl）** 开发，为个人学习与交流性质的**非商业粉丝二创作品**，与**鹰角网络（Hypergryph）**无任何官方关联、授权或背书。
 - **MIT 协议适用范围**：仓库根目录 [LICENSE](LICENSE) 中的 MIT 开源协议**仅适用于本仓库的原创源代码以及程序化生成的离线音效（`assets/audio/`）**。
 - **第三方 / 官方美术素材排除声明**：MIT 开源协议**不涵盖**以下官方 / 第三方美术素材及包含这些素材的展示图，相关素材版权均归原版权方所有；如原版权方提出异议，本项目将第一时间予以移除：
-  - `assets/icons/blessings/`（55 个祝福图标）
-  - `assets/icons/packs/`（9 个卡包图标）
-  - `assets/icons/enchantments/`（4 张附术卡背）
+  - `assets/icons/`（全部官方图标与卡背素材，含祝福、卡包、变化效果图标与附术卡背）
   - `assets/cards/normal_back.jpg`（普通卡背）
   - `docs/images/`（仅用于本 README 非商业界面展示的图标与预览截图）

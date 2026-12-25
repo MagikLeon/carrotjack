@@ -21,6 +21,7 @@ import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
+import 'package:carrotjack/ui/widgets/wushu_icon.dart';
 
 class _FixedMatchController extends MatchController {
   _FixedMatchController(this._fixedState);
@@ -718,7 +719,7 @@ void main() {
       );
     });
 
-    test('All 68 local icon assets exist on disk (55 blessings + 9 packs + 4 enchantments)', () {
+    test('All 79 local icon assets exist on disk (55 blessings + 9 packs + 11 changes + 4 enchantments)', () {
       for (final b in BlessingId.values) {
         expect(
           File('assets/icons/blessings/${b.name}.webp').existsSync(),
@@ -734,6 +735,24 @@ void main() {
         );
       }
       expect(File('assets/icons/packs/change.webp').existsSync(), isTrue);
+      final allChangeOptions = <ChangeOption>[
+        const ChangeOption(id: 'to7', kind: ChangeEffectKind.toSeven, label: '7'),
+        const ChangeOption(id: 'toA', kind: ChangeEffectKind.toAce, label: 'A'),
+        const ChangeOption(id: 'del', kind: ChangeEffectKind.deleteCard, label: '删除'),
+        for (final s in CardSuit.values)
+          ChangeOption(id: 's_${s.name}', kind: ChangeEffectKind.toSuit, label: s.label, suit: s),
+        for (final e in CardEnchantment.values)
+          ChangeOption(id: 'e_${e.name}', kind: ChangeEffectKind.toEnchantment, label: e.label, enchantment: e),
+      ];
+      for (final opt in allChangeOptions) {
+        final path = ChangeEffectIconWidget.assetPath(opt);
+        expect(path, isNotNull, reason: 'Missing assetPath for ${opt.id}');
+        expect(
+          File(path!).existsSync(),
+          isTrue,
+          reason: 'Missing change effect icon at $path',
+        );
+      }
       for (final e in CardEnchantment.values) {
         expect(
           File('assets/icons/enchantments/${e.name}.webp').existsSync(),
@@ -1902,6 +1921,120 @@ void main() {
               players[3].id: SeatPresence.offline,
             },
           ),
+        );
+      },
+    );
+
+    testWidgets(
+      'Change pack simultaneous picker renders official change effect icons cleanly on 915x412',
+      (tester) async {
+        final candidates = _makeSampleHand('chg', 7);
+
+        final randomChangeState = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+          humanInteractions: [
+            PendingInteraction(
+              id: 'change_preview_random',
+              kind: PendingInteractionKind.chooseChangeCardAndEffect,
+              title: '随机变化：同时选择变化效果与卡牌',
+              subtitle: '左侧选择 1 项变化效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+              cardCandidates: candidates,
+              changePackType: ChangePackType.random,
+              changeOptions: const [
+                ChangeOption(
+                  id: 'rand_to_7',
+                  kind: ChangeEffectKind.toSeven,
+                  label: '点数变为 7',
+                ),
+                ChangeOption(
+                  id: 'rand_to_A',
+                  kind: ChangeEffectKind.toAce,
+                  label: '点数变为 A',
+                ),
+                ChangeOption(
+                  id: 'rand_ench_multicolor',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·多彩',
+                  enchantment: CardEnchantment.multicolor,
+                ),
+                ChangeOption(
+                  id: 'rand_delete',
+                  kind: ChangeEffectKind.deleteCard,
+                  label: '删除该卡牌',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: randomChangeState,
+          outputFileName: 'preview_change_modal_random_915x412.png',
+        );
+
+        final suitChangeState = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+          humanInteractions: [
+            PendingInteraction(
+              id: 'change_preview_suit',
+              kind: PendingInteractionKind.chooseChangeCardAndEffect,
+              title: '花色变化：同时选择变化效果与卡牌',
+              subtitle: '左侧选择 1 项变化效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+              cardCandidates: candidates,
+              changePackType: ChangePackType.suit,
+              changeOptions: [
+                for (final suit in CardSuit.values)
+                  ChangeOption(
+                    id: 'suit_${suit.name}',
+                    kind: ChangeEffectKind.toSuit,
+                    label: '变为${suit.label}${suit.symbol}',
+                    suit: suit,
+                  ),
+              ],
+            ),
+          ],
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: suitChangeState,
+          outputFileName: 'preview_change_modal_suit_915x412.png',
+        );
+
+        final enchChangeState = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+          humanInteractions: [
+            PendingInteraction(
+              id: 'change_preview_ench',
+              kind: PendingInteractionKind.chooseChangeCardAndEffect,
+              title: '附术变化：同时选择变化效果与卡牌',
+              subtitle: '左侧选择 1 项变化效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+              cardCandidates: candidates,
+              changePackType: ChangePackType.enchantment,
+              changeOptions: [
+                for (final ench in CardEnchantment.values)
+                  ChangeOption(
+                    id: 'ench_${ench.name}',
+                    kind: ChangeEffectKind.toEnchantment,
+                    label: '赋予附术·${ench.label}',
+                    enchantment: ench,
+                  ),
+              ],
+            ),
+          ],
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: enchChangeState,
+          outputFileName: 'preview_change_modal_ench_915x412.png',
         );
       },
     );

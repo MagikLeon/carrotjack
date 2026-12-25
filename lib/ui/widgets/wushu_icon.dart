@@ -138,3 +138,78 @@ class EnchantmentIconWidget extends StatelessWidget {
     );
   }
 }
+
+/// Displays an official change-pack effect icon from local assets.
+///
+/// The source `.webp` sprites are white silhouettes with a baked dark drop
+/// shadow; a luminance-to-alpha [ColorFilter.matrix] extracts only the white
+/// glyph and tints it cleanly to [color] without dark halo artifacts.
+class ChangeEffectIconWidget extends StatelessWidget {
+  const ChangeEffectIconWidget({
+    super.key,
+    required this.option,
+    this.size = 20,
+    this.color = EndfieldColors.ink,
+  });
+
+  final ChangeOption option;
+  final double size;
+  final Color color;
+
+  static String? assetPath(ChangeOption option) {
+    return switch (option.kind) {
+      ChangeEffectKind.toSeven => 'assets/icons/changes/toSeven.webp',
+      ChangeEffectKind.toAce => 'assets/icons/changes/toAce.webp',
+      ChangeEffectKind.deleteCard => 'assets/icons/changes/deleteCard.webp',
+      ChangeEffectKind.toSuit => option.suit == null
+          ? null
+          : 'assets/icons/changes/${option.suit!.name}.webp',
+      ChangeEffectKind.toEnchantment => option.enchantment == null
+          ? null
+          : 'assets/icons/changes/${option.enchantment!.name}.webp',
+    };
+  }
+
+  static IconData fallbackIcon(ChangeOption option) {
+    return switch (option.kind) {
+      ChangeEffectKind.deleteCard => Icons.delete_outline,
+      ChangeEffectKind.toSeven => Icons.filter_7,
+      ChangeEffectKind.toAce => Icons.looks_one,
+      ChangeEffectKind.toSuit => Icons.palette_outlined,
+      ChangeEffectKind.toEnchantment => Icons.auto_awesome,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = assetPath(option);
+    if (path == null) {
+      return Icon(fallbackIcon(option), size: size * 0.8, color: color);
+    }
+    final a = color.a;
+    final filter = ColorFilter.matrix(<double>[
+      0, 0, 0, 0, color.r * 255.0,
+      0, 0, 0, 0, color.g * 255.0,
+      0, 0, 0, 0, color.b * 255.0,
+      0.3333 * a, 0.3333 * a, 0.3333 * a, a, -255.0 * a,
+    ]);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Image.asset(
+        path,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        frameBuilder: (_, child, _, _) => ColorFiltered(
+          colorFilter: filter,
+          child: child,
+        ),
+        errorBuilder: (_, _, _) => Icon(
+          fallbackIcon(option),
+          size: size * 0.8,
+          color: color,
+        ),
+      ),
+    );
+  }
+}

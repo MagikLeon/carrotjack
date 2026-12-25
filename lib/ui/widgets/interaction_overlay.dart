@@ -11,6 +11,7 @@ import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 import 'phase_countdown_chip.dart';
 import 'playing_card_widget.dart';
+import 'wushu_icon.dart';
 
 /// Unified YHMX sharp-paper modal handling all 5 human interactive choices:
 /// 回溯(保留/丢弃), 入伍检查(3选1), 选花色, 卡包(3选1), 卡牌变化(同屏同时选效果+选牌).
@@ -432,9 +433,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              _iconForOption(opt),
-                              size: 15 * widget.scale,
+                            ChangeEffectIconWidget(
+                              option: opt,
+                              size: 20 * widget.scale,
                               color: active
                                   ? (isDelete ? Colors.white : EndfieldColors.ink)
                                   : (isDelete
@@ -604,15 +605,5 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
           ),
       ],
     );
-  }
-
-  IconData _iconForOption(ChangeOption opt) {
-    return switch (opt.kind) {
-      ChangeEffectKind.deleteCard => Icons.delete_outline,
-      ChangeEffectKind.toSeven => Icons.filter_7,
-      ChangeEffectKind.toAce => Icons.looks_one,
-      ChangeEffectKind.toSuit => Icons.palette_outlined,
-      ChangeEffectKind.toEnchantment => Icons.auto_awesome,
-    };
   }
 }

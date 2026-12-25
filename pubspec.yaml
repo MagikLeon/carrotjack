@@ -71,6 +71,7 @@ flutter:
     - assets/audio/
     - assets/icons/blessings/
     - assets/icons/packs/
+    - assets/icons/changes/
     - assets/icons/enchantments/
     - assets/config/
 
