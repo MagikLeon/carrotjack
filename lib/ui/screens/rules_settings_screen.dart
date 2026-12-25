@@ -5,6 +5,7 @@ import '../../engine/models/player_model.dart';
 import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
+import '../widgets/preset_option_row.dart';
 
 class RulesSettingsScreen extends ConsumerWidget {
   const RulesSettingsScreen({super.key});
@@ -13,13 +14,12 @@ class RulesSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
-    final aiManagedByHost = ref.watch(
-      matchUiMetaProvider.select((m) => m.settingsAiManagedByHost),
+    final hostRules = ref.watch(
+      matchUiMetaProvider.select((m) => m.hostRulesOverride),
     );
-    final roomAnimationSpeed = ref.watch(
-      matchUiMetaProvider.select((m) => m.animationSpeedOverride),
-    );
-    final effectiveSpeed = roomAnimationSpeed ?? settings.animationSpeed;
+    final isHostManaged = hostRules != null;
+    final effectiveRules = hostRules ?? settings.matchRules;
+    final effectiveSpeed = effectiveRules.animationSpeed;
 
     return Scaffold(
       body: EndfieldGridBackground(
@@ -105,203 +105,32 @@ class RulesSettingsScreen extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    const Text(
-                                      'AI 对手难度',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w900,
-                                        color: EndfieldColors.ink,
-                                      ),
-                                    ),
-                                    if (aiManagedByHost) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1.5,
-                                        ),
-                                        color: EndfieldColors.bgSubtle,
-                                        child: const Text(
-                                          '仅单机生效',
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w900,
-                                            color: EndfieldColors.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Opacity(
-                                  opacity: aiManagedByHost ? 0.45 : 1.0,
-                                  child: IgnorePointer(
-                                    ignoring: aiManagedByHost,
-                                    child: Row(
-                                      children: [
-                                        for (final d
-                                            in AiDifficulty.values) ...[
-                                          Expanded(
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 3,
-                                                  ),
-                                              child: GestureDetector(
-                                                onTap: () =>
-                                                    notifier.setDifficulty(d),
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 5.5,
-                                                      ),
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        settings.aiDifficulty ==
-                                                            d
-                                                        ? EndfieldColors.yellow
-                                                        : EndfieldColors
-                                                              .bgSubtle,
-                                                    border: Border.all(
-                                                      color:
-                                                          settings.aiDifficulty ==
-                                                              d
-                                                          ? EndfieldColors.ink
-                                                          : EndfieldColors
-                                                                .border,
-                                                    ),
-                                                  ),
-                                                  child: Text(
-                                                    d.label,
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: EndfieldColors.ink,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  aiManagedByHost
+                                PresetOptionRow<AiDifficulty>(
+                                  title: 'AI 对手难度',
+                                  badgeText: isHostManaged ? '仅单机生效' : null,
+                                  values: AiDifficulty.values,
+                                  selected: effectiveRules.aiDifficulty,
+                                  labelOf: (d) => d.label,
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setDifficulty,
+                                  description: isHostManaged
                                       ? '联机对局中 AI 难度由房主在房间大厅统一设定'
                                       : settings.aiDifficulty.description,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    color: EndfieldColors.textSecondary,
-                                  ),
                                 ),
                                 const Divider(height: 14),
-                                Row(
-                                  children: [
-                                    const Text(
-                                      '动画速率',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w900,
-                                        color: EndfieldColors.ink,
-                                      ),
-                                    ),
-                                    if (aiManagedByHost) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                          vertical: 1.5,
-                                        ),
-                                        color: EndfieldColors.bgSubtle,
-                                        child: const Text(
-                                          '房主统一控制',
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w900,
-                                            color: EndfieldColors.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Opacity(
-                                  opacity: aiManagedByHost ? 0.45 : 1.0,
-                                  child: IgnorePointer(
-                                    ignoring: aiManagedByHost,
-                                    child: Row(
-                                      children: [
-                                        for (final speed
-                                            in AnimationSpeed.values) ...[
-                                          Expanded(
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 3,
-                                                  ),
-                                              child: GestureDetector(
-                                                onTap: () => notifier
-                                                    .setAnimationSpeed(speed),
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 5.5,
-                                                      ),
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        effectiveSpeed == speed
-                                                            ? EndfieldColors
-                                                                  .yellow
-                                                            : EndfieldColors
-                                                                  .bgSubtle,
-                                                    border: Border.all(
-                                                      color:
-                                                          effectiveSpeed ==
-                                                                  speed
-                                                              ? EndfieldColors
-                                                                    .ink
-                                                              : EndfieldColors
-                                                                    .border,
-                                                    ),
-                                                  ),
-                                                  child: Text(
-                                                    speed.label,
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: EndfieldColors.ink,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  aiManagedByHost
+                                PresetOptionRow<AnimationSpeed>(
+                                  title: '动画速率',
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
+                                  values: AnimationSpeed.values,
+                                  selected: effectiveSpeed,
+                                  labelOf: (speed) => speed.label,
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setAnimationSpeed,
+                                  description: isHostManaged
                                       ? '联机对局速率由房主在大厅统一设定（当前 ${effectiveSpeed.label}）'
                                       : '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    color: EndfieldColors.textSecondary,
-                                  ),
                                 ),
                                 const Divider(height: 14),
                                 _switchRow(
@@ -312,16 +141,16 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Opacity(
-                                  opacity: aiManagedByHost ? 0.45 : 1.0,
+                                  opacity: isHostManaged ? 0.45 : 1.0,
                                   child: _switchRow(
-                                    title: aiManagedByHost
+                                    title: isHostManaged
                                         ? 'AI 极速演算（仅单机生效）'
                                         : 'AI 极速演算',
-                                    subtitle: aiManagedByHost
+                                    subtitle: isHostManaged
                                         ? '联机时 AI 节奏由服务端统一调度'
                                         : '仅缩短 AI 决策与商店思考停顿，不影响动画速率',
                                     value: settings.fastAi,
-                                    onChanged: aiManagedByHost
+                                    onChanged: isHostManaged
                                         ? null
                                         : notifier.setFastAi,
                                   ),

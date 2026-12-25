@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../engine/config/game_balance_config.dart';
 import '../multiplayer/client/mp_client.dart';
 import '../multiplayer/lan/lan_discovery.dart';
 import '../multiplayer/models/room_models.dart';
@@ -431,7 +430,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
             matchCtrl.attachRemoteSession(
               localPlayerId: pid,
               rematchLabel: rematchLabel,
-              animationSpeed: room.config.animationSpeed,
+              hostRules: room.config,
               onDispatchAction: (action) {
                 _client?.sendGameAction(action);
               },
@@ -464,8 +463,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
           matchCtrl.attachRemoteSession(
             localPlayerId: pid,
             rematchLabel: isHost ? '返回房间' : '等待房主重开',
-            animationSpeed:
-                state.room?.config.animationSpeed ?? AnimationSpeed.normal,
+            hostRules: state.room?.config ?? const RoomConfig(),
             onDispatchAction: (action) => _client?.sendGameAction(action),
             onRematch: () {
               if (state.isHost) returnToLobby();
@@ -484,7 +482,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
           phaseDeadline: deadline,
           seatPresence: message.seatPresence,
           rematchLabel: isHost ? '返回房间' : '等待房主重开',
-          animationSpeed: state.room?.config.animationSpeed,
+          hostRules: state.room?.config,
         );
         return;
 

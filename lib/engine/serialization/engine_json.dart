@@ -108,9 +108,9 @@ abstract final class EngineJson {
         laterRoundDiscountChance:
             (m['laterRoundDiscountChance'] as num?)?.toDouble() ?? 0.40,
         ownedArchetypeWeightMultiplier:
-            (m['ownedArchetypeWeightMultiplier'] as num?)?.toDouble() ?? 1.5,
+            (m['ownedArchetypeWeightMultiplier'] as num?)?.toDouble() ?? 2.5,
         ownedArchetypeStackBonus:
-            (m['ownedArchetypeStackBonus'] as num?)?.toDouble() ?? 0.0,
+            (m['ownedArchetypeStackBonus'] as num?)?.toDouble() ?? 0.5,
         archetypeBoostExclusions: m['archetypeBoostExclusions'] is List
             ? Set<BlessingArchetype>.unmodifiable(
                 (m['archetypeBoostExclusions'] as List).map(

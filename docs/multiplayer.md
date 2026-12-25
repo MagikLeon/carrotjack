@@ -6,7 +6,7 @@
 
 ```text
 lib/multiplayer/
-├── models/room_models.dart        # 纯 Dart：RoomSnapshot / RoomSeat / RoomConfig / SeatPresence
+├── models/room_models.dart        # 纯 Dart：RoomSnapshot / RoomSeat / RoomConfig（MatchRulesConfig 别名）/ SeatPresence
 ├── protocol/                      # 纯 Dart：协议版本 kMultiplayerProtocolVersion 与 JSON 消息编解码
 ├── server/                        # 纯 Dart 零第三方依赖：RoomActor / RoomManager / WsRoomServer (dart:io)
 ├── client/                        # 客户端专用：MpClient (web_socket_channel) / LocalServerConfig
@@ -14,7 +14,7 @@ lib/multiplayer/
 ```
 
 - **单套权威服务端共用**：局域网模式直接把 `WsRoomServer` 内嵌进房主 App（`singleRoomMode: true`），公网好友房通过 [bin/carrotjack_server.dart](../bin/carrotjack_server.dart) + [server/Dockerfile](../server/Dockerfile) 独立编译原生二进制（纯内存、约 20 MB、零数据库、暴露 `/ws` 与 `/health`）。
-- **纯 Dart 隔离红线**：`lib/engine/`、`lib/multiplayer/{models,protocol,server}/` 与 `bin/carrotjack_server.dart` **严禁**引入 Flutter、`material_ui`、`audioplayers` 或 `web_socket_channel`。公网共享枚举（如 `AnimationSpeed`）须下沉至 `lib/engine/config/game_balance_config.dart`。
+- **纯 Dart 隔离红线**：`lib/engine/`、`lib/multiplayer/{models,protocol,server}/` 与 `bin/carrotjack_server.dart` **严禁**引入 Flutter、`material_ui`、`audioplayers` 或 `web_socket_channel`。全桌共享对局规则模型 `MatchRulesConfig`（`RoomConfig` 为其类型别名）及共享枚举（如 `AnimationSpeed`、`TurnTimerPreset`）统一收口在 `lib/engine/config/game_balance_config.dart`，后续新增对局规则仅需扩展该模型与共享 UI 组件 `PresetOptionRow`。
 - **服务端 SDK 下限约束**：[server/server_pubspec.yaml](../server/server_pubspec.yaml) 必须保持 `sdk: '>=3.12.0 <4.0.0'`（启用私有命名参数 `required this._config` 等 Dart 3.12+ 语法，避免 `dart compile exe` 在 Docker 中失败）。
 
 ## 2. 房间状态机、身份与防作弊投影
@@ -45,4 +45,4 @@ lib/multiplayer/
 2. **结算「继续观战」必须校验 `requiredCount > 0`**：`MatchScreen` 仅在 `localEliminated && !isMatchOver && requiredCount > 0` 时本地收起结算弹窗；当 `requiredCount == 0`（单机淘汰观战，或联机全员真人阵亡只剩 AI 互打）必须调用 `controller.proceedFromSettlement()`，否则牌局永久停在 `roundSettlement`。
 3. **弹窗内 `TextEditingController` 须放进独立 `StatefulWidget`**：不要在 `showDialog` 外部创建并在 `finally` 中 `dispose()`，退场动画未结束即销毁会触发 `_dependents.isEmpty` 断言崩溃（参考 `multiplayer_entry_screen.dart` 的 `_NicknameEditDialog`）。
 4. **商店阶段状态与牌库弹窗口径**：`GamePhase.shop` 下 `resolveSeatStatus` 统一返回 `shopReady`（牌桌 & 成员栏绿标 `已就绪`）或 `shopPreparing`（仅成员栏灰标 `准备中`，牌桌不显示），绝不残留上一轮 `停牌 / 爆牌`；商店与终局阶段打开「牌库」弹窗仅展示 `permanentDeck`，排除上一轮临时牌。
-5. **局内 UI 严禁写 `if (isMultiplayer)`**：所有单/联机差异必须收敛为 `MatchViewState` 数据字段（`phaseDeadline`、`seatPresence`、`settingsAiManagedByHost`、`animationSpeedOverride` 等），网络异常遮罩统一留在外层 `ConnectionOverlay`。
+5. **局内 UI 严禁写 `if (isMultiplayer)`**：所有单/联机差异必须收敛为 `MatchViewState` / `MatchUiMeta` 数据字段（`phaseDeadline`、`seatPresence`、`hostRulesOverride` 等；`hostRulesOverride != null` 即表示房主统控并自动回显全部房主规则），网络异常遮罩统一留在外层 `ConnectionOverlay`。

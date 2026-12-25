@@ -12,6 +12,7 @@ import '../../state/match_controller.dart';
 import '../../state/multiplayer_controller.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/connection_overlay.dart';
+import '../widgets/preset_option_row.dart';
 import '../widgets/tabletop_board.dart';
 import 'match_screen.dart';
 
@@ -475,146 +476,61 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text(
-                                          'AI 补位难度',
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: EndfieldColors.textSecondary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            for (final d in AiDifficulty.values)
-                                              Expanded(
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: 5,
-                                                      ),
-                                                  child: _OptionChip(
-                                                    label: d.label,
-                                                    selected:
-                                                        room
-                                                            .config
-                                                            .aiDifficulty ==
-                                                        d,
-                                                    enabled: isHost,
-                                                    onTap: () {
-                                                      _playClick();
-                                                      mpCtrl.updateRoomConfig(
-                                                        room.config.copyWith(
-                                                          aiDifficulty: d,
-                                                        ),
-                                                      );
-                                                    },
-                                                  ),
-                                                ),
+                                        PresetOptionRow<AiDifficulty>(
+                                          title: 'AI 补位难度',
+                                          values: AiDifficulty.values,
+                                          selected: room.config.aiDifficulty,
+                                          labelOf: (d) => d.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          onSelected: (d) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                aiDifficulty: d,
                                               ),
-                                          ],
+                                            );
+                                          },
                                         ),
                                         const SizedBox(height: 8),
-                                        const Text(
-                                          '回合倒计时档位',
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: EndfieldColors.textSecondary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            for (final p
-                                                in TurnTimerPreset.values)
-                                              Expanded(
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: 5,
-                                                      ),
-                                                  child: _OptionChip(
-                                                    label: p.label,
-                                                    selected:
-                                                        room
-                                                            .config
-                                                            .timerPreset ==
-                                                        p,
-                                                    enabled: isHost,
-                                                    onTap: () {
-                                                      _playClick();
-                                                      mpCtrl.updateRoomConfig(
-                                                        room.config.copyWith(
-                                                          timerPreset: p,
-                                                        ),
-                                                      );
-                                                    },
-                                                  ),
-                                                ),
+                                        PresetOptionRow<TurnTimerPreset>(
+                                          title: '回合倒计时档位',
+                                          values: TurnTimerPreset.values,
+                                          selected: room.config.timerPreset,
+                                          labelOf: (p) => p.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description: room
+                                              .config
+                                              .timerPreset
+                                              .description,
+                                          onSelected: (p) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                timerPreset: p,
                                               ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          room.config.timerPreset.description,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 9.5,
-                                            color: EndfieldColors.textMuted,
-                                          ),
+                                            );
+                                          },
                                         ),
                                         const SizedBox(height: 8),
-                                        const Text(
-                                          '对局动画速率',
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: EndfieldColors.textSecondary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            for (final sp
-                                                in AnimationSpeed.values)
-                                              Expanded(
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        right: 5,
-                                                      ),
-                                                  child: _OptionChip(
-                                                    label: sp.label,
-                                                    selected:
-                                                        room
-                                                            .config
-                                                            .animationSpeed ==
-                                                        sp,
-                                                    enabled: isHost,
-                                                    onTap: () {
-                                                      _playClick();
-                                                      mpCtrl.updateRoomConfig(
-                                                        room.config.copyWith(
-                                                          animationSpeed: sp,
-                                                        ),
-                                                      );
-                                                    },
-                                                  ),
-                                                ),
+                                        PresetOptionRow<AnimationSpeed>(
+                                          title: '对局动画速率',
+                                          values: AnimationSpeed.values,
+                                          selected: room.config.animationSpeed,
+                                          labelOf: (sp) => sp.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description:
+                                              '${room.config.animationSpeed.description} · 全桌发牌与结算统一同步',
+                                          onSelected: (sp) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                animationSpeed: sp,
                                               ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          '${room.config.animationSpeed.description} · 全桌发牌与结算统一同步',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 9.5,
-                                            color: EndfieldColors.textMuted,
-                                          ),
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),
@@ -935,49 +851,6 @@ class _LobbySeatCard extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _OptionChip extends StatelessWidget {
-  const _OptionChip({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 4.5, horizontal: 4),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? EndfieldColors.ink : EndfieldColors.bgPanelLight,
-          border: Border.all(
-            color: selected ? EndfieldColors.ink : EndfieldColors.borderBright,
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w900,
-            color: selected
-                ? EndfieldColors.yellow
-                : (enabled ? EndfieldColors.ink : EndfieldColors.textMuted),
-          ),
-        ),
       ),
     );
   }

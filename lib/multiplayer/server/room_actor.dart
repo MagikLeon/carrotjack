@@ -375,7 +375,7 @@ class RoomActor {
     ];
 
     _engine = GameEngine(
-      config: GameBalanceConfig(timerPreset: _config.timerPreset),
+      config: _config.toGameBalanceConfig(),
       aiDifficulty: _config.aiDifficulty,
       seats: seatSetups,
       seed: seedGenerator?.call(),

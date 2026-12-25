@@ -1,4 +1,5 @@
 import '../models/blessing_model.dart';
+import '../models/player_model.dart';
 
 /// Playback speed multiplier for match-table animations and event pacing.
 ///
@@ -65,6 +66,71 @@ enum TurnTimerPreset {
   final int disconnectGraceSeconds;
 }
 
+/// Shared match-level ruleset used by both single-player settings and
+/// multiplayer rooms (`RoomConfig` is a direct alias of this class).
+///
+/// Adding a new match-wide rule here automatically flows through JSON sync,
+/// host-override display in `RulesSettingsScreen`, and `toGameBalanceConfig()`.
+class MatchRulesConfig {
+  const MatchRulesConfig({
+    this.aiDifficulty = AiDifficulty.normal,
+    this.timerPreset = TurnTimerPreset.standard,
+    this.animationSpeed = AnimationSpeed.normal,
+  });
+
+  /// Default ruleset for offline single-player matches (unlimited turn timers).
+  static const MatchRulesConfig singlePlayerDefault = MatchRulesConfig(
+    timerPreset: TurnTimerPreset.unlimited,
+  );
+
+  final AiDifficulty aiDifficulty;
+  final TurnTimerPreset timerPreset;
+  final AnimationSpeed animationSpeed;
+
+  MatchRulesConfig copyWith({
+    AiDifficulty? aiDifficulty,
+    TurnTimerPreset? timerPreset,
+    AnimationSpeed? animationSpeed,
+  }) {
+    return MatchRulesConfig(
+      aiDifficulty: aiDifficulty ?? this.aiDifficulty,
+      timerPreset: timerPreset ?? this.timerPreset,
+      animationSpeed: animationSpeed ?? this.animationSpeed,
+    );
+  }
+
+  /// Derives the authoritative [GameBalanceConfig] for starting a [GameEngine].
+  GameBalanceConfig toGameBalanceConfig() {
+    return GameBalanceConfig(timerPreset: timerPreset);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'aiDifficulty': aiDifficulty.name,
+        'timerPreset': timerPreset.name,
+        'animationSpeed': animationSpeed.name,
+      };
+
+  static MatchRulesConfig fromJson(Map<String, dynamic> m) {
+    final diffName = m['aiDifficulty'] as String?;
+    final timerName = m['timerPreset'] as String?;
+    final speedName = m['animationSpeed'] as String?;
+    return MatchRulesConfig(
+      aiDifficulty: AiDifficulty.values.firstWhere(
+        (v) => v.name == diffName,
+        orElse: () => AiDifficulty.normal,
+      ),
+      timerPreset: TurnTimerPreset.values.firstWhere(
+        (v) => v.name == timerName,
+        orElse: () => TurnTimerPreset.standard,
+      ),
+      animationSpeed: AnimationSpeed.values.firstWhere(
+        (v) => v.name == speedName,
+        orElse: () => AnimationSpeed.normal,
+      ),
+    );
+  }
+}
+
 /// Centralized tunable balance & economy configuration for 巫数乱斗：改 (carrotjack).
 /// All prices, HP, round damages, and discount rules live here for 1-second tweaking.
 class GameBalanceConfig {
@@ -86,8 +152,8 @@ class GameBalanceConfig {
     this.refreshCosts = const [0, 1, 2, 3],
     this.guaranteedDiscountRounds = 3,
     this.laterRoundDiscountChance = 0.40,
-    this.ownedArchetypeWeightMultiplier = 1.5,
-    this.ownedArchetypeStackBonus = 0.0,
+    this.ownedArchetypeWeightMultiplier = 2.5,
+    this.ownedArchetypeStackBonus = 0.5,
     this.archetypeBoostExclusions = const {BlessingArchetype.utility},
     this.goldByRank = const [6, 5, 4, 4],
     this.bustedGold = 3,

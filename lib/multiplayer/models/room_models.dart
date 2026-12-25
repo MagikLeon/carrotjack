@@ -1,6 +1,8 @@
 import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/player_model.dart';
 
+export '../../engine/config/game_balance_config.dart' show MatchRulesConfig;
+
 /// Online connectivity presence of a seat.
 /// Single-player seats and AI seats are always [SeatPresence.online].
 enum SeatPresence { online, offline }
@@ -9,55 +11,10 @@ enum SeatPresence { online, offline }
 enum RoomPhase { lobby, inMatch, postMatch }
 
 /// Configurable room rules controlled by the room host in the lobby.
-class RoomConfig {
-  const RoomConfig({
-    this.aiDifficulty = AiDifficulty.normal,
-    this.timerPreset = TurnTimerPreset.standard,
-    this.animationSpeed = AnimationSpeed.normal,
-  });
-
-  final AiDifficulty aiDifficulty;
-  final TurnTimerPreset timerPreset;
-  final AnimationSpeed animationSpeed;
-
-  RoomConfig copyWith({
-    AiDifficulty? aiDifficulty,
-    TurnTimerPreset? timerPreset,
-    AnimationSpeed? animationSpeed,
-  }) {
-    return RoomConfig(
-      aiDifficulty: aiDifficulty ?? this.aiDifficulty,
-      timerPreset: timerPreset ?? this.timerPreset,
-      animationSpeed: animationSpeed ?? this.animationSpeed,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-    'aiDifficulty': aiDifficulty.name,
-    'timerPreset': timerPreset.name,
-    'animationSpeed': animationSpeed.name,
-  };
-
-  static RoomConfig fromJson(Map<String, dynamic> m) {
-    final diffName = m['aiDifficulty'] as String?;
-    final timerName = m['timerPreset'] as String?;
-    final speedName = m['animationSpeed'] as String?;
-    return RoomConfig(
-      aiDifficulty: AiDifficulty.values.firstWhere(
-        (v) => v.name == diffName,
-        orElse: () => AiDifficulty.normal,
-      ),
-      timerPreset: TurnTimerPreset.values.firstWhere(
-        (v) => v.name == timerName,
-        orElse: () => TurnTimerPreset.standard,
-      ),
-      animationSpeed: AnimationSpeed.values.firstWhere(
-        (v) => v.name == speedName,
-        orElse: () => AnimationSpeed.normal,
-      ),
-    );
-  }
-}
+///
+/// Unified with pure-Dart [MatchRulesConfig] so single-player settings and
+/// multiplayer rooms share a single source of truth & JSON schema.
+typedef RoomConfig = MatchRulesConfig;
 
 /// Snapshot of one of the 4 fixed seats in a room.
 class RoomSeat {

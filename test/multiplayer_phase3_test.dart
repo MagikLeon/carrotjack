@@ -577,7 +577,7 @@ void main() {
                   MatchUiMeta(
                     localPlayerId: 'p0',
                     phaseDeadline: deadline,
-                    settingsAiManagedByHost: true,
+                    hostRulesOverride: const MatchRulesConfig(),
                   ),
                 ),
               ),
@@ -627,7 +627,7 @@ void main() {
                     phaseDeadline: DateTime.now().add(
                       const Duration(seconds: 40),
                     ),
-                    settingsAiManagedByHost: true,
+                    hostRulesOverride: const MatchRulesConfig(),
                   ),
                 ),
               ),
@@ -660,8 +660,10 @@ void main() {
               matchUiMetaProvider.overrideWith(
                 () => _FixedUiMeta(
                   const MatchUiMeta(
-                    settingsAiManagedByHost: true,
-                    animationSpeedOverride: AnimationSpeed.fast,
+                    hostRulesOverride: MatchRulesConfig(
+                      aiDifficulty: AiDifficulty.hard,
+                      animationSpeed: AnimationSpeed.fast,
+                    ),
                   ),
                 ),
               ),

@@ -15,8 +15,7 @@ class MatchUiMeta {
     this.seatPresence = const {},
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
-    this.settingsAiManagedByHost = false,
-    this.animationSpeedOverride,
+    this.hostRulesOverride,
   });
 
   /// Explicit local viewer player ID; when null, falls back to [GameState.humanPlayer].
@@ -34,11 +33,16 @@ class MatchUiMeta {
   /// Body text shown inside the quit-match confirmation dialog.
   final String quitWarningText;
 
-  /// When true, AI difficulty, fastAi, and animation speed are controlled by the room host.
-  final bool settingsAiManagedByHost;
+  /// Non-null during multiplayer matches: carries all host-authoritative match
+  /// rules (AI difficulty, animation speed, turn timer, and future rules).
+  final MatchRulesConfig? hostRulesOverride;
+
+  /// Whether match-level rules & single-player AI toggles are locked by a room host.
+  bool get isHostManaged => hostRulesOverride != null;
 
   /// Host-synchronized animation speed for multiplayer rooms (null in single-player).
-  final AnimationSpeed? animationSpeedOverride;
+  AnimationSpeed? get animationSpeedOverride =>
+      hostRulesOverride?.animationSpeed;
 
   MatchUiMeta copyWith({
     String? localPlayerId,
@@ -48,9 +52,8 @@ class MatchUiMeta {
     Map<String, SeatPresence>? seatPresence,
     String? rematchLabel,
     String? quitWarningText,
-    bool? settingsAiManagedByHost,
-    AnimationSpeed? animationSpeedOverride,
-    bool clearAnimationSpeedOverride = false,
+    MatchRulesConfig? hostRulesOverride,
+    bool clearHostRulesOverride = false,
   }) {
     return MatchUiMeta(
       localPlayerId: clearLocalPlayerId
@@ -62,11 +65,9 @@ class MatchUiMeta {
       seatPresence: seatPresence ?? this.seatPresence,
       rematchLabel: rematchLabel ?? this.rematchLabel,
       quitWarningText: quitWarningText ?? this.quitWarningText,
-      settingsAiManagedByHost:
-          settingsAiManagedByHost ?? this.settingsAiManagedByHost,
-      animationSpeedOverride: clearAnimationSpeedOverride
+      hostRulesOverride: clearHostRulesOverride
           ? null
-          : (animationSpeedOverride ?? this.animationSpeedOverride),
+          : (hostRulesOverride ?? this.hostRulesOverride),
     );
   }
 }
@@ -81,7 +82,7 @@ class MatchViewState {
     this.seatPresence = const {},
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
-    this.animationSpeedOverride,
+    this.hostRulesOverride,
   });
 
   final GameState gameState;
@@ -91,7 +92,10 @@ class MatchViewState {
   final Map<String, SeatPresence> seatPresence;
   final String rematchLabel;
   final String quitWarningText;
-  final AnimationSpeed? animationSpeedOverride;
+  final MatchRulesConfig? hostRulesOverride;
+
+  AnimationSpeed? get animationSpeedOverride =>
+      hostRulesOverride?.animationSpeed;
 
   PlayerState get localPlayer => gameState.playerByIdOrFallback(localPlayerId);
 

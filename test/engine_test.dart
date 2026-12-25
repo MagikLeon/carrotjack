@@ -457,12 +457,15 @@ void main() {
         ],
       );
 
-      // 1. Default 1.5x boosts owned suit archetype clearly above uniform 1.0x
-      // Theoretical single-slot rate: 6/50 = 12.0% (1.0x) vs 9/53 = 17.0% (1.5x)
+      // 1. Default 2.5x boosts owned suit archetype clearly above uniform 1.0x
+      // Theoretical slot-1 rate: 6/50 = 12.0% (1.0x) vs 15/59 = 25.4% (2.5x)
       final uniformRate = sampleHitRate(
         player: suitOwner,
         targetArchetype: BlessingArchetype.suit,
-        config: const GameBalanceConfig(ownedArchetypeWeightMultiplier: 1.0),
+        config: const GameBalanceConfig(
+          ownedArchetypeWeightMultiplier: 1.0,
+          ownedArchetypeStackBonus: 0.0,
+        ),
       );
       final boostedRate = sampleHitRate(
         player: suitOwner,
@@ -470,8 +473,8 @@ void main() {
         config: GameBalanceConfig.standard,
       );
       expect(uniformRate, closeTo(0.12, 0.02));
-      expect(boostedRate, closeTo(0.17, 0.02));
-      expect(boostedRate, greaterThan(uniformRate + 0.03));
+      expect(boostedRate, closeTo(0.25, 0.025));
+      expect(boostedRate, greaterThan(uniformRate + 0.09));
 
       // 2. Owning a suit blessing does NOT boost chromatic blessings
       final chromaticRateForSuitOwner = sampleHitRate(
@@ -479,10 +482,10 @@ void main() {
         targetArchetype: BlessingArchetype.chromatic,
         config: GameBalanceConfig.standard,
       );
-      // Theoretical: 7 / (6*1.5 + 44) = 7/53 = 13.2%
-      expect(chromaticRateForSuitOwner, closeTo(0.132, 0.02));
+      // Theoretical slot-1: 7 / (6*2.5 + 44) = 7/59 = 11.9%
+      expect(chromaticRateForSuitOwner, closeTo(0.12, 0.02));
 
-      // 3. Optional stack bonus further raises weight when owning 2 in same archetype
+      // 3. Default stack bonus (+0.5) raises 2-owned weight to 3.0x, offsetting pool depletion
       final doubleChromaticOwner = suitOwner.copyWith(
         blessings: const [
           OwnedBlessing(id: BlessingId.huaCheYouXing),
@@ -492,13 +495,10 @@ void main() {
       final stackedRate = sampleHitRate(
         player: doubleChromaticOwner,
         targetArchetype: BlessingArchetype.chromatic,
-        config: const GameBalanceConfig(
-          ownedArchetypeWeightMultiplier: 1.5,
-          ownedArchetypeStackBonus: 1.0, // 2 owned => 2.5x weight
-        ),
+        config: GameBalanceConfig.standard,
       );
-      // Theoretical: (5 * 2.5) / (5 * 2.5 + 44) = 12.5 / 56.5 = 22.1%
-      expect(stackedRate, closeTo(0.221, 0.025));
+      // Theoretical slot-1: (5 * 3.0) / (5 * 3.0 + 44) = 15 / 59 = 25.4%
+      expect(stackedRate, closeTo(0.25, 0.025));
 
       // 4. Utility archetype is excluded by default
       final utilityOwner = suitOwner.copyWith(
@@ -550,9 +550,29 @@ void main() {
       });
 
       final fallback = EngineJson.configFromJson(const {});
-      expect(fallback.ownedArchetypeWeightMultiplier, 1.5);
-      expect(fallback.ownedArchetypeStackBonus, 0.0);
+      expect(fallback.ownedArchetypeWeightMultiplier, 2.5);
+      expect(fallback.ownedArchetypeStackBonus, 0.5);
       expect(fallback.archetypeBoostExclusions, {BlessingArchetype.utility});
+
+      // 7. MatchRulesConfig round-trip, defaults, and toGameBalanceConfig()
+      const customRules = MatchRulesConfig(
+        aiDifficulty: AiDifficulty.hard,
+        timerPreset: TurnTimerPreset.relaxed,
+        animationSpeed: AnimationSpeed.fast,
+      );
+      final decodedRules = MatchRulesConfig.fromJson(customRules.toJson());
+      expect(decodedRules.aiDifficulty, AiDifficulty.hard);
+      expect(decodedRules.timerPreset, TurnTimerPreset.relaxed);
+      expect(decodedRules.animationSpeed, AnimationSpeed.fast);
+      expect(decodedRules.toGameBalanceConfig().timerPreset, TurnTimerPreset.relaxed);
+      expect(
+        MatchRulesConfig.singlePlayerDefault.toGameBalanceConfig().timerPreset,
+        TurnTimerPreset.unlimited,
+      );
+      final defaultRules = MatchRulesConfig.fromJson(const {});
+      expect(defaultRules.aiDifficulty, AiDifficulty.normal);
+      expect(defaultRules.timerPreset, TurnTimerPreset.standard);
+      expect(defaultRules.animationSpeed, AnimationSpeed.normal);
     });
 
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {

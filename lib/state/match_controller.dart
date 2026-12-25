@@ -17,35 +17,37 @@ import 'match_view_state.dart';
 
 class AppSettings {
   const AppSettings({
-    this.aiDifficulty = AiDifficulty.normal,
+    this.matchRules = MatchRulesConfig.singlePlayerDefault,
     this.hapticsEnabled = true,
     this.sfxEnabled = true,
     this.fastAi = false,
-    this.animationSpeed = AnimationSpeed.normal,
     this.showDialHpBadge = false,
   });
 
-  final AiDifficulty aiDifficulty;
+  /// Shared match-level rules used for single-player matches.
+  final MatchRulesConfig matchRules;
+
+  /// Device-local preferences (never synced over multiplayer rooms).
   final bool hapticsEnabled;
   final bool sfxEnabled;
   final bool fastAi;
-  final AnimationSpeed animationSpeed;
   final bool showDialHpBadge;
 
+  AiDifficulty get aiDifficulty => matchRules.aiDifficulty;
+  AnimationSpeed get animationSpeed => matchRules.animationSpeed;
+
   AppSettings copyWith({
-    AiDifficulty? aiDifficulty,
+    MatchRulesConfig? matchRules,
     bool? hapticsEnabled,
     bool? sfxEnabled,
     bool? fastAi,
-    AnimationSpeed? animationSpeed,
     bool? showDialHpBadge,
   }) {
     return AppSettings(
-      aiDifficulty: aiDifficulty ?? this.aiDifficulty,
+      matchRules: matchRules ?? this.matchRules,
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       sfxEnabled: sfxEnabled ?? this.sfxEnabled,
       fastAi: fastAi ?? this.fastAi,
-      animationSpeed: animationSpeed ?? this.animationSpeed,
       showDialHpBadge: showDialHpBadge ?? this.showDialHpBadge,
     );
   }
@@ -55,8 +57,14 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   @override
   AppSettings build() => const AppSettings();
 
+  void updateMatchRules(MatchRulesConfig rules) {
+    state = state.copyWith(matchRules: rules);
+  }
+
   void setDifficulty(AiDifficulty difficulty) {
-    state = state.copyWith(aiDifficulty: difficulty);
+    state = state.copyWith(
+      matchRules: state.matchRules.copyWith(aiDifficulty: difficulty),
+    );
   }
 
   void setHaptics(bool enabled) {
@@ -72,7 +80,9 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   }
 
   void setAnimationSpeed(AnimationSpeed speed) {
-    state = state.copyWith(animationSpeed: speed);
+    state = state.copyWith(
+      matchRules: state.matchRules.copyWith(animationSpeed: speed),
+    );
   }
 
   void setShowDialHpBadge(bool enabled) {
@@ -119,7 +129,7 @@ final matchViewStateProvider = Provider<MatchViewState?>((ref) {
     seatPresence: meta.seatPresence,
     rematchLabel: meta.rematchLabel,
     quitWarningText: meta.quitWarningText,
-    animationSpeedOverride: meta.animationSpeedOverride,
+    hostRulesOverride: meta.hostRulesOverride,
   );
 });
 
@@ -167,7 +177,7 @@ class MatchController extends Notifier<GameState?> {
     final diff = difficulty ?? settings.aiDifficulty;
 
     _engine = GameEngine(
-      config: GameBalanceConfig.standard,
+      config: settings.matchRules.toGameBalanceConfig(),
       aiDifficulty: diff,
       seats: seats,
     );
@@ -189,7 +199,7 @@ class MatchController extends Notifier<GameState?> {
     required VoidCallback onRematch,
     required VoidCallback onLeave,
     String rematchLabel = '返回房间',
-    AnimationSpeed animationSpeed = AnimationSpeed.normal,
+    MatchRulesConfig hostRules = const MatchRulesConfig(),
   }) {
     _sessionToken++;
     _aiPumpRunning = false;
@@ -208,8 +218,7 @@ class MatchController extends Notifier<GameState?> {
             localPlayerId: localPlayerId,
             rematchLabel: rematchLabel,
             quitWarningText: '确认离场后，本局席位将由 AI 接管，且无法重返本局。',
-            settingsAiManagedByHost: true,
-            animationSpeedOverride: animationSpeed,
+            hostRulesOverride: hostRules,
           ),
         );
   }
@@ -222,7 +231,7 @@ class MatchController extends Notifier<GameState?> {
     required Map<String, SeatPresence> seatPresence,
     DateTime? phaseDeadline,
     String? rematchLabel,
-    AnimationSpeed? animationSpeed,
+    MatchRulesConfig? hostRules,
   }) {
     if (_remoteActionDispatcher == null) return;
     if (seq < _latestRemoteSeq) return;
@@ -237,8 +246,7 @@ class MatchController extends Notifier<GameState?> {
             clearPhaseDeadline: phaseDeadline == null,
             seatPresence: seatPresence,
             rematchLabel: rematchLabel ?? currentMeta.rematchLabel,
-            animationSpeedOverride:
-                animationSpeed ?? currentMeta.animationSpeedOverride,
+            hostRulesOverride: hostRules ?? currentMeta.hostRulesOverride,
           ),
         );
 
