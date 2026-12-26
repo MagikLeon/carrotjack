@@ -1279,66 +1279,98 @@ class _TabletopBoardState extends State<TabletopBoard>
             ),
 
             // 5. Central Graphite Elliptical Dial Liquid-Fill Progress Score Meters
-            Positioned(
-              left: centerX - 35 * dialScale,
-              top: centerY - dialRy * 0.56 - 21 * dialScale,
-              width: 70 * dialScale,
-              child: _CenterScoreNode(
-                player: topAi,
-                gameState: gameState,
-                compact: true,
-                scale: dialScale,
-                animationSpeed: widget.animationSpeed,
-                showHpBadge: widget.showDialHpBadge,
-                isHighlighted: isPointerActive &&
-                    gameState.activePointerSeatIndex == topAi.seatIndex,
-              ),
-            ),
-            Positioned(
-              left: centerX - 38 * dialScale,
-              top: centerY + dialRy * 0.55 - 23 * dialScale,
-              width: 76 * dialScale,
-              child: _CenterScoreNode(
-                player: human,
-                gameState: gameState,
-                isHuman: true,
-                scale: dialScale,
-                animationSpeed: widget.animationSpeed,
-                showHpBadge: widget.showDialHpBadge,
-                isHighlighted: isPointerActive &&
-                    gameState.activePointerSeatIndex == human.seatIndex,
-              ),
-            ),
-            Positioned(
-              left: centerX - dialRx * 0.56 - 31 * dialScale,
-              top: centerY - 21 * dialScale,
-              width: 62 * dialScale,
-              child: _CenterScoreNode(
-                player: leftAi,
-                gameState: gameState,
-                compact: true,
-                scale: dialScale,
-                animationSpeed: widget.animationSpeed,
-                showHpBadge: widget.showDialHpBadge,
-                isHighlighted: isPointerActive &&
-                    gameState.activePointerSeatIndex == leftAi.seatIndex,
-              ),
-            ),
-            Positioned(
-              left: centerX + dialRx * 0.56 - 31 * dialScale,
-              top: centerY - 21 * dialScale,
-              width: 62 * dialScale,
-              child: _CenterScoreNode(
-                player: rightAi,
-                gameState: gameState,
-                compact: true,
-                scale: dialScale,
-                animationSpeed: widget.animationSpeed,
-                showHpBadge: widget.showDialHpBadge,
-                isHighlighted: isPointerActive &&
-                    gameState.activePointerSeatIndex == rightAi.seatIndex,
-              ),
-            ),
+            //    Sort dynamically so seats with active delta badges or pointer highlight
+            //    always paint above static neighbor nodes (stable ValueKey preserves animation state).
+            ...() {
+              final activeEvent = gameState.activePlaybackEvent;
+              final entries = <({
+                int visualSlot,
+                PlayerState player,
+                double left,
+                double top,
+                double width,
+                bool compact,
+                bool isHuman,
+              })>[
+                (
+                  visualSlot: 2,
+                  player: topAi,
+                  left: centerX - 35 * dialScale,
+                  top: centerY - dialRy * 0.56 - 21 * dialScale,
+                  width: 70 * dialScale,
+                  compact: true,
+                  isHuman: false,
+                ),
+                (
+                  visualSlot: 0,
+                  player: human,
+                  left: centerX - 38 * dialScale,
+                  top: centerY + dialRy * 0.55 - 23 * dialScale,
+                  width: 76 * dialScale,
+                  compact: false,
+                  isHuman: true,
+                ),
+                (
+                  visualSlot: 1,
+                  player: leftAi,
+                  left: centerX - dialRx * 0.56 - 31 * dialScale,
+                  top: centerY - 21 * dialScale,
+                  width: 62 * dialScale,
+                  compact: true,
+                  isHuman: false,
+                ),
+                (
+                  visualSlot: 3,
+                  player: rightAi,
+                  left: centerX + dialRx * 0.56 - 31 * dialScale,
+                  top: centerY - 21 * dialScale,
+                  width: 62 * dialScale,
+                  compact: true,
+                  isHuman: false,
+                ),
+              ];
+              int zPriority(
+                ({
+                  int visualSlot,
+                  PlayerState player,
+                  double left,
+                  double top,
+                  double width,
+                  bool compact,
+                  bool isHuman,
+                }) e,
+              ) {
+                final hasDelta = activeEvent?.deltaForPlayer(e.player.id) != null;
+                final highlighted = isPointerActive &&
+                    gameState.activePointerSeatIndex == e.player.seatIndex;
+                return (hasDelta ? 4 : 0) +
+                    (highlighted ? 2 : 0) +
+                    (e.isHuman ? 1 : 0);
+              }
+
+              entries.sort((a, b) => zPriority(a).compareTo(zPriority(b)));
+              return [
+                for (final e in entries)
+                  Positioned(
+                    key: ValueKey('center_score_slot_${e.visualSlot}'),
+                    left: e.left,
+                    top: e.top,
+                    width: e.width,
+                    child: _CenterScoreNode(
+                      player: e.player,
+                      gameState: gameState,
+                      visualSlot: e.visualSlot,
+                      compact: e.compact,
+                      isHuman: e.isHuman,
+                      scale: dialScale,
+                      animationSpeed: widget.animationSpeed,
+                      showHpBadge: widget.showDialHpBadge,
+                      isHighlighted: isPointerActive &&
+                          gameState.activePointerSeatIndex == e.player.seatIndex,
+                    ),
+                  ),
+              ];
+            }(),
 
             // 5.5. Upright Horizontal Seat Status Badges (above hands, below flight/consume overlays)
             for (final (seatPlayer, handRect) in [
@@ -4035,6 +4067,7 @@ class _CenterScoreNode extends StatelessWidget {
   const _CenterScoreNode({
     required this.player,
     required this.gameState,
+    required this.visualSlot,
     this.compact = false,
     this.isHuman = false,
     this.isHighlighted = false,
@@ -4045,6 +4078,9 @@ class _CenterScoreNode extends StatelessWidget {
 
   final PlayerState player;
   final GameState gameState;
+
+  /// Visual dial slot: 0 = Bottom (local), 1 = Left, 2 = Top, 3 = Right.
+  final int visualSlot;
   final bool compact;
   final bool isHuman;
   final bool isHighlighted;
@@ -4115,6 +4151,8 @@ class _CenterScoreNode extends StatelessWidget {
 
     final scoreDeltaIsNegative = (seatDelta?.scoreDelta ?? 0) < 0;
     final limitDeltaIsNegative = (seatDelta?.limitDelta ?? 0) < 0;
+    final extraDeltaIsNegative = (seatDelta?.extraDelta ?? 0) < 0;
+    final isTopOrBottom = visualSlot == 0 || visualSlot == 2;
     final roundPenalty = gameState.config.damageForRound(gameState.roundNumber);
     final isHpDanger = player.hp <= roundPenalty;
 
@@ -4273,30 +4311,66 @@ class _CenterScoreNode extends StatelessWidget {
                   ),
                 ),
               ),
-            if (extra > 0 && !busted)
+            // Extra-points badge (+N) & sector-aware Extra-Score Delta Pill (额外+N):
+            // - Top/Bottom seats: place +N and 额外+N side-by-side along the right edge of the
+            //   score box so they stay inside the wide 1-2 / 4-5 o'clock dial quadrant without
+            //   crossing into the right seat's 点数上限 or the top bezel HP arc.
+            // - Left/Right seats: keep +N tucked at the right edge of the score box, and pop
+            //   额外+N centered above the score box (10-11 / 1-2 o'clock clear space) to avoid
+            //   top seat's 点数上限, the center needle pod, and the right hand zone.
+            if ((extra > 0 && !busted) ||
+                (isTopOrBottom && extraBadge != null && activeEvent != null))
               Positioned(
-                right: -18 * s,
-                top: -6 * s,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 3.5 * s, vertical: 1 * s),
-                  decoration: BoxDecoration(
-                    color: extraBadge != null ? EndfieldColors.yellow : Colors.white,
-                    border: Border.all(color: EndfieldColors.ink, width: 1.0),
-                  ),
-                  child: Text(
-                    '+$extra',
-                    style: TextStyle(
-                      fontSize: 9 * s,
-                      fontWeight: FontWeight.w900,
-                      color: EndfieldColors.ink,
-                    ),
-                  ),
+                left: boxW - 2 * s,
+                top: 4 * s,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (extra > 0 && !busted)
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 3.5 * s,
+                          vertical: 1 * s,
+                        ),
+                        decoration: BoxDecoration(
+                          color: extraBadge != null
+                              ? EndfieldColors.yellow
+                              : Colors.white,
+                          border: Border.all(
+                            color: EndfieldColors.ink,
+                            width: 1.0,
+                          ),
+                        ),
+                        child: Text(
+                          '+$extra',
+                          style: TextStyle(
+                            fontSize: 9 * s,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.ink,
+                            height: 1.05,
+                          ),
+                        ),
+                      ),
+                    if (isTopOrBottom &&
+                        extraBadge != null &&
+                        activeEvent != null) ...[
+                      if (extra > 0 && !busted) SizedBox(width: 2.5 * s),
+                      _DialDeltaBadge(
+                        key: ValueKey('${activeEvent.id}_ex_${player.id}'),
+                        text: '额外$extraBadge',
+                        isNegative: extraDeltaIsNegative,
+                        accentColor: EndfieldColors.cyan,
+                        scale: s,
+                        animationSpeed: animationSpeed,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             // Floating Current-Score Delta Pill (e.g. "+8", "+10", "→66", "×2")
             if (scoreBadge != null && activeEvent != null)
               Positioned(
-                bottom: -7 * s,
+                bottom: -1.5 * s,
                 child: _DialDeltaBadge(
                   key: ValueKey('${activeEvent.id}_sc_${player.id}'),
                   text: scoreBadge,
@@ -4305,18 +4379,21 @@ class _CenterScoreNode extends StatelessWidget {
                   animationSpeed: animationSpeed,
                 ),
               ),
-            // Floating Extra-Score Delta Pill (e.g. "+3")
-            if (extraBadge != null && activeEvent != null)
+            // Floating Extra-Score Delta Pill for Left/Right seats (centered above score box)
+            if (!isTopOrBottom && extraBadge != null && activeEvent != null)
               Positioned(
-                right: -24 * s,
                 top: -19 * s,
-                child: _DialDeltaBadge(
-                  key: ValueKey('${activeEvent.id}_ex_${player.id}'),
-                  text: '额外$extraBadge',
-                  isNegative: false,
-                  accentColor: EndfieldColors.cyan,
-                  scale: s,
-                  animationSpeed: animationSpeed,
+                left: -30 * s,
+                right: -30 * s,
+                child: Center(
+                  child: _DialDeltaBadge(
+                    key: ValueKey('${activeEvent.id}_ex_${player.id}'),
+                    text: '额外$extraBadge',
+                    isNegative: extraDeltaIsNegative,
+                    accentColor: EndfieldColors.cyan,
+                    scale: s,
+                    animationSpeed: animationSpeed,
+                  ),
                 ),
               ),
           ],
