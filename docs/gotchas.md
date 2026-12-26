@@ -12,7 +12,7 @@
 3. **含附术卡牌的页面不要用 `pumpAndSettle()`**：`HomeScreen` 和带附术卡的牌桌挂载了 `EnchantmentClockScope` 连续动画，调用 `pumpAndSettle()` 会直接超时。请使用定帧 `await tester.pump(const Duration(milliseconds: ...))`；需拍确定性关键帧截图时，可传入 `EnchantmentClockScope(pinnedPhase: ...)` 冻结时钟。
 4. **交互测试中 `tap()` 后需先 `pump()` 一帧再推时间**：否则依赖 `TweenAnimationBuilder` / `AnimatedSwitcher` 的状态可能尚未起帧，导致断言读到旧文案。
 5. **无头测试环境音效静默**：`SoundService` 通过检测 `TestWidgetsFlutterBinding` / `AutomatedTest` 自动跳过插件调用，重构时不要移除此保护，否则 Widget 测试会因缺少原生平台通道报错。
-6. **截图测试的跨机字体回退**：`test/layout_stress_test.dart` 会尝试加载 Windows 本地字体及本机 Flutter SDK 图标字体以渲染中文与符号（均有 `existsSync()` 保护，换机运行不会报错，但若缺失对应路径，截图中的中文或 Material 图标可能回退为默认字形/方块）。
+6. **截图测试的字体缓存、跨机回退与标签约定**：截图用例统一复用 `test/helpers/screenshot_helper.dart`（按进程单次缓存加载 Windows 本地字体与本机 Flutter SDK 图标字体，均有 `existsSync()` 保护，换机运行不报错，缺失时仅回退默认字形），并在用例或组上标注 `tags: const ['screenshots']`。根目录 `dart_test.yaml` 仅注册 `screenshots` 标签而**不写死 `skip`**（否则 `flutter test -t screenshots` 仍会被跳过），日常快速回归用 `flutter test -x screenshots`，拍图验收用 `flutter test -t screenshots`。
 
 ## 引擎规则
 
@@ -24,7 +24,7 @@
 ## 布局与动画
 
 11. **`Stack` 中排序的 `AnimatedPositioned` 必须保持为直接子节点且带稳定 `ValueKey`**：例如 `HomeScreen` 的旋转轮盘若在 `AnimatedPositioned` 外再包 `Builder`，会触发 `ParentDataWidget` 断言；若缺少稳定 `ValueKey`，改变 Z 轴顺序时 Flutter 会把动画错配给其他卡片导致乱飞。
-12. **四角牌堆、15 张满牌极限留白与平板大屏几何坑**：四席手牌区、1:1 四角牌堆以及发牌飞行/翻面/弃置动画统一由 `TabletopBoard.build` 内的单源 `Rect` 与 `_resolveSeatCardGeometry` 驱动（`sidePad / sideVertPad` 动态分配留白）。调整卡宽、边距、表盘或牌堆尺寸后，必须重跑 `test/layout_stress_test.dart` 并同时核对手机（`stress_15cards_800x360.png`、`stress_15cards_915x412.png`）与平板（`tablet_15cards_1280x800.png`、`tablet_15cards_1024x768.png`）截图；切记中心表盘 `centerY` 必须取上下手牌真实净空中点 `(topZoneBottom + bottomZoneTop) / 2`（不可用被 clamp 截断的高度从顶部下推），且席位铭牌/牌堆须直接锚定各自手牌托盘边缘、左右托盘不可拉满全高，避免平板大屏下表盘偏上或铭牌/牌堆与手牌脱节。
+12. **四角牌堆、15 张满牌极限留白与平板大屏几何坑**：四席手牌区、1:1 四角牌堆以及发牌飞行/翻面/弃置动画统一由 `TabletopBoard.build` 内的单源 `Rect` 与 `_resolveSeatCardGeometry` 驱动（`sidePad / sideVertPad` 动态分配留白）。调整卡宽、边距、表盘或牌堆尺寸后，必须重跑 `flutter test test/ui/layout_screenshots_test.dart` 并同时核对手机（`stress_15cards_800x360.png`、`stress_15cards_915x412.png`）与平板（`tablet_15cards_1280x800.png`、`tablet_15cards_1024x768.png`）截图；切记中心表盘 `centerY` 必须取上下手牌真实净空中点 `(topZoneBottom + bottomZoneTop) / 2`（不可用被 clamp 截断的高度从顶部下推），且席位铭牌/牌堆须直接锚定各自手牌托盘边缘、左右托盘不可拉满全高，避免平板大屏下表盘偏上或铭牌/牌堆与手牌脱节。
 13. **卡背统一 `BoxFit.fill`**：全项目卡背出现于 3 处——`_CardBack`（`playing_card_widget.dart`）、四角牌堆（`tabletop_board.dart`）、商店底栏牌库缩略卡（`match_screen.dart`）。若改回 `BoxFit.cover`，两套不同比例卡背会再次出现裁切问题（另 `wushu_icon.dart` 的 `EnchantmentIconWidget` 将附术图用作小缩略图标，采用 `BoxFit.cover`，不要混淆）。
 14. **不要在 `PlayingCardWidget` 上依赖 `selected: true` 做纯展示高亮**：该属性自带粗黑框与额外 1.05 倍缩放，在首页等展示场景会显得厚重，应像 `_HeroCardStage` 一样使用外部阴影与导轨指示。
 15. **席位状态防剧透必须统一走 `resolveSeatStatus`**：引擎在 15 牌上限自动停牌或爆牌时会同步改写 `PlayerState.stood`，而 `VisualSeatSnapshot` 仅含 `busted` 不含 `stood`，且 `_executeStepReveal()` 会重置 `stepDecision`。因此 UI 推导 `effectiveStood` 时必须同时抑制 `isPendingSelfBust` 与 `isPlayingSelfDrawBatch`（牌桌浮层、中心表盘与右栏统一复用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`），避免爆牌/15 牌落地前提前闪现「停牌」或已停牌席位触发反应时闪烁。

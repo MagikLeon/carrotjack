@@ -47,15 +47,17 @@
 
 ## 5. 视觉验收与屏幕基准
 
-- 所有改到页面、卡牌、商店、牌桌样式的改动，必须运行以下命令（无需额外参数，会自动生成并覆盖 `test_screenshots/*.png`）并核对截图：
+- 所有改到页面、卡牌、商店、牌桌样式的改动，必须运行以下命令（自动生成并覆盖 `test_screenshots/*.png`）并核对截图：
   ```powershell
-  flutter test test/layout_stress_test.dart
+  flutter test -t screenshots
+  # 或仅跑单机布局/展示截图
+  flutter test test/ui/layout_screenshots_test.dart
   ```
 - 布局须同时兼容手机横屏（常规 **`915×412`**、紧凑 **`800×360`**）与平板横屏（16:10 **`1280×800`**、4:3 **`1024×768`**），确保 15 张满牌下零溢出、四角牌堆无遮挡、大屏下表盘居中且四席托盘/铭牌/牌堆保持紧凑贴合。
-- **同步更新 `README.md` 展示图（`docs/images/`）**：若改动影响 README 展示页面，先分别运行 `flutter test test/layout_stress_test.dart` 与 `flutter test test/multiplayer_phase3_test.dart` 生成最新截图，再按下列映射复制覆盖到 `docs/images/`（`docs/images/app_icon.png` 为应用图标，无需由测试生成）：
-  - `docs/images/home_screen.png` ← `test_screenshots/preview_home_screen_915x412.png`（`layout_stress_test.dart`）
-  - `docs/images/match_table.png` ← `test_screenshots/stress_8cards_915x412.png`（`layout_stress_test.dart`）
-  - `docs/images/shop_overlay.png` ← `test_screenshots/preview_shop_icons_915x412.png`（`layout_stress_test.dart`）
-  - `docs/images/trigger_baojun.png` ← `test_screenshots/preview_trigger_baojun_915x412.png`（`layout_stress_test.dart`）
-  - `docs/images/enchanted_faces.png` ← `test_screenshots/preview_enchanted_faces_915x412.png`（`layout_stress_test.dart`）
-  - `docs/images/mp_lobby.png` ← `test_screenshots/mp_lobby_915x412.png`（`multiplayer_phase3_test.dart`）
+- **同步更新 `README.md` 展示图（`docs/images/`）**：若改动影响 README 展示页面，先运行 `flutter test -t screenshots` 生成最新截图，再按下列映射复制覆盖到 `docs/images/`（`docs/images/app_icon.png` 为应用图标，无需由测试生成）：
+  - `docs/images/home_screen.png` ← `test_screenshots/preview_home_screen_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/match_table.png` ← `test_screenshots/stress_8cards_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/shop_overlay.png` ← `test_screenshots/preview_shop_icons_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/trigger_baojun.png` ← `test_screenshots/preview_trigger_baojun_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/enchanted_faces.png` ← `test_screenshots/preview_enchanted_faces_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/mp_lobby.png` ← `test_screenshots/mp_lobby_915x412.png`（`test/multiplayer/mp_client_and_ui_test.dart`）

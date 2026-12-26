@@ -167,9 +167,11 @@ flutter pub get
 flutter analyze
 dart format --output=none --set-exit-if-changed lib test
 
-# 3. 运行测试（全量 / 单文件）
+# 3. 运行测试（全量 / 跳过截图快速回归 / 仅生成截图 / 按模块）
 flutter test
-flutter test test/engine_test.dart
+flutter test -x screenshots
+flutter test -t screenshots
+flutter test test/engine
 
 # 4. 启动调试、试跑联机服务端或构建 Debug APK
 flutter run

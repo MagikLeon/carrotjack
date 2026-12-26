@@ -9,10 +9,12 @@ Android Flutter 4 人肉鸽构筑 21 点游戏（YHMX 白底工业图纸风格�
 flutter analyze
 # 格式检查（仅检查不改写）
 dart format --output=none --set-exit-if-changed lib test
-# 测试（全量 / 单文件）
+# 测试（全量 / 日常快速回归跳过截图 / 仅生成截图 / 按模块）
 flutter test
-flutter test test/engine_test.dart
-flutter test test/layout_stress_test.dart --name "Upgraded HomeScreen"
+flutter test -x screenshots
+flutter test -t screenshots
+flutter test test/engine
+flutter test test/ui/layout_screenshots_test.dart --name "Upgraded HomeScreen"
 # 本机试跑公网联机房间服务端（纯 Dart）
 dart run bin/carrotjack_server.dart --port 8080
 # 构建 Debug APK
@@ -27,6 +29,7 @@ flutter build apk --debug
 - **禁止手改的生成/缓存产物**：`.dart_tool/`、`build/`、`android/.gradle/`、`android/.kotlin/`、`.flutter-plugins-dependencies`、`.metadata`、`android/local.properties`、`android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java`、`test_screenshots/`（依赖改动应经 `flutter pub` 更新 `pubspec.lock`，截图产物经运行布局测试重新生成）。
 - **纯 Dart 隔离**：`lib/engine/`、`lib/multiplayer/models/`、`lib/multiplayer/protocol/`、`lib/multiplayer/server/` 与 `bin/carrotjack_server.dart` 严禁引入 `package:flutter/*`、`package:material_ui/*`、`audioplayers` 或 `web_socket_channel`（保障云端独立 Dart 容器零第三方依赖编译）。
 - **资源打包**：`pubspec.yaml` 中声明的 `assets/`（图标、卡背、音效）全部为离线本地文件，不要改成外网 URL。
+- **测试目录与截图隔离**：测试按 `test/engine/`（纯引擎规则与模拟）、`test/multiplayer/`（协议、服务端与联机 UI）、`test/ui/`（资源盘检、交互动效与布局截图）、`test/helpers/` 镜像组织；凡落盘 `test_screenshots/*.png` 的用例必须复用 `test/helpers/screenshot_helper.dart` 并标注 `tags: const ['screenshots']`（已在 `dart_test.yaml` 注册），且功能/交互断言应放入常规测试，勿绑死在纯拍图用例里。
 
 ## 技术栈与依赖约定
 
@@ -38,8 +41,8 @@ flutter build apk --debug
 
 ## 验证要求
 
-1. 改代码后先跑 `flutter analyze`（须 `0 issues`）和 `flutter test`（纯 Dart 规则 + 布局/交互测试）。
-2. 改 UI / 卡牌 / 商店 / 牌桌后，查看 `test_screenshots/` 下对应 PNG 实测截图，确认无溢出、无遮挡、比例正常后再打 `flutter build apk --debug`。
+1. 改代码后先跑 `flutter analyze`（须 `0 issues`）和 `flutter test -x screenshots`（日常快速回归）或 `flutter test`（全量）。
+2. 改 UI / 卡牌 / 商店 / 牌桌后，跑 `flutter test -t screenshots` 并查看 `test_screenshots/` 下对应 PNG 实测截图，确认无溢出、无遮挡、比例正常后再打 `flutter build apk --debug`。
 3. 涉及新玩法或大型交互改动时，先说明方案并确认后再改业务代码。
 
 ## `docs/` 触发式索引

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:carrotjack/main.dart';
 import 'package:carrotjack/state/animation_timings.dart';
 import 'package:carrotjack/state/match_controller.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
+import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
@@ -1886,5 +1888,114 @@ void main() {
       expect(find.text('附术牌 2 张'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('HomeScreen & RulesSettingsScreen interactions', () {
+    testWidgets(
+      'HomeScreen rotary hero carousel flips golden card, auto-resets on rotate, and opens card back',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.08,
+                child: HomeScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('附术·黄金'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('hero_tap_k_gold')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('附术卡背'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('hero_next')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 460));
+        expect(find.text('附术·多彩'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('hero_next')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const Key('hero_next')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('ENDFIELD 卡背'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('hero_tap_back')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 520));
+        expect(find.text('点击翻开，随机抽出一张牌。'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'RulesSettingsScreen scrolls cleanly on 800x360 and copies GitHub release link to clipboard',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const RulesSettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final scrollable = find.byType(SingleChildScrollView);
+        expect(scrollable, findsOneWidget);
+        await tester.drag(scrollable, const Offset(0, -520));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+
+        expect(find.byKey(const Key('copy_github_repo_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('copy_github_release_button')),
+          findsOneWidget,
+        );
+
+        String? copiedText;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>?;
+            copiedText = args?['text'] as String?;
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        await tester.tap(find.byKey(const Key('copy_github_release_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(
+          copiedText,
+          'https://github.com/MagikLeon/carrotjack/releases/latest',
+        );
+        expect(find.textContaining('已复制最新版下载页链接'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

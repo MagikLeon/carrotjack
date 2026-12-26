@@ -1,0 +1,933 @@
+@Tags(['screenshots'])
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/state/match_view_state.dart';
+import 'package:carrotjack/ui/screens/home_screen.dart';
+import 'package:carrotjack/ui/screens/match_screen.dart';
+import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
+import 'package:carrotjack/ui/theme/endfield_theme.dart';
+import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
+import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
+
+import '../helpers/screenshot_helper.dart';
+
+class _FixedMatchController extends MatchController {
+  _FixedMatchController(this._fixedState);
+  final GameState _fixedState;
+
+  @override
+  GameState? build() => _fixedState;
+}
+
+class _FixedUiMetaNotifier extends MatchUiMetaNotifier {
+  _FixedUiMetaNotifier(this._fixedMeta);
+  final MatchUiMeta _fixedMeta;
+
+  @override
+  MatchUiMeta build() => _fixedMeta;
+}
+
+List<PlayingCard> _makeSampleHand(String prefix, int count) {
+  const ranks = [
+    CardRank.ace,
+    CardRank.two,
+    CardRank.three,
+    CardRank.four,
+    CardRank.five,
+    CardRank.six,
+    CardRank.seven,
+    CardRank.eight,
+    CardRank.nine,
+    CardRank.ten,
+    CardRank.jack,
+    CardRank.queen,
+    CardRank.king,
+    CardRank.seven,
+    CardRank.ace,
+  ];
+  const suits = CardSuit.values;
+  return List.generate(count, (i) {
+    final CardEnchantment? ench = switch (i) {
+      2 => CardEnchantment.multicolor,
+      5 => CardEnchantment.gold,
+      9 => CardEnchantment.retrospect,
+      12 => CardEnchantment.kingdom,
+      _ => null,
+    };
+    return PlayingCard(
+      id: '${prefix}_$i',
+      suit: suits[i % suits.length],
+      rank: ranks[i % ranks.length],
+      enchantment: ench,
+    );
+  });
+}
+
+GameState _buildStressState({
+  required int handCount,
+  GamePhase phase = GamePhase.stepDecision,
+  List<PendingInteraction> humanInteractions = const [],
+}) {
+  final hands = List.generate(4, (seat) => _makeSampleHand('p$seat', handCount));
+  final extraPile = _makeSampleHand('deck', 4);
+
+  return GameState(
+    config: GameBalanceConfig.standard,
+    aiDifficulty: AiDifficulty.normal,
+    roundNumber: 5,
+    stepNumber: handCount,
+    startingPlayerIndex: 0,
+    activePointerSeatIndex: 0,
+    phase: phase,
+    players: [
+      PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 8,
+        gold: 14,
+        permanentDeck: [...hands[0], ...extraPile],
+        drawPile: extraPile,
+        hand: hands[0],
+        permanentLimitBonus: 20,
+        roundLimitBonus: 12,
+        permanentExtraPoints: 6,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhuangDa),
+        ],
+        pendingInteractions: humanInteractions,
+      ),
+      PlayerState(
+        id: 'ai_1',
+        name: '塞什卡信使',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 9,
+        gold: 9,
+        permanentDeck: [...hands[1], ...extraPile],
+        drawPile: extraPile,
+        hand: hands[1],
+        permanentLimitBonus: 18,
+        roundLimitBonus: 10,
+        permanentExtraPoints: 4,
+        stood: true,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+        ],
+      ),
+      PlayerState(
+        id: 'ai_2',
+        name: '卡兹戴尔巫师',
+        seatIndex: 2,
+        seatType: SeatType.ai,
+        hp: 7,
+        gold: 11,
+        permanentDeck: [...hands[2], ...extraPile],
+        drawPile: extraPile,
+        hand: hands[2],
+        permanentLimitBonus: 22,
+        roundLimitBonus: 8,
+        permanentExtraPoints: 3,
+        stepDecision: StepDecision.draw,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.tongHua),
+          OwnedBlessing(id: BlessingId.mingJie),
+        ],
+      ),
+      PlayerState(
+        id: 'ai_3',
+        name: '佩丽卡助手',
+        seatIndex: 3,
+        seatType: SeatType.ai,
+        hp: 6,
+        gold: 5,
+        permanentDeck: [...hands[3], ...extraPile],
+        drawPile: extraPile,
+        hand: hands[3],
+        permanentLimitBonus: 16,
+        roundLimitBonus: 8,
+        busted: handCount >= 8,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.moWeiZhiJin),
+          OwnedBlessing(id: BlessingId.xiaoFeiZhuYi),
+        ],
+      ),
+    ],
+  );
+}
+
+Future<void> _renderAndCapture(
+  WidgetTester tester, {
+  required Size size,
+  required GameState state,
+  required String outputFileName,
+  MatchUiMeta? uiMeta,
+}) async {
+  final boundaryKey = GlobalKey();
+  final errors = <FlutterErrorDetails>[];
+  final prevHandler = FlutterError.onError;
+  FlutterError.onError = (details) {
+    errors.add(details);
+  };
+
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+
+  try {
+    await tester.runAsync(loadPreviewFonts);
+
+    final container = ProviderContainer(
+      overrides: [
+        matchControllerProvider.overrideWith(() => _FixedMatchController(state)),
+        if (uiMeta != null)
+          matchUiMetaProvider.overrideWith(() => _FixedUiMetaNotifier(uiMeta)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: boundaryKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildEndfieldTheme(),
+            home: const MatchScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+
+    expect(
+      errors,
+      isEmpty,
+      reason:
+          'Found FlutterError(s) on ${size.width.toInt()}x${size.height.toInt()} ($outputFileName): '
+          '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+    );
+
+    await captureBoundaryPng(
+      tester,
+      boundaryKey: boundaryKey,
+      outputFileName: outputFileName,
+    );
+  } finally {
+    FlutterError.onError = prevHandler;
+    tester.view.resetPhysicalSize();
+  }
+}
+
+void main() {
+  group('Core Layout Stress & README Screenshots', () {
+    testWidgets(
+      'Phone 15-card max stress on 915x412 and compact 800x360',
+      (tester) async {
+        final fullHandState = _buildStressState(handCount: 15);
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: fullHandState,
+          outputFileName: 'stress_15cards_915x412.png',
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(800, 360),
+          state: fullHandState,
+          outputFileName: 'stress_15cards_800x360.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Phone 8-card single-row max table on 915x412 (README match_table)',
+      (tester) async {
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: _buildStressState(handCount: 8),
+          outputFileName: 'stress_8cards_915x412.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Separated Trigger Card (暴君 +10) & dial delta badges on 915x412 (README trigger_baojun)',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_baojun',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '暴君',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.baoJun,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +10',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreDelta: 10,
+              limitDelta: 10,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 30,
+                pointLimit: 31,
+                extraPoints: 6,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.resolvingStep,
+        );
+        final state = base.copyWith(
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 30,
+              pointLimit: 31,
+              extraPoints: 6,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_trigger_baojun_915x412.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Witch Shop with bundled blessing & pack icons on 915x412 (README shop_overlay)',
+      (tester) async {
+        final base = _buildStressState(handCount: 3, phase: GamePhase.shop);
+        const shop = ShopState(
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              locked: true,
+              blessingId: BlessingId.baoJun,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              blessingId: BlessingId.zhuangDa,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.blessing,
+              basePrice: 10,
+              purchased: false,
+              blessingId: BlessingId.mingJie,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 3,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              locked: true,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 4,
+              kind: ShopItemKind.changePack,
+              basePrice: 2,
+              purchased: false,
+              changePackType: ChangePackType.random,
+            ),
+          ],
+        );
+        final players = [...base.players];
+        players[0] = players[0].copyWith(
+          shopState: shop,
+          hp: 8,
+          permanentLimitBonus: 6,
+          permanentExtraPoints: 3,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.lieWang),
+            OwnedBlessing(id: BlessingId.fuSheng),
+            OwnedBlessing(id: BlessingId.xiaoFeiZhuYi),
+          ],
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: base.copyWith(players: players),
+          outputFileName: 'preview_shop_icons_915x412.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Showcase all 4 enchanted card faces on 915x412 (README enchanted_faces)',
+      (tester) async {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+
+        try {
+          await tester.runAsync(loadPreviewFonts);
+
+          final showcaseCards = [
+            (
+              '黄金 · 金箔切面 + 斜光扫过',
+              const PlayingCard(
+                id: 'sc_gold_r',
+                suit: CardSuit.heart,
+                rank: CardRank.ten,
+                enchantment: CardEnchantment.gold,
+              ),
+              const PlayingCard(
+                id: 'sc_gold_b',
+                suit: CardSuit.spade,
+                rank: CardRank.jack,
+                enchantment: CardEnchantment.gold,
+              ),
+              0.14,
+            ),
+            (
+              '回溯 · 外缘波纹慢速内缩',
+              const PlayingCard(
+                id: 'sc_ret_b',
+                suit: CardSuit.spade,
+                rank: CardRank.eight,
+                enchantment: CardEnchantment.retrospect,
+              ),
+              const PlayingCard(
+                id: 'sc_ret_r',
+                suit: CardSuit.diamond,
+                rank: CardRank.seven,
+                enchantment: CardEnchantment.retrospect,
+              ),
+              0.28,
+            ),
+            (
+              '多彩 · 丝绸虹彩流动',
+              const PlayingCard(
+                id: 'sc_mul_r',
+                suit: CardSuit.heart,
+                rank: CardRank.ten,
+                enchantment: CardEnchantment.multicolor,
+              ),
+              const PlayingCard(
+                id: 'sc_mul_b',
+                suit: CardSuit.club,
+                rank: CardRank.ace,
+                enchantment: CardEnchantment.multicolor,
+              ),
+              0.09,
+            ),
+            (
+              '王国 · 三冠平移缩小50%',
+              const PlayingCard(
+                id: 'sc_kng_b',
+                suit: CardSuit.club,
+                rank: CardRank.ace,
+                enchantment: CardEnchantment.kingdom,
+              ),
+              const PlayingCard(
+                id: 'sc_kng_r',
+                suit: CardSuit.heart,
+                rank: CardRank.queen,
+                enchantment: CardEnchantment.kingdom,
+              ),
+              0.05,
+            ),
+          ];
+
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: boundaryKey,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: buildEndfieldTheme(),
+                home: Scaffold(
+                  backgroundColor: EndfieldColors.bgCanvas,
+                  body: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          '附术牌面新版实测对比（黄金 / 回溯 / 多彩 / 王国）',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (int i = 0; i < showcaseCards.length; i++) ...[
+                                if (i > 0) const SizedBox(width: 12),
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      border: Border.all(
+                                        color: EndfieldColors.borderBright,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          showcaseCards[i].$1,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: EndfieldColors.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        EnchantmentClockScope(
+                                          pinnedPhase: showcaseCards[i].$4,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              PlayingCardWidget(
+                                                card: showcaseCards[i].$2,
+                                                width: 78,
+                                                height: 110,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              PlayingCardWidget(
+                                                card: showcaseCards[i].$3,
+                                                width: 78,
+                                                height: 110,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 18),
+                                        EnchantmentClockScope(
+                                          pinnedPhase:
+                                              (showcaseCards[i].$4 + 0.25) %
+                                                  1.0,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              PlayingCardWidget(
+                                                card: showcaseCards[i].$2,
+                                                width: 44,
+                                                height: 58,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              PlayingCardWidget(
+                                                card: showcaseCards[i].$3,
+                                                width: 44,
+                                                height: 58,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              PlayingCardWidget(
+                                                card: showcaseCards[i].$2,
+                                                faceUp: false,
+                                                width: 44,
+                                                height: 58,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Text(
+                                          '手牌尺寸 & 对应附术卡背（含相位+0.25）',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            color: EndfieldColors.textMuted,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 120)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          await captureBoundaryPng(
+            tester,
+            boundaryKey: boundaryKey,
+            outputFileName: 'preview_enchanted_faces_915x412.png',
+          );
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
+      },
+    );
+
+    testWidgets(
+      'Upgraded HomeScreen with live Endfield rabbit hero card fan on 915x412 (README home_screen)',
+      (tester) async {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        try {
+          await tester.runAsync(loadPreviewFonts);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: const EnchantmentClockScope(
+                    pinnedPhase: 0.08,
+                    child: HomeScreen(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 120)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          await captureBoundaryPng(
+            tester,
+            boundaryKey: boundaryKey,
+            outputFileName: 'preview_home_screen_915x412.png',
+          );
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
+      },
+    );
+
+    testWidgets(
+      'RulesSettingsScreen layout screenshots on 915x412 and 800x360',
+      (tester) async {
+        await tester.runAsync(loadPreviewFonts);
+
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final boundaryKey = GlobalKey();
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const RulesSettingsScreen(),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 80)),
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_settings_${size.width.toInt()}x${size.height.toInt()}.png',
+            );
+          } finally {
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'MatchOver recap modal screenshots on 915x412 and 800x360',
+      (tester) async {
+        final base = _buildStressState(handCount: 4);
+        final overPlayers = [...base.players];
+        overPlayers[0] = overPlayers[0].copyWith(
+          hp: 6,
+          bestRoundPoints: 34,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.sanWeiMoWang),
+            OwnedBlessing(id: BlessingId.lieWang),
+            OwnedBlessing(id: BlessingId.lianYin),
+            OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
+            OwnedBlessing(id: BlessingId.guZhuYiZhi),
+          ],
+        );
+        for (int i = 1; i < overPlayers.length; i++) {
+          overPlayers[i] = overPlayers[i].copyWith(
+            hp: 0,
+            eliminated: true,
+            eliminatedRound: 5 + i,
+          );
+        }
+        final matchOverState = base.copyWith(
+          roundNumber: 8,
+          phase: GamePhase.matchOver,
+          winnerId: 'human',
+          players: overPlayers,
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: matchOverState,
+          outputFileName: 'preview_match_over_915x412.png',
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(800, 360),
+          state: matchOverState,
+          outputFileName: 'preview_match_over_800x360.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Tablet landscape adaptation (1280x800 16:10 & 1024x768 4:3, 1-card / 15-card / shop)',
+      (tester) async {
+        final earlyBase = _buildStressState(handCount: 1);
+        final earlyPlayers = [...earlyBase.players];
+        earlyPlayers[1] = earlyPlayers[1].copyWith(
+          stood: false,
+          stepDecision: StepDecision.draw,
+        );
+        earlyPlayers[2] = earlyPlayers[2].copyWith(
+          stepDecision: StepDecision.stand,
+        );
+        earlyPlayers[3] = earlyPlayers[3].copyWith(
+          busted: false,
+          stepDecision: StepDecision.draw,
+        );
+        final earlyState = earlyBase.copyWith(
+          roundNumber: 1,
+          stepNumber: 2,
+          startingPlayerIndex: 3,
+          players: earlyPlayers,
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: earlyState,
+          outputFileName: 'tablet_1card_1280x800.png',
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: _buildStressState(handCount: 15),
+          outputFileName: 'tablet_15cards_1280x800.png',
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(1024, 768),
+          state: _buildStressState(handCount: 15),
+          outputFileName: 'tablet_15cards_1024x768.png',
+        );
+
+        final shopBase = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+        );
+        final shopPlayers = [...shopBase.players];
+        shopPlayers[0] = shopPlayers[0].copyWith(
+          shopState: const ShopState(
+            blessingDiscountActive: true,
+            refreshesDone: 0,
+            ready: false,
+            slots: [
+              ShopSlot(
+                slotIndex: 0,
+                kind: ShopItemKind.blessing,
+                blessingId: BlessingId.sanWeiMoWang,
+                basePrice: 8,
+                purchased: false,
+                locked: true,
+              ),
+              ShopSlot(
+                slotIndex: 1,
+                kind: ShopItemKind.blessing,
+                blessingId: BlessingId.guZhuYiZhi,
+                basePrice: 12,
+                purchased: false,
+                isExtraBlessing: true,
+              ),
+              ShopSlot(
+                slotIndex: 2,
+                kind: ShopItemKind.cardPack,
+                cardPackType: CardPackType.enchanted,
+                basePrice: 6,
+                purchased: false,
+              ),
+              ShopSlot(
+                slotIndex: 3,
+                kind: ShopItemKind.changePack,
+                changePackType: ChangePackType.random,
+                basePrice: 5,
+                purchased: false,
+              ),
+            ],
+          ),
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(1280, 800),
+          state: shopBase.copyWith(players: shopPlayers),
+          outputFileName: 'tablet_shop_1280x800.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Rotated non-0 local perspective & simultaneous change pack modal on 915x412',
+      (tester) async {
+        final base = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.stepDecision,
+        );
+        final players = [...base.players];
+        players[0] = players[0].copyWith(
+          stepDecision: StepDecision.lockedHidden,
+        );
+        players[2] = players[2].copyWith(
+          stepDecision: StepDecision.none,
+        );
+        final rotatedState = base.copyWith(
+          roundNumber: 2,
+          stepNumber: 3,
+          startingPlayerIndex: 2,
+          activePointerSeatIndex: 2,
+          players: players,
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: rotatedState,
+          outputFileName: 'mp_seat2_perspective_915x412.png',
+          uiMeta: MatchUiMeta(
+            localPlayerId: players[2].id,
+            phaseDeadline: DateTime.now().add(const Duration(seconds: 15)),
+            seatPresence: {
+              players[3].id: SeatPresence.offline,
+            },
+          ),
+        );
+
+        final randomChangeState = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+          humanInteractions: [
+            PendingInteraction(
+              id: 'change_preview_random',
+              kind: PendingInteractionKind.chooseChangeCardAndEffect,
+              title: '随机变化：同时选择变化效果与卡牌',
+              subtitle: '左侧选择 1 项变化效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+              cardCandidates: _makeSampleHand('chg', 7),
+              changePackType: ChangePackType.random,
+              changeOptions: const [
+                ChangeOption(
+                  id: 'rand_to_7',
+                  kind: ChangeEffectKind.toSeven,
+                  label: '点数变为 7',
+                ),
+                ChangeOption(
+                  id: 'rand_to_A',
+                  kind: ChangeEffectKind.toAce,
+                  label: '点数变为 A',
+                ),
+                ChangeOption(
+                  id: 'rand_ench_multicolor',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·多彩',
+                  enchantment: CardEnchantment.multicolor,
+                ),
+                ChangeOption(
+                  id: 'rand_delete',
+                  kind: ChangeEffectKind.deleteCard,
+                  label: '删除该卡牌',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: randomChangeState,
+          outputFileName: 'preview_change_modal_random_915x412.png',
+        );
+      },
+    );
+  });
+}

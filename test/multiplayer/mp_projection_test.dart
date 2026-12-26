@@ -1,8 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
 import 'package:carrotjack/engine/game_engine.dart';
@@ -14,28 +12,6 @@ import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/projection/state_projector.dart';
 import 'package:carrotjack/engine/serialization/engine_json.dart';
-import 'package:carrotjack/state/match_controller.dart';
-import 'package:carrotjack/state/match_view_state.dart';
-import 'package:carrotjack/ui/screens/match_screen.dart';
-import 'package:carrotjack/ui/theme/endfield_theme.dart';
-import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
-import 'package:carrotjack/ui/widgets/tabletop_board.dart';
-
-class _StaticMatchController extends MatchController {
-  _StaticMatchController(this._initial);
-  final GameState _initial;
-
-  @override
-  GameState? build() => _initial;
-}
-
-class _StaticUiMetaNotifier extends MatchUiMetaNotifier {
-  _StaticUiMetaNotifier(this._initial);
-  final MatchUiMeta _initial;
-
-  @override
-  MatchUiMeta build() => _initial;
-}
 
 void main() {
   group('Multi-human Engine Initialization & Settlement Sync', () {
@@ -448,143 +424,5 @@ void main() {
       expect(opp.lockedShopSlots, isEmpty);
       expect(opp.pendingInteractions, isEmpty);
     });
-  });
-
-  group('Relative Perspective & Data-Driven HUD', () {
-    test(
-      'TabletopBoard seat <-> visual slot mapping is bijective and clockwise',
-      () {
-        for (int localSeat = 0; localSeat < 4; localSeat++) {
-          // Local player always maps to visual slot 0 (bottom)
-          expect(TabletopBoard.toVisualSlot(localSeat, localSeat), 0);
-          expect(TabletopBoard.toAbsoluteSeat(0, localSeat), localSeat);
-          for (int slot = 0; slot < 4; slot++) {
-            final abs = TabletopBoard.toAbsoluteSeat(slot, localSeat);
-            expect(TabletopBoard.toVisualSlot(abs, localSeat), slot);
-          }
-        }
-      },
-    );
-
-    testWidgets(
-      'MatchScreen renders non-0 local seat at bottom with countdown, offline, and lockedHidden status without overflow',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(915, 412));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-
-        const seats = [
-          SeatSetup(id: 'p0', name: '零号房主', seatType: SeatType.human),
-          SeatSetup(id: 'p1', name: '一号好友', seatType: SeatType.human),
-          SeatSetup(id: 'p2', name: '二号自己', seatType: SeatType.human),
-          SeatSetup(id: 'p3', name: '三号好友', seatType: SeatType.human),
-        ];
-        final engine = GameEngine(seed: 33, seats: seats);
-        while (engine.state.phase == GamePhase.resolvingStep) {
-          engine.dispatch(const AdvanceStepRevealAction());
-        }
-        // p0 already decided -> projected to lockedHidden for viewer p2
-        engine.dispatch(const DrawCardAction(playerId: 'p0'));
-        final projectedForP2 = StateProjector.projectForViewer(
-          engine.state,
-          'p2',
-        );
-
-        final deadline = DateTime.now().add(const Duration(seconds: 12));
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              matchControllerProvider.overrideWith(
-                () => _StaticMatchController(projectedForP2),
-              ),
-              matchUiMetaProvider.overrideWith(
-                () => _StaticUiMetaNotifier(
-                  MatchUiMeta(
-                    localPlayerId: 'p2',
-                    phaseDeadline: deadline,
-                    seatPresence: const {'p3': SeatPresence.offline},
-                    rematchLabel: '返回房间',
-                  ),
-                ),
-              ),
-            ],
-            child: MaterialApp(
-              theme: buildEndfieldTheme(),
-              home: const EnchantmentClockScope(
-                pinnedPhase: 0.25,
-                child: MatchScreen(),
-              ),
-            ),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-
-        final board = tester.widget<TabletopBoard>(find.byType(TabletopBoard));
-        expect(board.localSeatIndex, 2);
-        expect(board.localPlayerId, 'p2');
-
-        // Data-driven HUD badges visible: countdown, offline chip, lockedHidden -> 已决策
-        expect(find.byIcon(Icons.timer_outlined), findsOneWidget);
-        expect(find.text('离线'), findsOneWidget);
-        expect(find.text('已决策'), findsWidgets);
-        // Local player (Seat 2) can still act -> HIT / STAND visible
-        expect(find.text('抽牌  HIT'), findsOneWidget);
-        expect(find.text('停牌 STAND'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      'MatchScreen renders spectator card cleanly when local player is eliminated mid-match',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 360));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-
-        const seats = [
-          SeatSetup(id: 'p0', name: '甲', seatType: SeatType.human),
-          SeatSetup(id: 'p1', name: '乙', seatType: SeatType.human),
-          SeatSetup(id: 'p2', name: '丙', seatType: SeatType.human),
-          SeatSetup(id: 'p3', name: '丁', seatType: SeatType.ai),
-        ];
-        final engine = GameEngine(seed: 55, seats: seats);
-        while (engine.state.phase == GamePhase.resolvingStep) {
-          engine.dispatch(const AdvanceStepRevealAction());
-        }
-        final players = [...engine.state.players];
-        players[1] = players[1].copyWith(
-          hp: 0,
-          eliminated: true,
-          eliminatedRound: 1,
-        );
-        final spectateState = engine.state.copyWith(players: players);
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              matchControllerProvider.overrideWith(
-                () => _StaticMatchController(spectateState),
-              ),
-              matchUiMetaProvider.overrideWith(
-                () => _StaticUiMetaNotifier(
-                  const MatchUiMeta(localPlayerId: 'p1'),
-                ),
-              ),
-            ],
-            child: MaterialApp(
-              theme: buildEndfieldTheme(),
-              home: const EnchantmentClockScope(
-                pinnedPhase: 0.25,
-                child: MatchScreen(),
-              ),
-            ),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-
-        expect(find.text('观战中 // SPECTATING'), findsOneWidget);
-        expect(find.text('抽牌  HIT'), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
   });
 }

@@ -1,0 +1,5 @@
+tags:
+  screenshots:
+    # Visual verification & README PNG generation tests.
+    # Fast daily regression: flutter test -x screenshots
+    # Regenerate screenshots: flutter test -t screenshots
