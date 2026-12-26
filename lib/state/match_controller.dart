@@ -8,6 +8,7 @@ import '../engine/ai/ai_strategy.dart';
 import '../engine/config/game_balance_config.dart';
 import '../engine/game_actions.dart';
 import '../engine/game_engine.dart';
+import '../engine/models/blessing_model.dart';
 import '../engine/models/card_model.dart';
 import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
@@ -535,9 +536,31 @@ class MatchController extends Notifier<GameState?> {
     }
   }
 
-  void _playEventAudioAndHaptics(TriggerEvent ev) {
+  void _playEventAudioAndHaptics(
+    TriggerEvent ev, {
+    bool playCardDrawSfx = true,
+  }) {
     final isSelfEvent = ev.playerId == _localPlayerId;
-    if (ev.timing == TriggerTiming.bust) {
+    if (MatchAnimationTimings.isUltimateEvent(ev)) {
+      final isHeavyUltimate = ev.blessingId == BlessingId.sanWeiMoWang ||
+          ev.blessingId == BlessingId.moWeiZhiJin;
+      if (isHeavyUltimate) {
+        if (isSelfEvent) {
+          _hapticBust();
+        } else {
+          _hapticMedium();
+        }
+      } else {
+        if (isSelfEvent) {
+          _hapticHeavy();
+        } else {
+          _hapticLight();
+        }
+      }
+      final sfx = GameSfx.forUltimateBlessing(ev.blessingId) ??
+          GameSfx.blessingTrigger;
+      _playSfx(sfx, volumeScale: isSelfEvent ? 1.0 : 0.82);
+    } else if (ev.timing == TriggerTiming.bust) {
       if (isSelfEvent) _hapticBust();
       _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
     } else if (ev.discardedCard != null) {
@@ -547,8 +570,10 @@ class MatchController extends Notifier<GameState?> {
       _hapticLight();
       _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 1.0 : 0.72);
     } else if (ev.timing == TriggerTiming.cardDraw) {
-      _hapticLight();
-      _playSfx(GameSfx.cardDeal, volumeScale: isSelfEvent ? 0.85 : 0.65);
+      if (playCardDrawSfx) {
+        _hapticLight();
+        _playSfx(GameSfx.cardDeal, volumeScale: isSelfEvent ? 0.85 : 0.65);
+      }
     } else {
       _hapticLight();
       _playSfx(
@@ -614,6 +639,10 @@ class MatchController extends Notifier<GameState?> {
   }
 
   int _durationMsForEvent(TriggerEvent ev, {required AnimationSpeed speed}) {
+    // Signature archetype ultimates (三位魔王 / 7的解放 / 末位之金 / 未爆牌集群 / 同化)
+    if (MatchAnimationTimings.isUltimateEvent(ev)) {
+      return MatchAnimationTimings.ultimateBannerWaitMsForEvent(ev, speed);
+    }
     // One-shot enchantment consume flip (黄金 / 王国): lift -> flip to back -> hold -> flip back plain
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
@@ -668,25 +697,7 @@ class MatchController extends Notifier<GameState?> {
         ),
       );
 
-      final isSelfEvent = ev.playerId == _localPlayerId;
-      if (ev.timing == TriggerTiming.bust) {
-        if (isSelfEvent) _hapticBust();
-        _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
-      } else if (ev.discardedCard != null) {
-        // Round discard animation (附术·回溯 / 裁军)
-        _hapticLight();
-        _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.68);
-      } else if (ev.subjectCardId != null) {
-        // One-shot enchantment consume flip (黄金 / 王国)
-        _hapticLight();
-        _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 1.0 : 0.72);
-      } else if (ev.timing != TriggerTiming.cardDraw) {
-        _hapticLight();
-        _playSfx(
-          GameSfx.blessingTrigger,
-          volumeScale: isSelfEvent ? 0.92 : 0.62,
-        );
-      }
+      _playEventAudioAndHaptics(ev, playCardDrawSfx: false);
 
       await Future<void>.delayed(
         Duration(milliseconds: _durationMsForEvent(ev, speed: speed)),

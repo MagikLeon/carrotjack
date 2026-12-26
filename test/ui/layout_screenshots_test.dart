@@ -179,6 +179,7 @@ Future<void> _renderAndCapture(
   required GameState state,
   required String outputFileName,
   MatchUiMeta? uiMeta,
+  Duration settleDelay = const Duration(milliseconds: 400),
 }) async {
   final boundaryKey = GlobalKey();
   final errors = <FlutterErrorDetails>[];
@@ -215,7 +216,7 @@ Future<void> _renderAndCapture(
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(settleDelay);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 120)),
     );
@@ -328,6 +329,360 @@ void main() {
           size: const Size(915, 412),
           state: state,
           outputFileName: 'preview_trigger_baojun_915x412.png',
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (三位魔王 → 66) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_sanweimowang',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '三位魔王',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.sanWeiMoWang,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '当前点数变为 66',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.hp,
+              label: '恢复 2 萝卜点',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreBadgeText: '→66',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 66,
+                pointLimit: 30,
+                extraPoints: 6,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.settlingEffects,
+        );
+        final jqkHand = const [
+          PlayingCard(id: 'ult_j', suit: CardSuit.spade, rank: CardRank.jack),
+          PlayingCard(id: 'ult_q', suit: CardSuit.heart, rank: CardRank.queen),
+          PlayingCard(id: 'ult_k', suit: CardSuit.diamond, rank: CardRank.king),
+        ];
+        final players = [...base.players];
+        players[0] = players[0].copyWith(hand: jqkHand, hp: 10);
+        final state = base.copyWith(
+          players: players,
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 66,
+              pointLimit: 30,
+              extraPoints: 6,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_sanweimowang_915x412.png',
+          settleDelay: const Duration(milliseconds: 900),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (7的解放 21×2 → 42) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_qidejiefang',
+          seatIndex: 2,
+          playerId: 'ai_2',
+          playerName: '卡兹戴尔巫师',
+          timing: TriggerTiming.settlement,
+          sourceName: '7的解放',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDeJieFang,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '点数翻倍（21 → 42）',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +3',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 2,
+              playerId: 'ai_2',
+              scoreBadgeText: '×2',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 42,
+                pointLimit: 21,
+                extraPoints: 3,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.settlingEffects,
+        );
+        final sevensHand = const [
+          PlayingCard(id: 'ult_7a', suit: CardSuit.heart, rank: CardRank.seven),
+          PlayingCard(
+            id: 'ult_7b',
+            suit: CardSuit.spade,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(id: 'ult_7c', suit: CardSuit.club, rank: CardRank.seven),
+        ];
+        final players = [...base.players];
+        players[2] = players[2].copyWith(hand: sevensHand);
+        final state = base.copyWith(
+          players: players,
+          activePointerSeatIndex: 2,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'ai_2': VisualSeatSnapshot(
+              currentPoints: 42,
+              pointLimit: 21,
+              extraPoints: 3,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_qidejiefang_915x412.png',
+          settleDelay: const Duration(milliseconds: 900),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (末位之金 15/15 → +10) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_moweizhijin',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '末位之金',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.moWeiZhiJin,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '本轮额外点数 +10',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              extraDelta: 10,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 34,
+                pointLimit: 36,
+                extraPoints: 16,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 15,
+          phase: GamePhase.settlingEffects,
+        );
+        final state = base.copyWith(
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 34,
+              pointLimit: 36,
+              extraPoints: 16,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_moweizhijin_915x412.png',
+          settleDelay: const Duration(milliseconds: 900),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (“集群” ♥ 同花 → +6/+4金) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_jiqun',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '“集群”',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.jiQun,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '本轮额外点数 +6',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +4',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              extraDelta: 6,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 20,
+                pointLimit: 24,
+                extraPoints: 12,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.settlingEffects,
+        );
+        final heartsHand = const [
+          PlayingCard(id: 'ult_h1', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(id: 'ult_h2', suit: CardSuit.heart, rank: CardRank.five),
+          PlayingCard(id: 'ult_h3', suit: CardSuit.heart, rank: CardRank.five),
+          PlayingCard(
+            id: 'ult_h4',
+            suit: CardSuit.spade,
+            rank: CardRank.six,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ];
+        final players = [...base.players];
+        players[0] = players[0].copyWith(hand: heartsHand);
+        final state = base.copyWith(
+          players: players,
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 20,
+              pointLimit: 24,
+              extraPoints: 12,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_jiqun_915x412.png',
+          settleDelay: const Duration(milliseconds: 720),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (“同化” ♠ 全牌库纯色 → +8) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_tonghua',
+          seatIndex: 1,
+          playerId: 'ai_1',
+          playerName: '塞什卡信使',
+          timing: TriggerTiming.roundStart,
+          sourceName: '“同化”',
+          sourceSubtitle: '轮次开始祝福触发',
+          blessingId: BlessingId.tongHua,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '本轮额外点数 +8',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 1,
+              playerId: 'ai_1',
+              extraDelta: 8,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 0,
+                pointLimit: 25,
+                extraPoints: 8,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 0,
+          phase: GamePhase.resolvingStep,
+        );
+        final spadesDeck = const [
+          PlayingCard(id: 'ult_s1', suit: CardSuit.spade, rank: CardRank.ace),
+          PlayingCard(id: 'ult_s2', suit: CardSuit.spade, rank: CardRank.five),
+          PlayingCard(id: 'ult_s3', suit: CardSuit.spade, rank: CardRank.seven),
+          PlayingCard(id: 'ult_s4', suit: CardSuit.spade, rank: CardRank.ten),
+        ];
+        final players = [...base.players];
+        players[1] = players[1].copyWith(
+          permanentDeck: spadesDeck,
+          drawPile: spadesDeck,
+        );
+        final state = base.copyWith(
+          players: players,
+          activePointerSeatIndex: 1,
+          activePlaybackEvent: ev,
+          playbackSeatSnapshots: const {
+            'ai_1': VisualSeatSnapshot(
+              currentPoints: 0,
+              pointLimit: 25,
+              extraPoints: 8,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_tonghua_915x412.png',
+          settleDelay: const Duration(milliseconds: 720),
         );
       },
     );

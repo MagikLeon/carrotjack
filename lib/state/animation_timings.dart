@@ -1,4 +1,6 @@
 import '../engine/config/game_balance_config.dart';
+import '../engine/models/blessing_model.dart';
+import '../engine/models/trigger_event.dart';
 
 export '../engine/config/game_balance_config.dart' show AnimationSpeed;
 
@@ -16,6 +18,7 @@ abstract final class MatchAnimationTimings {
   static const int destroyWaitMarginMs = 30;
   static const int pointerTurnWaitMarginMs = 20;
   static const int winnerSweepWaitMarginMs = 30;
+  static const int ultimateWaitMarginMs = 30;
 
   // Core UI animation base durations at 1x (ms).
   static const int dealFlightBaseMs = 270;
@@ -27,6 +30,38 @@ abstract final class MatchAnimationTimings {
   static const int pointerTurnBaseMs = 280;
   static const int bustFeedbackBaseMs = 260;
   static const int winnerSweepBaseMs = 560;
+  static const int ultimateBannerBaseMs = 1380;
+  static const int ultimateQuickBannerBaseMs = 1120;
+
+  /// Returns whether [blessingId] has a dedicated signature ultimate banner.
+  static bool isUltimateBlessing(BlessingId? blessingId) =>
+      blessingId == BlessingId.sanWeiMoWang ||
+      blessingId == BlessingId.qiDeJieFang ||
+      blessingId == BlessingId.moWeiZhiJin ||
+      blessingId == BlessingId.jiQun ||
+      blessingId == BlessingId.tongHua;
+
+  /// Returns the 1x base duration (ms) for an ultimate [event], or `null` when
+  /// [event] should play as a standard trigger card (e.g. busted 集群 gold-only).
+  static int? ultimateBannerBaseMsForEvent(TriggerEvent? event) {
+    if (event == null) return null;
+    return switch (event.blessingId) {
+      BlessingId.sanWeiMoWang ||
+      BlessingId.qiDeJieFang ||
+      BlessingId.moWeiZhiJin =>
+        ultimateBannerBaseMs,
+      BlessingId.tongHua => ultimateQuickBannerBaseMs,
+      BlessingId.jiQun =>
+        event.effects.any((e) => e.icon == TriggerEffectIcon.extraUp)
+            ? ultimateQuickBannerBaseMs
+            : null,
+      _ => null,
+    };
+  }
+
+  /// Returns whether [event] should play a signature ultimate banner.
+  static bool isUltimateEvent(TriggerEvent? event) =>
+      ultimateBannerBaseMsForEvent(event) != null;
 
   // Controller pacing / event hold base durations at 1x (ms).
   static const int settlementEmptyBeatBaseMs = 240;
@@ -104,6 +139,27 @@ abstract final class MatchAnimationTimings {
   static Duration winnerSweepAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: winnerSweepAnimMs(speed));
 
+  static int ultimateBannerAnimMs(AnimationSpeed speed) =>
+      scaleMs(ultimateBannerBaseMs, speed);
+
+  static Duration ultimateBannerAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: ultimateBannerAnimMs(speed));
+
+  static int ultimateBannerAnimMsForEvent(
+    TriggerEvent event,
+    AnimationSpeed speed,
+  ) =>
+      scaleMs(
+        ultimateBannerBaseMsForEvent(event) ?? ultimateBannerBaseMs,
+        speed,
+      );
+
+  static Duration ultimateBannerAnimDurationForEvent(
+    TriggerEvent event,
+    AnimationSpeed speed,
+  ) =>
+      Duration(milliseconds: ultimateBannerAnimMsForEvent(event, speed));
+
   // --- Controller wait durations (UI anim + unscaled safety margin) ---
   static int dealFlightWaitMs(AnimationSpeed speed) =>
       dealFlightAnimMs(speed) + flightWaitMarginMs;
@@ -134,6 +190,18 @@ abstract final class MatchAnimationTimings {
 
   static Duration pointerTurnWaitDuration(AnimationSpeed speed) =>
       Duration(milliseconds: pointerTurnWaitMs(speed));
+
+  static int ultimateBannerWaitMs(AnimationSpeed speed) =>
+      ultimateBannerAnimMs(speed) + ultimateWaitMarginMs;
+
+  static Duration ultimateBannerWaitDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: ultimateBannerWaitMs(speed));
+
+  static int ultimateBannerWaitMsForEvent(
+    TriggerEvent event,
+    AnimationSpeed speed,
+  ) =>
+      ultimateBannerAnimMsForEvent(event, speed) + ultimateWaitMarginMs;
 
   // --- Controller pacing / event hold durations (uniform across all seats) ---
   static int settlementEmptyBeatMs(AnimationSpeed speed) =>

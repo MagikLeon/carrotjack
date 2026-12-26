@@ -1,34 +1,66 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../audio/sound_service.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/catalog/pack_catalog.dart';
 import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
+import '../../engine/models/trigger_event.dart';
+import '../../state/animation_timings.dart';
+import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/blessing_badge.dart';
 import '../widgets/playing_card_widget.dart';
+import '../widgets/ultimate_vfx_overlay.dart';
 import '../widgets/wushu_icon.dart';
 
-class CodexScreen extends StatefulWidget {
+class CodexScreen extends ConsumerStatefulWidget {
   const CodexScreen({super.key});
 
   @override
-  State<CodexScreen> createState() => _CodexScreenState();
+  ConsumerState<CodexScreen> createState() => _CodexScreenState();
 }
 
-class _CodexScreenState extends State<CodexScreen> {
+class _CodexScreenState extends ConsumerState<CodexScreen> {
   int _tab = 0; // 0: 祝福(55), 1: 卡包与变化(11), 2: 附术(4)
   BlessingArchetype? _selectedArchetype;
   String _query = '';
+  TriggerEvent? _previewEvent;
+  int _previewSeq = 0;
+
+  void _playUltimatePreview(BlessingId id) {
+    final ev = UltimateVfxOverlay.previewEventFor(id, seq: ++_previewSeq);
+    if (ev == null) return;
+    final settings = ref.read(appSettingsProvider);
+    if (settings.hapticsEnabled) {
+      if (id == BlessingId.sanWeiMoWang || id == BlessingId.moWeiZhiJin) {
+        HapticFeedback.heavyImpact();
+      } else {
+        HapticFeedback.mediumImpact();
+      }
+    }
+    if (settings.sfxEnabled) {
+      final sfx = GameSfx.forUltimateBlessing(id) ?? GameSfx.blessingTrigger;
+      unawaited(SoundService.instance.play(sfx, enabled: true));
+    }
+    setState(() => _previewEvent = ev);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final animationSpeed = ref.watch(appSettingsProvider).animationSpeed;
     return Scaffold(
       body: EndfieldGridBackground(
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            child: Column(
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Column(
               children: [
                 // Header (YHMX flat editorial header with yellow active underline tabs)
                 Row(
@@ -130,6 +162,30 @@ class _CodexScreenState extends State<CodexScreen> {
               ],
             ),
           ),
+              if (_previewEvent != null)
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const Key('codex_preview_dismiss_barrier'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _previewEvent = null),
+                    child: UltimateVfxOverlay(
+                      event: _previewEvent,
+                      animationSpeed: animationSpeed,
+                      resolvedSuit: _previewEvent?.blessingId != null
+                          ? UltimateVfxOverlay.previewSuitFor(
+                              _previewEvent!.blessingId!,
+                            )
+                          : null,
+                      onCompleted: () {
+                        if (mounted) {
+                          setState(() => _previewEvent = null);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -211,8 +267,15 @@ class _CodexScreenState extends State<CodexScreen> {
         itemBuilder: (ctx, idx) {
           final def = list[idx];
           final color = EndfieldColors.archetypeColor(def.archetype);
+          final hasUltimateVfx = MatchAnimationTimings.isUltimateBlessing(def.id);
           return GestureDetector(
-            onTap: () => showBlessingDetailDialog(ctx, def),
+            onTap: () => showBlessingDetailDialog(
+              ctx,
+              def,
+              onPreviewUltimate: hasUltimateVfx
+                  ? () => _playUltimatePreview(def.id)
+                  : null,
+            ),
             child: Container(
               decoration: BoxDecoration(
                 color: def.isSlotlessExtra ? EndfieldColors.dialDark : Colors.white,
@@ -260,6 +323,24 @@ class _CodexScreenState extends State<CodexScreen> {
                                 ),
                               ),
                             ),
+                            if (hasUltimateVfx) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                color: EndfieldColors.yellow,
+                                child: const Text(
+                                  '动效',
+                                  style: TextStyle(
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 5,

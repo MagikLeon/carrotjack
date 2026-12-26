@@ -89,6 +89,7 @@ void showBlessingDetailDialog(
   BuildContext context,
   BlessingDef def, {
   OwnedBlessing? owned,
+  VoidCallback? onPreviewUltimate,
 }) {
   final color = EndfieldColors.archetypeColor(def.archetype);
   showDialog<void>(
@@ -174,6 +175,22 @@ void showBlessingDetailDialog(
                             ),
                           ),
                         ),
+                        if (onPreviewUltimate != null) ...[
+                          const SizedBox(width: 8),
+                          EndfieldButton(
+                            key: const Key('codex_preview_ultimate_button'),
+                            label: '试看动效',
+                            icon: Icons.play_arrow_rounded,
+                            compact: true,
+                            backgroundColor: EndfieldColors.yellow,
+                            foregroundColor: EndfieldColors.ink,
+                            borderColor: EndfieldColors.ink,
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              onPreviewUltimate();
+                            },
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),

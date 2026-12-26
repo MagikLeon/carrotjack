@@ -27,6 +27,7 @@
   - **牌桌浮层（分层半透明：底 `58%` + `1.2px` 边框 `72%` + 前景 `92%`，浅色字带微阴影以透出下方牌面）**：`爆牌`（`magenta` 底 / `ink` 框 / 白字）；`停牌`（`ink` 底 / `yellow` 框与字）；`抽牌`（`yellow` 底 / `ink` 框与字）；`已决策`（`emerald` 底 / `ink` 框 / 白字，与右栏绿色语义一致）；`已淘汰` 仅在中心表盘显示（`#232930` 底 / `dialRule` 框 / `dialMuted` 字）。
   - **右侧成员栏（`16%` 淡色无框底，色相向牌桌靠拢）**：`爆牌`（`magenta` / `magenta`）；`停牌`（`ink` / `ink`）；`抽牌`（`yellowDark` / `ink`）；`已决策`（`emerald` / `emerald`）；`已淘汰`（`#232930` / `#232930`，随行透明度 `0.45`）；`决策中`（`textSecondary` / `textSecondary`）。
 - **图标资源**：祝福、卡包、变化效果、附术图标一律通过 `lib/ui/widgets/wushu_icon.dart` 加载本地打包 `.webp`，不引入外网图床。
+  - **通用官方单色剪影（花色 & 附术）**：`assets/icons/changes/` 下不仅有变化效果图标（`toSeven` / `toAce` / `deleteCard`），还内置了**全套 4 花色（`spade` / `heart` / `diamond` / `club`）与 4 附术（`gold` / `kingdom` / `multicolor` / `retrospect`）官方单色剪影**；`wushu_icon.dart` 提供通用的去黑影任意着色组件 **`ChangeGlyphIcon.suit(suit, size:, color:)`** 与 **`ChangeGlyphIcon.enchantment(enchantment, size:, color:)`**。凡在徽章、角标、动效横幅等处展示花色或附术符号，优先复用该组件替代系统 Unicode 字符（`♠/♥/♦/♣`）以保持官方视觉统一并避免安卓跨机型字形与边距漂移。
 - **触控与音效**：高频操作配轻量震动与 `SoundService` 音效（详见 `lib/state/match_controller.dart`），对局顶栏保留一键静音图标。
 
 ## 3. 明确否决的设计禁区

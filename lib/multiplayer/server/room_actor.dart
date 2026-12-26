@@ -6,6 +6,7 @@ import '../../engine/ai/ai_strategy.dart';
 import '../../engine/config/game_balance_config.dart';
 import '../../engine/game_actions.dart';
 import '../../engine/game_engine.dart';
+import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
@@ -527,6 +528,16 @@ class RoomActor {
   /// Mirrors `MatchController._durationMsForEvent` so server step pacing stays
   /// synchronized with client playback even when many blessings chain together.
   int _clientEventDurationMs(TriggerEvent ev) {
+    if (ev.blessingId == BlessingId.sanWeiMoWang ||
+        ev.blessingId == BlessingId.qiDeJieFang ||
+        ev.blessingId == BlessingId.moWeiZhiJin) {
+      return _scaleBeatMs(1380) + 30;
+    }
+    if (ev.blessingId == BlessingId.tongHua ||
+        (ev.blessingId == BlessingId.jiQun &&
+            ev.effects.any((e) => e.icon == TriggerEffectIcon.extraUp))) {
+      return _scaleBeatMs(1120) + 30;
+    }
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom)) {

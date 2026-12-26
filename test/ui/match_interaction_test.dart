@@ -11,6 +11,7 @@ import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/main.dart';
 import 'package:carrotjack/state/animation_timings.dart';
 import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/ui/screens/codex_screen.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
 import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
@@ -18,6 +19,7 @@ import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
+import 'package:carrotjack/ui/widgets/ultimate_vfx_overlay.dart';
 import 'package:carrotjack/ui/widgets/wushu_icon.dart';
 
 class _FixedMatchController extends MatchController {
@@ -1994,6 +1996,376 @@ void main() {
           'https://github.com/MagikLeon/carrotjack/releases/latest',
         );
         expect(find.textContaining('已复制最新版下载页链接'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('UltimateVfxOverlay & signature ultimate timings', () {
+    test('MatchAnimationTimings registers all 5 ultimates with two-tier durations & busted 集群 guard', () {
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.sanWeiMoWang), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeJieFang), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.moWeiZhiJin), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.jiQun), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.tongHua), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.baoJun), isFalse);
+      expect(MatchAnimationTimings.isUltimateBlessing(null), isFalse);
+
+      final goldCapEv = UltimateVfxOverlay.previewEventFor(BlessingId.moWeiZhiJin)!;
+      final clusterEv = UltimateVfxOverlay.previewEventFor(BlessingId.jiQun)!;
+      final assimilationEv = UltimateVfxOverlay.previewEventFor(BlessingId.tongHua)!;
+      const bustedClusterEv = TriggerEvent(
+        id: 'ev_busted_cluster',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.settlement,
+        sourceName: '“集群”',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.jiQun,
+        effects: [
+          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +4'),
+        ],
+      );
+
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(goldCapEv),
+        MatchAnimationTimings.ultimateBannerBaseMs,
+      );
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(clusterEv),
+        MatchAnimationTimings.ultimateQuickBannerBaseMs,
+      );
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(assimilationEv),
+        MatchAnimationTimings.ultimateQuickBannerBaseMs,
+      );
+      expect(MatchAnimationTimings.isUltimateEvent(bustedClusterEv), isFalse);
+
+      expect(
+        MatchAnimationTimings.ultimateBannerWaitMsForEvent(
+          clusterEv,
+          AnimationSpeed.fast,
+        ),
+        MatchAnimationTimings.ultimateBannerAnimMsForEvent(
+              clusterEv,
+              AnimationSpeed.fast,
+            ) +
+            MatchAnimationTimings.ultimateWaitMarginMs,
+      );
+    });
+
+    testWidgets(
+      'renders 末位之金, 集群, and 同化 banners cleanly and skips busted gold-only 集群',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: UltimateVfxOverlay.previewEventFor(BlessingId.moWeiZhiJin),
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('末位之金'), findsOneWidget);
+        expect(find.text('LIMIT 15/15 // GOLD'), findsOneWidget);
+        expect(find.text('15/15'), findsOneWidget);
+        expect(find.text('+10'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: UltimateVfxOverlay.previewEventFor(BlessingId.jiQun),
+                  resolvedSuit: CardSuit.heart,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('“集群”'), findsOneWidget);
+        expect(find.text('CLUSTER // HEART'), findsOneWidget);
+        expect(find.byType(ChangeGlyphIcon), findsNWidgets(3));
+        expect(find.text('+6'), findsOneWidget);
+        expect(find.text('+4'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: UltimateVfxOverlay.previewEventFor(BlessingId.tongHua),
+                  resolvedSuit: CardSuit.spade,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('“同化”'), findsOneWidget);
+        expect(find.text('ASSIMILATE // SPADE'), findsOneWidget);
+        expect(find.byType(ChangeGlyphIcon), findsOneWidget);
+        expect(find.text('100%'), findsOneWidget);
+        expect(find.text('+8'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        const bustedCluster = TriggerEvent(
+          id: 'ev_busted_cluster_ui',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '“集群”',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.jiQun,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +4'),
+          ],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: bustedCluster,
+                  resolvedSuit: CardSuit.heart,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('“集群”'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'renders 三位魔王 & 7的解放 banners cleanly on compact 800x360 and ignores non-ultimate events',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const crownEvent = TriggerEvent(
+          id: 'ev_ult_crown',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '三位魔王',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.sanWeiMoWang,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '当前点数变为 66',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.hp,
+              label: '恢复 2 萝卜点',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: crownEvent,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('三位魔王'), findsOneWidget);
+        expect(find.text('OVERRIDE // 066'), findsOneWidget);
+        expect(find.text('66'), findsOneWidget);
+        expect(find.text('+2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        const liberationEvent = TriggerEvent(
+          id: 'ev_ult_liberation',
+          seatIndex: 2,
+          playerId: 'ai_2',
+          playerName: '卡兹戴尔巫师',
+          timing: TriggerTiming.settlement,
+          sourceName: '7的解放',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDeJieFang,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '点数翻倍（21 → 42）',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: '巫术金块 +3',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: liberationEvent,
+                  animationSpeed: AnimationSpeed.fast,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('7的解放'), findsOneWidget);
+        expect(find.text('SYNC 21 // ×2'), findsOneWidget);
+        expect(find.text('42'), findsOneWidget);
+        expect(find.text('+3'), findsOneWidget);
+        expect(find.text('卡兹戴尔巫师'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        const regularEvent = TriggerEvent(
+          id: 'ev_regular_baojun',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '暴君',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.baoJun,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +10',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: regularEvent,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('三位魔王'), findsNothing);
+        expect(find.text('7的解放'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'CodexScreen shows 动效 badge and previews 三位魔王 & 7的解放 ultimate banners cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const CodexScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Non-ultimate blessing (众魂) should not show the ultimate preview button
+        await tester.tap(find.text('众魂'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsNothing);
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Search for 三位魔王, verify 动效 badge & preview playback
+        await tester.enterText(find.byType(TextField), '三位魔王');
+        await tester.pump();
+        expect(find.text('动效'), findsOneWidget);
+
+        await tester.tap(find.text('三位魔王').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('codex_preview_ultimate_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 850));
+        expect(find.text('OVERRIDE // 066'), findsOneWidget);
+        expect(find.text('图鉴预览'), findsOneWidget);
+
+        // Finishes and clears cleanly after 1x duration (~1380ms)
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
+        expect(find.text('OVERRIDE // 066'), findsNothing);
+
+        // Search for 7的解放 and verify its preview plays and clears
+        await tester.enterText(find.byType(TextField), '7的解放');
+        await tester.pump();
+        await tester.tap(find.text('7的解放').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const Key('codex_preview_ultimate_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('SYNC 21 // ×2'), findsOneWidget);
+        expect(find.text('42'), findsOneWidget);
+
+        // Tapping another card during preview dismisses the preview instead of opening a dialog on top
+        await tester.tap(find.byKey(const Key('codex_preview_dismiss_barrier')));
+        await tester.pump();
+        expect(find.text('SYNC 21 // ×2'), findsNothing);
+        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

@@ -23,6 +23,7 @@ import '../widgets/phase_countdown_chip.dart';
 import '../widgets/player_info_dialog.dart';
 import '../widgets/settlement_overlay.dart';
 import '../widgets/tabletop_board.dart';
+import '../widgets/ultimate_vfx_overlay.dart';
 import '../widgets/wushu_icon.dart';
 import 'codex_screen.dart';
 import 'rules_settings_screen.dart';
@@ -370,14 +371,29 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // LEFT: Full-bleed 4-Sided Tabletop (zero overlap!)
+                              // LEFT: Full-bleed 4-Sided Tabletop + decoupled Ultimate Cut-in Banner Overlay
                               Expanded(
-                                child: TabletopBoard(
-                                  gameState: state,
-                                  animationSpeed: animationSpeed,
-                                  localSeatIndex: viewState.localSeatIndex,
-                                  localPlayerId: viewState.localPlayerId,
-                                  showDialHpBadge: settings.showDialHpBadge,
+                                child: Stack(
+                                  children: [
+                                    TabletopBoard(
+                                      gameState: state,
+                                      animationSpeed: animationSpeed,
+                                      localSeatIndex: viewState.localSeatIndex,
+                                      localPlayerId: viewState.localPlayerId,
+                                      showDialHpBadge: settings.showDialHpBadge,
+                                    ),
+                                    Positioned.fill(
+                                      child: UltimateVfxOverlay(
+                                        event: state.activePlaybackEvent,
+                                        animationSpeed: animationSpeed,
+                                        resolvedSuit: UltimateVfxOverlay
+                                            .resolveSuitForEvent(
+                                          state.activePlaybackEvent,
+                                          state.players,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               SizedBox(width: 8 * uiScale),
