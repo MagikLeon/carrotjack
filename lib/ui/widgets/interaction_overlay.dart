@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
@@ -143,8 +144,20 @@ class InteractionOverlay extends StatelessWidget {
       case PendingInteractionKind.retrospectDiscard:
         final card = interaction.cardCandidates.first;
         final limit = player.pointLimit(gameState.config.defaultPointLimit);
+        final caiJunDrop =
+            player.hasBlessing(BlessingId.caiJun) && player.hand.length >= 3
+                ? player.hand.first
+                : null;
+        final keepHand = caiJunDrop != null
+            ? [...player.hand.sublist(1), card]
+            : [...player.hand, card];
         final sim = ScoreCalculator.evaluate(
-          hand: [...player.hand, card],
+          hand: keepHand,
+          pointLimit: limit,
+          pointAdjustment: player.roundPointAdjustment,
+        );
+        final discardSim = ScoreCalculator.evaluate(
+          hand: player.hand,
           pointLimit: limit,
           pointAdjustment: player.roundPointAdjustment,
         );
@@ -169,6 +182,28 @@ class InteractionOverlay extends StatelessWidget {
                         : EndfieldColors.emerald,
                   ),
                 ),
+                if (caiJunDrop != null) ...[
+                  SizedBox(height: 4 * s),
+                  Text(
+                    '（裁军将弃置首张手牌 ${caiJunDrop.suit.symbol}${caiJunDrop.displayLabel}）',
+                    style: TextStyle(
+                      fontSize: 11 * s,
+                      fontWeight: FontWeight.w700,
+                      color: EndfieldColors.textSecondary,
+                    ),
+                  ),
+                ],
+                if (discardSim.isBusted) ...[
+                  SizedBox(height: 4 * s),
+                  Text(
+                    '若丢弃：当前点数 ${discardSim.currentPoints} / $limit（仍将触发爆牌！）',
+                    style: TextStyle(
+                      fontSize: 11.5 * s,
+                      fontWeight: FontWeight.w800,
+                      color: EndfieldColors.magenta,
+                    ),
+                  ),
+                ],
                 SizedBox(height: 14 * s),
                 Row(
                   children: [

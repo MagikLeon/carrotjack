@@ -910,6 +910,220 @@ void main() {
       expect(revealPass.card.id, 'pc_stage');
     });
 
+    test('回溯 triggers all on-draw blessings before decision, defers 裁军/scoring/bust to keep, and never double-triggers', () {
+      const h1 = PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.two);
+      const h2 = PlayingCard(id: 'h2', suit: CardSuit.spade, rank: CardRank.three);
+      const h3 = PlayingCard(id: 'h3', suit: CardSuit.diamond, rank: CardRank.four);
+      const retroHeartSix = PlayingCard(
+        id: 'rc_h6',
+        suit: CardSuit.heart,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const filler = PlayingCard(id: 'f1', suit: CardSuit.club, rank: CardRank.two);
+
+      GameState makeRetroState({required List<OwnedBlessing> blessings}) =>
+          GameState(
+            config: GameBalanceConfig.standard,
+            aiDifficulty: AiDifficulty.normal,
+            roundNumber: 1,
+            stepNumber: 2,
+            startingPlayerIndex: 0,
+            activePointerSeatIndex: 0,
+            phase: GamePhase.resolvingStep,
+            revealDrawQueue: const [0],
+            players: [
+              PlayerState(
+                id: 'human',
+                name: '管理员',
+                seatIndex: 0,
+                seatType: SeatType.human,
+                hp: 10,
+                gold: 0,
+                permanentDeck: const [h1, h2, h3, retroHeartSix, filler],
+                drawPile: const [retroHeartSix, filler],
+                hand: const [h1, h2, h3],
+                blessings: blessings,
+              ),
+              const PlayerState(
+                id: 'ai_1',
+                name: 'AI1',
+                seatIndex: 1,
+                seatType: SeatType.ai,
+                hp: 10,
+                gold: 0,
+                permanentDeck: [filler],
+                drawPile: [filler],
+                blessings: [],
+              ),
+            ],
+          );
+
+      // Case A: Draw 回溯 ♥6 with 换血 + 绯色之形 + 忌惮 + 裁军 -> discard keeps blessings & does NOT trigger 裁军
+      final engineDiscard = GameEngine.fromState(
+        makeRetroState(
+          blessings: const [
+            OwnedBlessing(id: BlessingId.huanXue),
+            OwnedBlessing(id: BlessingId.feiSeZhiXing),
+            OwnedBlessing(id: BlessingId.jiDan),
+            OwnedBlessing(id: BlessingId.caiJun),
+          ],
+        ),
+        seed: 11,
+      );
+      final afterDraw = engineDiscard.dispatch(const AdvanceStepRevealAction());
+      final pAfterDraw = afterDraw.humanPlayer;
+      // Card is still unseated (not in hand) and 裁军 has NOT dropped h1 yet
+      expect(pAfterDraw.hand.map((c) => c.id), ['h1', 'h2', 'h3']);
+      expect(pAfterDraw.currentInteraction?.kind, PendingInteractionKind.retrospectDiscard);
+      // 换血 mutated ♥6 -> ♥5 in permanentDeck AND in pending interaction candidate
+      expect(pAfterDraw.currentInteraction?.cardCandidates.first.effectiveValue, 5);
+      expect(
+        pAfterDraw.permanentDeck.firstWhere((c) => c.id == 'rc_h6').effectiveValue,
+        5,
+      );
+      // 忌惮 (+2 all) + 绯色之形 (+1 heart) already applied before modal!
+      expect(pAfterDraw.roundLimitBonus, 3);
+      expect(afterDraw.players[1].roundLimitBonus, 2);
+      // Events order: cardDraw preview first, then 换血 (with mutation & 0 scoreDelta), 忌惮, 绯色之形
+      expect(afterDraw.lastDispatchEvents.first.timing, TriggerTiming.cardDraw);
+      final hxEv = afterDraw.lastDispatchEvents
+          .firstWhere((e) => e.blessingId == BlessingId.huanXue);
+      expect(hxEv.cardMutations.length, 1);
+      expect(hxEv.cardMutations.first.before.effectiveValue, 6);
+      expect(hxEv.cardMutations.first.after.effectiveValue, 5);
+      expect(hxEv.seatDeltas.first.scoreDelta, 0);
+
+      final afterDiscard = engineDiscard.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: true),
+      );
+      // Discarding preserves 3-card hand untouched (裁军 did NOT fire) & preserves all draw blessings
+      expect(afterDiscard.humanPlayer.hand.map((c) => c.id), ['h1', 'h2', 'h3']);
+      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), ['rc_h6']);
+      expect(afterDiscard.humanPlayer.roundLimitBonus, 3);
+      expect(afterDiscard.humanPlayer.busted, isFalse);
+
+      // Case B: Keep -> seats mutated ♥5, triggers 裁军 (drops h1), does NOT double-trigger 换血/忌惮/绯色之形
+      final engineKeep = GameEngine.fromState(
+        makeRetroState(
+          blessings: const [
+            OwnedBlessing(id: BlessingId.huanXue),
+            OwnedBlessing(id: BlessingId.feiSeZhiXing),
+            OwnedBlessing(id: BlessingId.jiDan),
+            OwnedBlessing(id: BlessingId.caiJun),
+          ],
+        ),
+        seed: 11,
+      );
+      engineKeep.dispatch(const AdvanceStepRevealAction());
+      final afterKeep = engineKeep.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: false),
+      );
+      expect(afterKeep.humanPlayer.hand.map((c) => c.id), ['h2', 'h3', 'rc_h6']);
+      expect(afterKeep.humanPlayer.hand.last.effectiveValue, 5);
+      expect(afterKeep.humanPlayer.discardedThisRound.map((c) => c.id), ['h1']);
+      // No double trigger: limit bonus stays +3 (not +6), ♥5 stays 5 (not 4)
+      expect(afterKeep.humanPlayer.roundLimitBonus, 3);
+      expect(afterKeep.players[1].roundLimitBonus, 2);
+      expect(
+        afterKeep.lastDispatchEvents.any((e) => e.blessingId == BlessingId.caiJun),
+        isTrue,
+      );
+      expect(
+        afterKeep.lastDispatchEvents.any((e) => e.blessingId == BlessingId.huanXue),
+        isFalse,
+      );
+    });
+
+    test('回溯 triggers 列王 when unseated and evaluates bust after discard if 虚张声势 lowers limit below hand', () {
+      const faceK = PlayingCard(id: 'fk', suit: CardSuit.spade, rank: CardRank.king);
+      const retroQ = PlayingCard(
+        id: 'rq',
+        suit: CardSuit.heart,
+        rank: CardRank.queen,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const nineA = PlayingCard(id: 'n9a', suit: CardSuit.spade, rank: CardRank.nine);
+      const nineB = PlayingCard(id: 'n9b', suit: CardSuit.club, rank: CardRank.nine);
+      const filler = PlayingCard(id: 'f2', suit: CardSuit.diamond, rank: CardRank.two);
+
+      // 1. 列王 triggers on unseated face-card 回溯 draw even if player discards it
+      final lieWangEngine = GameEngine.fromState(
+        GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 1,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          revealDrawQueue: const [0],
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [faceK, retroQ, filler],
+              drawPile: [retroQ, filler],
+              hand: [faceK],
+              blessings: [OwnedBlessing(id: BlessingId.lieWang)],
+            ),
+          ],
+        ),
+        seed: 5,
+      );
+      final lwDraw = lieWangEngine.dispatch(const AdvanceStepRevealAction());
+      expect(lwDraw.humanPlayer.roundLimitBonus, 3);
+      expect(lwDraw.humanPlayer.gold, 1);
+      expect(lwDraw.humanPlayer.lieWangTriggersThisRound, 1);
+      final lwDiscard = lieWangEngine.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: true),
+      );
+      expect(lwDiscard.humanPlayer.roundLimitBonus, 3);
+      expect(lwDiscard.humanPlayer.gold, 1);
+
+      // 2. 虚张声势 (-5 limit on draw): hand is 18/21 -> limit drops to 16; not busted until decision,
+      //    and discarding still evaluates bust (18 > 16)
+      final xzsEngine = GameEngine.fromState(
+        GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 1,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          revealDrawQueue: const [0],
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [nineA, nineB, retroQ, filler],
+              drawPile: [retroQ, filler],
+              hand: [nineA, nineB],
+              blessings: [OwnedBlessing(id: BlessingId.xuZhangShengShi)],
+            ),
+          ],
+        ),
+        seed: 5,
+      );
+      final xzsDraw = xzsEngine.dispatch(const AdvanceStepRevealAction());
+      expect(xzsDraw.humanPlayer.roundLimitBonus, -5);
+      expect(xzsDraw.humanPlayer.busted, isFalse);
+      final xzsDiscard = xzsEngine.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: true),
+      );
+      expect(xzsDiscard.humanPlayer.busted, isTrue);
+      expect(xzsDiscard.humanPlayer.stood, isTrue);
+    });
+
     test('Settlement 3-stage pipeline isolates hand mutations, scoring, and deck buffs (7的膨胀, 众魂 & 联姻)', () {
       // Case A: 众魂 runs in Stage 3 after Stage 2 scoring, so random 多彩 never triggers 集群 or inflates 花车游行
       const mixedHand = [

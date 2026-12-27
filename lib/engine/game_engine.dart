@@ -446,6 +446,7 @@ class GameEngine {
     String actionLabel = '抽牌',
   }) {
     // Stage 2: On-card-revealed hooks (drawn from drawPile, before entering hand/scoring, e.g. 附术·回溯)
+    final prevRevealLogCounts = [for (final pl in players) pl.roundLogs.length];
     final revealRes = BlessingEffects.onCardRevealed(
       players: players,
       playerIndex: idx,
@@ -453,6 +454,17 @@ class GameEngine {
       rt: _runtime,
     );
     if (revealRes.intercepted) {
+      for (int i = 0; i < revealRes.players.length; i++) {
+        final pl = revealRes.players[i];
+        final prevCount = prevRevealLogCounts[i];
+        if (pl.roundLogs.length > prevCount) {
+          for (final log in pl.roundLogs.sublist(prevCount)) {
+            stepLogs.add(
+              '[R${_state.roundNumber}·S${_state.stepNumber}] ${pl.name} $log',
+            );
+          }
+        }
+      }
       return revealRes.players;
     }
 
@@ -534,17 +546,31 @@ class GameEngine {
 
     final stepLogs = <String>[];
     if (discard) {
-      all[idx] = all[idx].copyWith(
-        discardedThisRound: [...all[idx].discardedThisRound, card],
-        roundLogs: [...all[idx].roundLogs, '回溯：丢弃了 ${card.suit.symbol}${card.displayLabel}'],
+      final prevLogCounts = [for (final pl in all) pl.roundLogs.length];
+      all = BlessingEffects.completeRetrospectDiscard(
+        players: all,
+        playerIndex: idx,
+        discardedCard: card,
+        rt: _runtime,
       );
       stepLogs.add(
         '[R${_state.roundNumber}·S${_state.stepNumber}] ${all[idx].name} 回溯丢弃 $card',
       );
-      BlessingEffects.emitRetrospectDiscard(all[idx], card, _runtime);
+      for (int i = 0; i < all.length; i++) {
+        final pl = all[i];
+        final prevCount = prevLogCounts[i];
+        if (pl.roundLogs.length > prevCount) {
+          for (final log in pl.roundLogs.sublist(prevCount)) {
+            if (i == idx && log.startsWith('回溯：丢弃了')) continue;
+            stepLogs.add(
+              '[R${_state.roundNumber}·S${_state.stepNumber}] ${pl.name} $log',
+            );
+          }
+        }
+      }
     } else {
       final prevLogCounts = [for (final pl in all) pl.roundLogs.length];
-      all = BlessingEffects.onCardEnteredHand(
+      all = BlessingEffects.completeRetrospectKeep(
         players: all,
         playerIndex: idx,
         drawnCard: card,

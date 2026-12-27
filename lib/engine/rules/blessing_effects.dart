@@ -760,24 +760,98 @@ class BlessingEffects {
     final all = [...players];
     final p = all[playerIndex];
 
-    // 回溯：抽到时可选择丢弃（先发抽牌预览事件让卡牌飞至手牌位，再进入决策）
+    // 回溯：抽出后暂不落座计分/不触发裁军，先发未落座抽牌预览并依次触发所有抽牌祝福，
+    // 待全部动画播完后再由玩家确认保留落座或本轮丢弃。
     if (drawnCard.enchantment == CardEnchantment.retrospect) {
+      final previousHand = p.hand;
+      final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
+      emitRetrospectDrawPreview(p, drawnCard, rt);
+
+      final blessingRes = _applyOnDrawBlessings(
+        players: all,
+        playerIndex: playerIndex,
+        drawnCard: drawnCard,
+        previousHand: previousHand,
+        previousLastCard: previousLastCard,
+        rt: rt,
+        cardInHand: false,
+      );
+      final afterBlessings = blessingRes.players;
+      final resolvedCard = blessingRes.card;
       final interaction = PendingInteraction(
         id: rt.nextInteractionId(),
         kind: PendingInteractionKind.retrospectDiscard,
         title: '附术·回溯',
         subtitle:
-            '抽到了 ${drawnCard.suit.symbol}${drawnCard.displayLabel}，是否丢弃这张牌？',
-        cardCandidates: [drawnCard],
+            '抽到了 ${resolvedCard.suit.symbol}${resolvedCard.displayLabel}，是否丢弃这张牌？',
+        cardCandidates: [resolvedCard],
       );
-      all[playerIndex] = p.copyWith(
-        pendingInteractions: [...p.pendingInteractions, interaction],
+      afterBlessings[playerIndex] = afterBlessings[playerIndex].copyWith(
+        pendingInteractions: [
+          ...afterBlessings[playerIndex].pendingInteractions,
+          interaction,
+        ],
       );
-      emitRetrospectDrawPreview(all[playerIndex], drawnCard, rt);
-      return (players: all, card: drawnCard, intercepted: true);
+      return (players: afterBlessings, card: resolvedCard, intercepted: true);
     }
 
     return (players: all, card: drawnCard, intercepted: false);
+  }
+
+  /// Seats a previously revealed 「附术·回溯」 card into [playerIndex]'s hand
+  /// after the player chooses to keep it. On-draw blessings already ran during
+  /// [onCardRevealed], so only hand entry (scoring + 裁军), 3-tier bust hooks,
+  /// and 15-card hand-limit auto-stand run here.
+  static List<PlayerState> completeRetrospectKeep({
+    required List<PlayerState> players,
+    required int playerIndex,
+    required PlayingCard drawnCard,
+    required BlessingRuntime rt,
+  }) {
+    final all = [...players];
+    var p = all[playerIndex];
+    p = _enterHandAndEmitDraw(
+      p,
+      drawnCard,
+      rt,
+      drawSourceSubtitle: '回溯保留落座',
+    );
+    p = _evaluateBustHooks(p, rt);
+    if (!p.busted &&
+        !p.hasBlessing(BlessingId.caiJun) &&
+        p.hand.length >= rt.config.defaultHandLimit) {
+      p = p.copyWith(stood: true);
+      p = _appendLog(p, '达到手牌上限，自动停牌');
+    }
+    all[playerIndex] = p;
+    return all;
+  }
+
+  /// Finalizes discarding a 「附术·回溯」 card: moves it to round discards,
+  /// emits the retrospect discard event, and runs 3-tier bust hooks on the
+  /// remaining hand (in case on-draw blessings such as 虚张声势 / 歌利亚 pushed
+  /// the existing hand above the point limit).
+  static List<PlayerState> completeRetrospectDiscard({
+    required List<PlayerState> players,
+    required int playerIndex,
+    required PlayingCard discardedCard,
+    required BlessingRuntime rt,
+  }) {
+    final all = [...players];
+    var p = all[playerIndex].copyWith(
+      discardedThisRound: [
+        ...all[playerIndex].discardedThisRound,
+        discardedCard,
+      ],
+      roundLogs: [
+        ...all[playerIndex].roundLogs,
+        '回溯：丢弃了 ${discardedCard.suit.symbol}${discardedCard.displayLabel}',
+      ],
+    );
+    emitRetrospectDiscard(p, discardedCard, rt);
+    p = _evaluateBustHooks(p, rt);
+    all[playerIndex] = p;
+    return all;
   }
 
   // =========================================================================
@@ -819,7 +893,7 @@ class BlessingEffects {
       previousHand: previousHand,
       previousLastCard: previousLastCard,
       rt: rt,
-    );
+    ).players;
     p = afterBlessings[playerIndex];
 
     // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
@@ -842,8 +916,9 @@ class BlessingEffects {
   static PlayerState _enterHandAndEmitDraw(
     PlayerState player,
     PlayingCard drawnCard,
-    BlessingRuntime rt,
-  ) {
+    BlessingRuntime rt, {
+    String drawSourceSubtitle = '新抽手牌',
+  }) {
     var p = player;
     final prevLimit = p.pointLimit(rt.config.defaultPointLimit);
     final prevScore = ScoreCalculator.evaluate(
@@ -873,7 +948,7 @@ class BlessingEffects {
       player: p,
       timing: TriggerTiming.cardDraw,
       sourceName: '抽牌 ${drawnCard.suit.symbol}${drawnCard.displayLabel}',
-      sourceSubtitle: '新抽手牌',
+      sourceSubtitle: drawSourceSubtitle,
       effects: [
         TriggerEffectItem(
           icon: rawDrawDelta >= 0
@@ -973,14 +1048,16 @@ class BlessingEffects {
     return (player: p, card: card);
   }
 
-  /// Sub-stage 3 of [onCardEnteredHand]: resolves all on-draw blessings in order.
-  static List<PlayerState> _applyOnDrawBlessings({
+  /// Sub-stage 3 of [onCardEnteredHand] (also reused by [onCardRevealed] for
+  /// unseated 「附术·回溯」 draws): resolves all on-draw blessings in order.
+  static ({List<PlayerState> players, PlayingCard card}) _applyOnDrawBlessings({
     required List<PlayerState> players,
     required int playerIndex,
     required PlayingCard drawnCard,
     required List<PlayingCard> previousHand,
     required PlayingCard? previousLastCard,
     required BlessingRuntime rt,
+    bool cardInHand = true,
   }) {
     final all = [...players];
     var p = all[playerIndex];
@@ -1007,10 +1084,19 @@ class BlessingEffects {
           overrideBusted: false,
         );
       } else {
+        final beforeCard = card;
         final handBefore = p.hand;
         card = card.shiftNumberValue(-1);
-        p = _mutateCardById(p, card.id, (c) => c.shiftNumberValue(-1));
+        p = _mutateCardById(
+          p,
+          card.id,
+          (c) => c.shiftNumberValue(-1),
+          mutateHand: cardInHand,
+        );
         p = _appendLog(p, '换血：牌面点数 -1（变为 ${card.displayLabel}）');
+        final mutations = cardInHand
+            ? _diffHandMutations(handBefore, p.hand)
+            : [CardMutationRecord(before: beforeCard, after: card)];
         _emitPlayerEvent(
           rt: rt,
           player: p,
@@ -1018,14 +1104,14 @@ class BlessingEffects {
           sourceName: '换血',
           sourceSubtitle: '巫术祝福效果触发',
           blessingId: BlessingId.huanXue,
-          cardMutations: _diffHandMutations(handBefore, p.hand),
+          cardMutations: mutations,
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.scoreDown,
               label: '该牌点数 -1（变为 ${card.displayLabel}）',
             ),
           ],
-          scoreDelta: -1,
+          scoreDelta: cardInHand ? -1 : 0,
           overrideBusted: false,
         );
       }
@@ -1291,10 +1377,12 @@ class BlessingEffects {
     }
 
     // 12. 列王：抽牌时手牌只有肖像牌 -> 本轮上限 +3、+1 金块（每轮限 3 次）
+    final allFaceCards = cardInHand
+        ? (p.hand.isNotEmpty && p.hand.every((c) => c.isFaceCard))
+        : (card.isFaceCard && previousHand.every((c) => c.isFaceCard));
     if (p.hasBlessing(BlessingId.lieWang) &&
         p.lieWangTriggersThisRound < 3 &&
-        p.hand.isNotEmpty &&
-        p.hand.every((c) => c.isFaceCard)) {
+        allFaceCards) {
       final prevGold = p.gold;
       p = p.copyWith(
         roundLimitBonus: p.roundLimitBonus + 3,
@@ -1519,7 +1607,7 @@ class BlessingEffects {
     }
 
     all[playerIndex] = p;
-    return all;
+    return (players: all, card: card);
   }
 
   /// Sub-stage 4 of [onCardEnteredHand]: 3-tier bust evaluation with an irreversible
