@@ -1,0 +1,569 @@
+import 'dart:async';
+
+import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/game_actions.dart';
+import 'package:carrotjack/engine/game_engine.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
+import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/game_state.dart';
+import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/state/animation_timings.dart';
+import 'package:carrotjack/state/local_match_driver.dart';
+import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/state/match_driver.dart';
+import 'package:carrotjack/state/match_view_state.dart';
+import 'package:carrotjack/state/remote_match_driver.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeMatchDriverHost implements MatchDriverHost {
+  _FakeMatchDriverHost();
+
+  GameState? _state;
+  MatchUiMeta _uiMeta = const MatchUiMeta();
+  final List<GameState?> emittedStates = [];
+  final List<(TriggerEvent, String, bool)> eventFeedbacks = [];
+  int dealFeedbackCalls = 0;
+  int uiClickFeedbackCalls = 0;
+  int restartLocalMatchCalls = 0;
+  int resetUiMetaCalls = 0;
+
+  @override
+  AnimationSpeed localAnimationSpeed = AnimationSpeed.normal;
+
+  @override
+  bool fastAi = false;
+
+  @override
+  GameState? get currentState => _state;
+
+  @override
+  void emitState(GameState? state) {
+    _state = state;
+    emittedStates.add(state);
+  }
+
+  @override
+  MatchUiMeta get uiMeta => _uiMeta;
+
+  @override
+  void updateUiMeta(MatchUiMeta meta) {
+    _uiMeta = meta;
+  }
+
+  @override
+  void resetUiMeta() {
+    resetUiMetaCalls++;
+    _uiMeta = const MatchUiMeta();
+  }
+
+  @override
+  void playEventFeedback(
+    TriggerEvent event, {
+    required String localPlayerId,
+    bool playCardDrawSfx = true,
+  }) {
+    eventFeedbacks.add((event, localPlayerId, playCardDrawSfx));
+  }
+
+  @override
+  void playDealFeedback() {
+    dealFeedbackCalls++;
+  }
+
+  @override
+  void playUiClickFeedback() {
+    uiClickFeedbackCalls++;
+  }
+
+  @override
+  void restartLocalMatch() {
+    restartLocalMatchCalls++;
+  }
+}
+
+TriggerEvent _sampleEvent({
+  required String id,
+  String playerId = 'p0',
+  int seatIndex = 0,
+  TriggerTiming timing = TriggerTiming.drawEffect,
+  BlessingId? blessingId,
+  CardEnchantment? enchantment,
+  String? subjectCardId,
+  PlayingCard? discardedCard,
+  List<String> removedCardIds = const [],
+  List<TriggerSeatDelta> seatDeltas = const [],
+}) {
+  return TriggerEvent(
+    id: id,
+    playerId: playerId,
+    playerName: 'Tester',
+    seatIndex: seatIndex,
+    timing: timing,
+    sourceName: 'Test',
+    sourceSubtitle: 'TEST',
+    effects: const [],
+    blessingId: blessingId,
+    enchantment: enchantment,
+    subjectCardId: subjectCardId,
+    discardedCard: discardedCard,
+    removedCardIds: removedCardIds,
+    seatDeltas: seatDeltas,
+  );
+}
+
+Future<void> _pumpMicrotasks([int cycles = 40]) async {
+  for (int i = 0; i < cycles; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  group('MatchAnimationTimings.eventDurationMs', () {
+    test('maps every event category to its expected scaled wait duration', () {
+      const speed = AnimationSpeed.normal;
+      final ultimate = _sampleEvent(
+        id: 'u1',
+        blessingId: BlessingId.sanWeiMoWang,
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(ultimate, speed: speed),
+        MatchAnimationTimings.ultimateBannerWaitMsForEvent(ultimate, speed),
+      );
+
+      final consumeGold = _sampleEvent(
+        id: 'g1',
+        subjectCardId: 'c1',
+        enchantment: CardEnchantment.gold,
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(consumeGold, speed: speed),
+        MatchAnimationTimings.consumeFlipWaitMs(speed),
+      );
+
+      final discard = _sampleEvent(
+        id: 'd1',
+        discardedCard: const PlayingCard(
+          id: 'c2',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+        ),
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(discard, speed: speed),
+        MatchAnimationTimings.discardWaitMs(speed),
+      );
+
+      final destroy = _sampleEvent(
+        id: 'rm1',
+        removedCardIds: const ['c1', 'c2', 'c3'],
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(destroy, speed: speed),
+        MatchAnimationTimings.destroyTotalWaitMs(3, speed),
+      );
+
+      expect(
+        MatchAnimationTimings.eventDurationMs(
+          _sampleEvent(id: 'draw', timing: TriggerTiming.cardDraw),
+          speed: speed,
+        ),
+        MatchAnimationTimings.dealFlightWaitMs(speed),
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(
+          _sampleEvent(id: 'bp', timing: TriggerTiming.bustPrevention),
+          speed: speed,
+        ),
+        MatchAnimationTimings.bustPreventionHoldMs(speed),
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(
+          _sampleEvent(id: 'b', timing: TriggerTiming.bust),
+          speed: speed,
+        ),
+        MatchAnimationTimings.bustHoldMs(speed),
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(
+          _sampleEvent(id: 'fx', timing: TriggerTiming.settlement),
+          speed: speed,
+        ),
+        MatchAnimationTimings.eventHoldMs(speed),
+      );
+    });
+  });
+
+  group('LocalMatchDriver', () {
+    test('auto-deals step 1 clockwise, plays deal feedback, and suppresses duplicate draw SFX', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 7);
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (_) async {},
+      );
+
+      driver.start();
+      await _pumpMicrotasks();
+
+      expect(driver.isRemote, isFalse);
+      expect(host.uiMeta.localPlayerId, engine.state.humanPlayer.id);
+      expect(host.dealFeedbackCalls, greaterThanOrEqualTo(4));
+      expect(
+        host.eventFeedbacks.every((entry) => entry.$3 == false),
+        isTrue,
+        reason: 'Local driver already plays deal SFX before AdvanceStepRevealAction',
+      );
+      expect(engine.state.phase, GamePhase.stepDecision);
+      expect(engine.state.stepNumber, 2);
+      expect(host.currentState?.activePlaybackEvent, isNull);
+
+      driver.dispose();
+    });
+
+    test('ShopReadyAction flushes unfinished AI shops before advancing to next round', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 13);
+
+      // Drive engine directly into Round 1 shop with all AIs still unready.
+      while (engine.state.phase == GamePhase.resolvingStep &&
+          engine.state.revealDrawQueue.isNotEmpty) {
+        engine.dispatch(const AdvanceStepRevealAction());
+      }
+      for (final p in engine.state.alivePlayers) {
+        if (p.stepDecision == StepDecision.none) {
+          engine.dispatch(StandAction(playerId: p.id));
+        }
+      }
+      while (engine.state.phase == GamePhase.settlingEffects) {
+        engine.dispatch(const AdvanceSettlementStepAction());
+      }
+      expect(engine.state.phase, GamePhase.roundSettlement);
+      engine.dispatch(
+        ProceedFromSettlementAction(playerId: engine.state.humanPlayer.id),
+      );
+      expect(engine.state.phase, GamePhase.shop);
+      expect(
+        engine.state.alivePlayers.any(
+          (p) => p.seatType == SeatType.ai && !(p.shopState?.ready ?? true),
+        ),
+        isTrue,
+      );
+
+      // Hold async delays so background AI shop pump does not run ahead.
+      final pendingDelays = <Completer<void>>[];
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (_) {
+          final c = Completer<void>();
+          pendingDelays.add(c);
+          return c.future;
+        },
+      );
+
+      driver.start();
+      driver.dispatchAction(
+        ShopReadyAction(playerId: engine.state.humanPlayer.id),
+      );
+
+      expect(engine.state.roundNumber, 2);
+      expect(engine.state.phase, GamePhase.resolvingStep);
+
+      driver.dispose();
+      for (final c in pendingDelays) {
+        if (!c.isCompleted) c.complete();
+      }
+    });
+
+    test('dispose stops in-flight pump and quit resets state & meta', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 21);
+      final gate = Completer<void>();
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (_) => gate.future,
+      );
+
+      driver.start();
+      await Future<void>.delayed(Duration.zero);
+      final emittedBeforeQuit = host.emittedStates.length;
+
+      driver.quit();
+      expect(host.currentState, isNull);
+      expect(host.resetUiMetaCalls, 1);
+
+      // Resuming the previously suspended delay must NOT emit any further state.
+      gate.complete();
+      await _pumpMicrotasks(10);
+      expect(host.emittedStates.length, emittedBeforeQuit + 1);
+      expect(host.currentState, isNull);
+    });
+
+    test('requestRematch delegates to host.restartLocalMatch', () {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 5);
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (_) async {},
+      );
+
+      driver.requestRematch();
+      expect(host.restartLocalMatchCalls, 1);
+      driver.dispose();
+    });
+  });
+
+  group('RemoteMatchDriver', () {
+    test(
+      'ignores stale seq, plays events with cardDraw SFX, and updates metadata',
+      () async {
+        final host = _FakeMatchDriverHost();
+        final engine = GameEngine(seed: 3);
+        final baseState = engine.state.copyWith(phase: GamePhase.stepDecision);
+        final dispatched = <GameAction>[];
+        final recordedDelays = <Duration>[];
+        var rematchCalls = 0;
+
+        final driver = RemoteMatchDriver(
+          host: host,
+          localPlayerId: 'p1',
+          rematchLabel: '返回房间',
+          hostRules: const MatchRulesConfig(
+            animationSpeed: AnimationSpeed.slow,
+          ),
+          onDispatchAction: dispatched.add,
+          onRematch: () => rematchCalls++,
+          onLeave: () {},
+          delay: (d) async {
+            recordedDelays.add(d);
+          },
+        );
+
+        driver.start();
+        expect(driver.isRemote, isTrue);
+        expect(host.uiMeta.localPlayerId, 'p1');
+        expect(host.uiMeta.rematchLabel, '返回房间');
+        expect(host.uiMeta.animationSpeedOverride, AnimationSpeed.slow);
+
+        final deadline = DateTime(2026, 12, 27, 17, 0, 0);
+        const snap = VisualSeatSnapshot(
+          currentPoints: 10,
+          extraPoints: 2,
+          pointLimit: 21,
+          busted: false,
+        );
+        final ev1 = _sampleEvent(
+          id: 'e1',
+          playerId: 'p1',
+          seatIndex: 1,
+          timing: TriggerTiming.cardDraw,
+          seatDeltas: const [
+            TriggerSeatDelta(playerId: 'p1', seatIndex: 1, snapshot: snap),
+          ],
+        );
+        final ev2 = _sampleEvent(
+          id: 'e2',
+          playerId: 'p1',
+          seatIndex: 1,
+          timing: TriggerTiming.drawEffect,
+        );
+
+        driver.applyMatchUpdate(
+          seq: 5,
+          authoritativeState: baseState,
+          events: [ev1, ev2],
+          seatPresence: const {'p1': SeatPresence.online},
+          phaseDeadline: deadline,
+        );
+
+        // Stale seq < 5 must be dropped completely.
+        driver.applyMatchUpdate(
+          seq: 4,
+          authoritativeState: baseState.copyWith(roundNumber: 99),
+          events: const [],
+          seatPresence: const {'p1': SeatPresence.offline},
+        );
+
+        await _pumpMicrotasks();
+
+        expect(host.uiMeta.phaseDeadline, deadline);
+        expect(host.uiMeta.seatPresence['p1'], SeatPresence.online);
+        expect(host.eventFeedbacks.length, 2);
+        expect(host.eventFeedbacks[0].$1.id, 'e1');
+        expect(host.eventFeedbacks[0].$3, isTrue);
+        expect(host.eventFeedbacks[1].$1.id, 'e2');
+        expect(recordedDelays, [
+          Duration(
+            milliseconds: MatchAnimationTimings.eventDurationMs(
+              ev1,
+              speed: AnimationSpeed.slow,
+            ),
+          ),
+          Duration(
+            milliseconds: MatchAnimationTimings.eventDurationMs(
+              ev2,
+              speed: AnimationSpeed.slow,
+            ),
+          ),
+        ]);
+        expect(host.currentState?.roundNumber, baseState.roundNumber);
+        expect(host.currentState?.activePlaybackEvent, isNull);
+
+        driver.dispatchAction(const DrawCardAction(playerId: 'p1'));
+        expect(dispatched.single, isA<DrawCardAction>());
+
+        driver.requestRematch();
+        expect(rematchCalls, 1);
+        expect(host.uiClickFeedbackCalls, 1);
+
+        driver.dispose();
+      },
+    );
+
+    test('accelerates to 2x only on >= 10 queued backlog or settlement/shop/matchOver', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 9);
+      final stepState = engine.state.copyWith(phase: GamePhase.stepDecision);
+      final shopState = engine.state.copyWith(phase: GamePhase.shop);
+      final recordedDelays = <Duration>[];
+
+      final driver = RemoteMatchDriver(
+        host: host,
+        localPlayerId: 'p0',
+        hostRules: const MatchRulesConfig(
+          animationSpeed: AnimationSpeed.normal,
+        ),
+        onDispatchAction: (_) {},
+        onRematch: () {},
+        onLeave: () {},
+        delay: (d) async {
+          recordedDelays.add(d);
+        },
+      );
+      driver.start();
+
+      // 12 events in stepDecision: first 2 see remainingAfterPop >= 10 (11, 10)
+      // -> fast (2x), remaining 10 see remainingAfterPop <= 9 -> normal (1x).
+      final burst = List.generate(
+        12,
+        (i) => _sampleEvent(id: 'b$i', timing: TriggerTiming.drawEffect),
+      );
+      driver.applyMatchUpdate(
+        seq: 1,
+        authoritativeState: stepState,
+        events: burst,
+        seatPresence: const {},
+      );
+      await _pumpMicrotasks();
+
+      final fastHold = Duration(
+        milliseconds: MatchAnimationTimings.eventHoldMs(AnimationSpeed.fast),
+      );
+      final normalHold = Duration(
+        milliseconds: MatchAnimationTimings.eventHoldMs(AnimationSpeed.normal),
+      );
+      expect(recordedDelays.length, 12);
+      expect(recordedDelays[0], fastHold);
+      expect(recordedDelays[1], fastHold);
+      expect(recordedDelays[2], normalHold);
+      expect(recordedDelays.last, normalHold);
+
+      // Phase crossed into shop: even 1 event accelerates to 2x.
+      recordedDelays.clear();
+      driver.applyMatchUpdate(
+        seq: 2,
+        authoritativeState: shopState,
+        events: [_sampleEvent(id: 's1', timing: TriggerTiming.drawEffect)],
+        seatPresence: const {},
+      );
+      await _pumpMicrotasks();
+
+      expect(recordedDelays, [fastHold]);
+      driver.dispose();
+    });
+
+    test('quit / detach clears state before calling onLeave and resists re-entrancy', () {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 17);
+      var leaveCalls = 0;
+      late final RemoteMatchDriver driver;
+      driver = RemoteMatchDriver(
+        host: host,
+        localPlayerId: 'p0',
+        onDispatchAction: (_) {},
+        onRematch: () {},
+        onLeave: () {
+          leaveCalls++;
+          // State & meta must already be cleared before onLeave runs.
+          expect(host.currentState, isNull);
+          expect(host.uiMeta.localPlayerId, isNull);
+          // Re-entering detach inside onLeave must not recurse.
+          driver.detach(invokeLeaveCallback: true);
+        },
+      );
+
+      driver.start();
+      driver.applyMatchUpdate(
+        seq: 1,
+        authoritativeState: engine.state,
+        events: const [],
+        seatPresence: const {},
+      );
+      expect(host.currentState, isNotNull);
+
+      driver.quit();
+      expect(leaveCalls, 1);
+      expect(host.currentState, isNull);
+    });
+  });
+
+  group('MatchController driver delegation', () {
+    test('switches cleanly between local and remote drivers and disposes with ProviderContainer', () {
+      final container = ProviderContainer();
+      final ctrl = container.read(matchControllerProvider.notifier);
+
+      // Disable sfx & haptics in headless unit test (no Flutter binding needed).
+      container.read(appSettingsProvider.notifier).setSfx(false);
+      container.read(appSettingsProvider.notifier).setHaptics(false);
+
+      ctrl.startNewMatch();
+      expect(ctrl.hasRemoteSession, isFalse);
+      expect(container.read(matchControllerProvider), isNotNull);
+
+      final remoteActions = <GameAction>[];
+      var leaveCount = 0;
+      ctrl.attachRemoteSession(
+        localPlayerId: 'p2',
+        onDispatchAction: remoteActions.add,
+        onRematch: () {},
+        onLeave: () {
+          leaveCount++;
+          // Mirrors MultiplayerController.leaveAndDisconnect calling detachRemoteSession.
+          ctrl.detachRemoteSession();
+        },
+      );
+      expect(ctrl.hasRemoteSession, isTrue);
+      expect(ctrl.localPlayerId, 'p2');
+
+      ctrl.draw();
+      expect(remoteActions.single, isA<DrawCardAction>());
+      expect((remoteActions.single as DrawCardAction).playerId, 'p2');
+
+      ctrl.quitMatch();
+      expect(leaveCount, 1);
+      expect(ctrl.hasRemoteSession, isFalse);
+      expect(container.read(matchControllerProvider), isNull);
+
+      container.dispose();
+    });
+  });
+}

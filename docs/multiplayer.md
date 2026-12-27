@@ -29,8 +29,8 @@ lib/multiplayer/
 ## 3. 服务端节拍与客户端动画对齐（重要！）
 
 - **房主统控动画速率**：`RoomConfig.animationSpeed`（`0.5x / 1x / 2x`）由房主在大厅设定，同步缩放服务端步进等待与全员客户端播放速率；联机对局内 `RulesSettingsScreen` 置灰锁定倍速与单机专属 AI 设置。
-- **单批事件时长必须双端同步**：`RoomActor._clientEventDurationMs`（[room_actor.dart](../lib/multiplayer/server/room_actor.dart)）镜像 `MatchController._durationMsForEvent` / `MatchAnimationTimings`（[animation_timings.dart](../lib/state/animation_timings.dart)），按本批 `events` 各自真实动画耗时累加等待（飞牌 300ms / 黄金王国翻面 990ms / 弃牌 550ms / 连删 / 防爆 820ms / 爆牌 640ms / 祝福停留 660ms）。**以后新增或调整局内事件动画时长时，须同步更新这两处**（`RoomTimingConfig.fastTest` 关闭精确耗时以保持测试毫秒级运行）。
-- **客户端追帧阈值**：`MatchController._playRemotePendingEvents` 仅在严重积压（`_pendingEvents.length >= 10`）或已跨入 `roundSettlement / shop / matchOver` 时才临时 2x 追帧；**切勿**调低至 `>= 3` 或包含 `stepDecision`，否则多祝福抽牌会误触发快进。
+- **单批事件时长必须双端同步**：`RoomActor._clientEventDurationMs`（[room_actor.dart](../lib/multiplayer/server/room_actor.dart)）镜像 `MatchAnimationTimings.eventDurationMs`（[animation_timings.dart](../lib/state/animation_timings.dart)），按本批 `events` 各自真实动画耗时累加等待（飞牌 300ms / 黄金王国翻面 990ms / 弃牌 550ms / 连删 / 防爆 820ms / 爆牌 640ms / 祝福停留 660ms）。**以后新增或调整局内事件动画时长时，须同步更新这两处**（`RoomTimingConfig.fastTest` 关闭精确耗时以保持测试毫秒级运行）。
+- **客户端追帧阈值**：`RemoteMatchDriver._playPendingEvents`（[remote_match_driver.dart](../lib/state/remote_match_driver.dart)）仅在严重积压（剩余队列 `>= 10`）或已跨入 `roundSettlement / shop / matchOver` 时才临时 2x 追帧；**切勿**调低至 `>= 3` 或包含 `stepDecision`，否则多祝福抽牌会误触发快进。
 
 ## 4. 内置默认公网地址（隐私与不入库机制）
 

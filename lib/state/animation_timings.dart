@@ -1,5 +1,6 @@
 import '../engine/config/game_balance_config.dart';
 import '../engine/models/blessing_model.dart';
+import '../engine/models/card_model.dart';
 import '../engine/models/trigger_event.dart';
 
 export '../engine/config/game_balance_config.dart' show AnimationSpeed;
@@ -48,8 +49,7 @@ abstract final class MatchAnimationTimings {
     return switch (event.blessingId) {
       BlessingId.sanWeiMoWang ||
       BlessingId.qiDeJieFang ||
-      BlessingId.moWeiZhiJin =>
-        ultimateBannerBaseMs,
+      BlessingId.moWeiZhiJin => ultimateBannerBaseMs,
       BlessingId.tongHua => ultimateQuickBannerBaseMs,
       BlessingId.jiQun =>
         event.effects.any((e) => e.icon == TriggerEffectIcon.extraUp)
@@ -148,17 +148,15 @@ abstract final class MatchAnimationTimings {
   static int ultimateBannerAnimMsForEvent(
     TriggerEvent event,
     AnimationSpeed speed,
-  ) =>
-      scaleMs(
-        ultimateBannerBaseMsForEvent(event) ?? ultimateBannerBaseMs,
-        speed,
-      );
+  ) => scaleMs(
+    ultimateBannerBaseMsForEvent(event) ?? ultimateBannerBaseMs,
+    speed,
+  );
 
   static Duration ultimateBannerAnimDurationForEvent(
     TriggerEvent event,
     AnimationSpeed speed,
-  ) =>
-      Duration(milliseconds: ultimateBannerAnimMsForEvent(event, speed));
+  ) => Duration(milliseconds: ultimateBannerAnimMsForEvent(event, speed));
 
   // --- Controller wait durations (UI anim + unscaled safety margin) ---
   static int dealFlightWaitMs(AnimationSpeed speed) =>
@@ -200,8 +198,7 @@ abstract final class MatchAnimationTimings {
   static int ultimateBannerWaitMsForEvent(
     TriggerEvent event,
     AnimationSpeed speed,
-  ) =>
-      ultimateBannerAnimMsForEvent(event, speed) + ultimateWaitMarginMs;
+  ) => ultimateBannerAnimMsForEvent(event, speed) + ultimateWaitMarginMs;
 
   // --- Controller pacing / event hold durations (uniform across all seats) ---
   static int settlementEmptyBeatMs(AnimationSpeed speed) =>
@@ -223,6 +220,42 @@ abstract final class MatchAnimationTimings {
 
   static int eventHoldMs(AnimationSpeed speed) =>
       scaleMs(eventHoldBaseMs, speed);
+
+  /// Total controller wait duration (ms) for playing one [TriggerEvent] at
+  /// [speed]. Mirrored by `RoomActor._clientEventDurationMs` on the server.
+  static int eventDurationMs(TriggerEvent ev, {required AnimationSpeed speed}) {
+    // Signature archetype ultimates (三位魔王 / 7的解放 / 末位之金 / 未爆牌集群 / 同化)
+    if (isUltimateEvent(ev)) {
+      return ultimateBannerWaitMsForEvent(ev, speed);
+    }
+    // One-shot enchantment consume flip (黄金 / 王国): lift -> flip to back -> hold -> flip back plain
+    if (ev.subjectCardId != null &&
+        (ev.enchantment == CardEnchantment.gold ||
+            ev.enchantment == CardEnchantment.kingdom)) {
+      return consumeFlipWaitMs(speed);
+    }
+    // Single-card round discard (附术·回溯 / 裁军)
+    if (ev.discardedCard != null) {
+      return discardWaitMs(speed);
+    }
+    // Sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
+    if (ev.removedCardIds.isNotEmpty) {
+      return destroyTotalWaitMs(ev.removedCardIds.length, speed);
+    }
+    switch (ev.timing) {
+      case TriggerTiming.cardDraw:
+        return dealFlightWaitMs(speed);
+      case TriggerTiming.bustPrevention:
+        return bustPreventionHoldMs(speed);
+      case TriggerTiming.bust:
+        return bustHoldMs(speed);
+      case TriggerTiming.roundStart:
+      case TriggerTiming.drawEffect:
+      case TriggerTiming.settlement:
+      case TriggerTiming.shop:
+        return eventHoldMs(speed);
+    }
+  }
 
   // --- Secondary UI micro-animation durations ---
   static int deckRecoilMs(AnimationSpeed speed) =>
