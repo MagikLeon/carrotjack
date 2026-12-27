@@ -5,7 +5,7 @@
 ## 规则与数值
 
 - **个人牌库抽空自动停牌（不补临时牌）**：旧方案曾在抽空时自动塞入随机临时牌，已推翻；现行逻辑在回合开始/抽牌前遇到空 `drawPile` 直接自动停牌，爆牌概率显示 `0%`。
-- **抽牌三阶段流水线**：抽牌相关钩子统一收口在 `BlessingEffects`（`lib/engine/rules/blessing_effects.dart`），分为 3 个显式阶段：`onBeforeDraw`（抽牌前、未移出牌库，如「入伍检查」）→ `onCardRevealed`（已抽出、未入手牌未加分，如「附术·回溯」）→ `onCardEnteredHand`（入桌加分后、爆牌前，内拆入牌/裁军、一次性附术、抽牌祝福、爆牌判定、15 牌自动停牌 5 个子步骤）。
+- **抽牌三阶段流水线**：抽牌相关钩子统一收口在 `BlessingEffects`（`lib/engine/rules/blessing_effects.dart`），分为 3 个显式阶段：`onBeforeDraw`（抽牌前、未移出牌库，如「入伍检查」）→ `onCardRevealed`（已抽出、未落座未计分；抽到「附术·回溯」时先发未落座抽牌预览并复用 `_applyOnDrawBlessings(cardInHand: false)` 跑完所有抽牌祝福，播完后再弹窗待决，确认后走 `completeRetrospectKeep` 落座计分/裁军/判爆/15 牌停牌，或 `completeRetrospectDiscard` 退场并补跑兜底判爆）→ `onCardEnteredHand`（普通牌一步入桌加分，内拆入牌/裁军、一次性附术、抽牌祝福、爆牌判定、15 牌自动停牌 5 个子步骤）。
 - **爆牌三层判定与不可逆状态锁**：`_evaluateBustHooks` 严格按 **① 数值修正层（条件专一优先于通用：`暴君 → 复生`，抬上限后重判，未超上限即救回）→ ② 强制防爆兜底层（有条件优先于无条件：`7的挽歌 → 命结`）→ ③ 确认爆牌落锁 + 爆牌后遗言层** 执行；一旦进入第 3 层打上 `busted = true`，后续任何上限增益（如其他玩家触发「忌惮」全体上限 +2）均不会把已爆牌席位救回。
 - **结算三阶段流水线与手牌快照隔离**：`BlessingEffects.onSettlePlayer` 保持逐席顺时针连播，内部显式分为 **① 手牌删改层（`_applySettlementHandMutations`：如「7的膨胀」删非 7 牌并按剩余手牌重算 `basePoints`，保底 `≥ 0`，已爆牌保持 `0` 分不救回，同时保留 `player.hand` 供牌桌播放逐张销毁动画）→ ② 计分结算层（`_applySettlementScoring`：只读冻结的 `settledHand`，先改 `basePoints` 再累加额外分；爆牌时跳过纯额外分、复合祝福仅发金块且不弹额外分提示）→ ③ 经济与牌库养成层（`_applySettlementEconomyAndDeck`：只读 `settledHand` 做判定，避免「众魂」「联姻」等改牌中途串扰，爆牌照常生效，且 `7的膨胀` 纯 7 / `昭示奔放` 加牌以 `TriggerTiming.settlement` 联动播报「扩军/新兵训练/汇聚」）**；最终 `settledHand` 通过 `SettledScoreSnapshot.handSnapshot` 传入结算排行弹窗，与重算后点数保持一致。
 - **附加祝福刷新限制**：常规祝福未满 `4/4` 前绝不刷出附加祝福；满 `4/4` 后不再刷常规祝福，且每次商店/刷新**最多出现 1 个**附加祝福。
