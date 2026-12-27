@@ -68,6 +68,7 @@ class RemoteMatchDriver implements MatchSessionDriver {
   }) {
     if (_disposed) return;
     if (seq < _latestSeq) return;
+    final previousState = _host.currentState ?? _latestState;
     _latestSeq = seq;
     _latestState = authoritativeState;
 
@@ -84,12 +85,17 @@ class RemoteMatchDriver implements MatchSessionDriver {
     );
 
     if (events.isNotEmpty) {
-      _eventQueue.enqueueAll(events);
+      final baseline = MatchEventQueue.baselineSnapshotsFor(
+        nextState: authoritativeState,
+        previousState: previousState,
+      );
+      _eventQueue.enqueueAll(events, baselineSnapshots: baseline);
       if (!_playbackRunning) {
         _host.emitState(
           MatchEventQueue.seedPlaybackState(
             authoritativeState,
             _eventQueue.first,
+            baselineSnapshots: baseline,
           ),
         );
         _startPlaybackLoop();
@@ -166,6 +172,8 @@ class RemoteMatchDriver implements MatchSessionDriver {
         emitState: _host.emitState,
         onEventStart: (ev) =>
             _host.playEventFeedback(ev, localPlayerId: localPlayerId),
+        onEventApply: (ev) =>
+            _host.playEventApplyFeedback(ev, localPlayerId: localPlayerId),
       );
     } finally {
       if (!_disposed) {

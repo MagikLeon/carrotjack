@@ -97,6 +97,7 @@ class GameState {
     this.activeSettlementBanner,
     this.lastDispatchEvents = const [],
     this.activePlaybackEvent,
+    this.playbackEffectApplied = true,
     this.playbackSeatSnapshots = const {},
     this.lastSettlement,
     this.settlementReadyPlayerIds = const [],
@@ -135,6 +136,12 @@ class GameState {
 
   /// Currently playing single trigger event (set by UI playback controller).
   final TriggerEvent? activePlaybackEvent;
+
+  /// Whether [activePlaybackEvent]'s numeric effect & dial delta badges have
+  /// landed on the tabletop. For two-phase events (ultimates, consume flips,
+  /// card morphs, card destroys), this stays `false` while the foreground
+  /// animation plays, then switches to `true` when the dial updates.
+  final bool playbackEffectApplied;
 
   /// Step-by-step visual dial overrides during sequential event playback.
   final Map<String, VisualSeatSnapshot> playbackSeatSnapshots;
@@ -177,6 +184,7 @@ class GameState {
     List<TriggerEvent>? lastDispatchEvents,
     TriggerEvent? activePlaybackEvent,
     bool clearActivePlaybackEvent = false,
+    bool? playbackEffectApplied,
     Map<String, VisualSeatSnapshot>? playbackSeatSnapshots,
     RoundSettlementRecord? lastSettlement,
     bool clearLastSettlement = false,
@@ -204,6 +212,9 @@ class GameState {
       activePlaybackEvent: clearActivePlaybackEvent
           ? null
           : (activePlaybackEvent ?? this.activePlaybackEvent),
+      playbackEffectApplied: clearActivePlaybackEvent
+          ? (playbackEffectApplied ?? true)
+          : (playbackEffectApplied ?? this.playbackEffectApplied),
       playbackSeatSnapshots:
           playbackSeatSnapshots ?? this.playbackSeatSnapshots,
       lastSettlement: clearLastSettlement

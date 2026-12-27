@@ -4115,7 +4115,9 @@ class _CenterScoreNode extends StatelessWidget {
     final snap = gameState.playbackSeatSnapshots[player.id];
     final settled = gameState.settledScores[player.id];
     final activeEvent = gameState.activePlaybackEvent;
-    final seatDelta = activeEvent?.deltaForPlayer(player.id);
+    final seatDelta = gameState.playbackEffectApplied
+        ? activeEvent?.deltaForPlayer(player.id)
+        : null;
     final scoreBadge = seatDelta?.resolvedScoreBadge;
     final limitBadge = seatDelta?.resolvedLimitBadge;
     final extraBadge = seatDelta?.resolvedExtraBadge;

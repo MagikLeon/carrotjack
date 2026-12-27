@@ -528,27 +528,39 @@ class RoomActor {
   /// Mirrors `MatchController._durationMsForEvent` so server step pacing stays
   /// synchronized with client playback even when many blessings chain together.
   int _clientEventDurationMs(TriggerEvent ev) {
+    final hasDialDelta = ev.seatDeltas.any(
+      (d) =>
+          d.resolvedScoreBadge != null ||
+          d.resolvedLimitBadge != null ||
+          d.resolvedExtraBadge != null,
+    );
     if (ev.blessingId == BlessingId.sanWeiMoWang ||
         ev.blessingId == BlessingId.qiDeJieFang ||
         ev.blessingId == BlessingId.moWeiZhiJin) {
-      return _scaleBeatMs(1380) + 30;
+      return _scaleBeatMs(1180) + 30 + _scaleBeatMs(420);
     }
     if (ev.blessingId == BlessingId.tongHua ||
         (ev.blessingId == BlessingId.jiQun &&
             ev.effects.any((e) => e.icon == TriggerEffectIcon.extraUp))) {
-      return _scaleBeatMs(1120) + 30;
+      return _scaleBeatMs(960) + 30 + _scaleBeatMs(420);
     }
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom)) {
-      return _scaleBeatMs(960) + 30;
+      return _scaleBeatMs(960) + 30 + (hasDialDelta ? _scaleBeatMs(300) : 0);
     }
     if (ev.discardedCard != null) {
       return _scaleBeatMs(520) + 30;
     }
     if (ev.removedCardIds.isNotEmpty) {
       final count = max(1, ev.removedCardIds.length);
-      return _scaleBeatMs(440) + (count - 1) * _scaleBeatMs(170) + 30;
+      return _scaleBeatMs(440) +
+          (count - 1) * _scaleBeatMs(170) +
+          30 +
+          (hasDialDelta ? _scaleBeatMs(320) : 0);
+    }
+    if (ev.cardMutations.isNotEmpty && hasDialDelta) {
+      return _scaleBeatMs(600) + 30 + _scaleBeatMs(300);
     }
     return switch (ev.timing) {
       TriggerTiming.cardDraw => _scaleBeatMs(270) + 30,

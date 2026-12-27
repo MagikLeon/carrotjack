@@ -24,6 +24,7 @@ class _FakeMatchDriverHost implements MatchDriverHost {
   MatchUiMeta _uiMeta = const MatchUiMeta();
   final List<GameState?> emittedStates = [];
   final List<(TriggerEvent, String, bool)> eventFeedbacks = [];
+  final List<(TriggerEvent, String)> eventApplyFeedbacks = [];
   int dealFeedbackCalls = 0;
   int uiClickFeedbackCalls = 0;
   int restartLocalMatchCalls = 0;
@@ -65,6 +66,14 @@ class _FakeMatchDriverHost implements MatchDriverHost {
     bool playCardDrawSfx = true,
   }) {
     eventFeedbacks.add((event, localPlayerId, playCardDrawSfx));
+  }
+
+  @override
+  void playEventApplyFeedback(
+    TriggerEvent event, {
+    required String localPlayerId,
+  }) {
+    eventApplyFeedbacks.add((event, localPlayerId));
   }
 
   @override
@@ -129,7 +138,11 @@ void main() {
       );
       expect(
         MatchAnimationTimings.eventDurationMs(ultimate, speed: speed),
-        MatchAnimationTimings.ultimateBannerWaitMsForEvent(ultimate, speed),
+        MatchAnimationTimings.ultimateBannerWaitMsForEvent(ultimate, speed) +
+            MatchAnimationTimings.scaleMs(
+              MatchAnimationTimings.ultimateApplyHoldBaseMs,
+              speed,
+            ),
       );
 
       final consumeGold = _sampleEvent(
@@ -140,6 +153,23 @@ void main() {
       expect(
         MatchAnimationTimings.eventDurationMs(consumeGold, speed: speed),
         MatchAnimationTimings.consumeFlipWaitMs(speed),
+      );
+
+      final consumeKingdom = _sampleEvent(
+        id: 'k1',
+        subjectCardId: 'c1',
+        enchantment: CardEnchantment.kingdom,
+        seatDeltas: const [
+          TriggerSeatDelta(seatIndex: 0, playerId: 'p0', limitDelta: 3),
+        ],
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(consumeKingdom, speed: speed),
+        MatchAnimationTimings.consumeFlipWaitMs(speed) +
+            MatchAnimationTimings.scaleMs(
+              MatchAnimationTimings.actionApplyHoldBaseMs,
+              speed,
+            ),
       );
 
       final discard = _sampleEvent(
@@ -524,6 +554,133 @@ void main() {
       expect(leaveCalls, 1);
       expect(host.currentState, isNull);
     });
+
+    test(
+      'two-phase playback holds pre-event dial snapshot during animation and applies after animMs',
+      () async {
+        final host = _FakeMatchDriverHost();
+        final engine = GameEngine(seed: 23);
+        final prevState = engine.state.copyWith(
+          players: [
+            engine.state.players[0].copyWith(
+              hand: const [
+                PlayingCard(id: 's1', suit: CardSuit.heart, rank: CardRank.seven),
+                PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.seven),
+                PlayingCard(id: 's3', suit: CardSuit.club, rank: CardRank.seven),
+              ],
+            ),
+            ...engine.state.players.skip(1),
+          ],
+        );
+
+        final completers = <Completer<void>>[];
+        final delays = <Duration>[];
+        final driver = RemoteMatchDriver(
+          host: host,
+          localPlayerId: prevState.players[0].id,
+          onDispatchAction: (_) {},
+          onRematch: () {},
+          onLeave: () {},
+          delay: (d) {
+            delays.add(d);
+            final c = Completer<void>();
+            completers.add(c);
+            return c.future;
+          },
+        );
+        driver.start();
+        driver.applyMatchUpdate(
+          seq: 1,
+          authoritativeState: prevState,
+          events: const [],
+          seatPresence: const {},
+        );
+        host.emittedStates.clear();
+
+        final ultEvent = TriggerEvent(
+          id: 'ev_ult_7',
+          seatIndex: 0,
+          playerId: prevState.players[0].id,
+          playerName: prevState.players[0].name,
+          timing: TriggerTiming.settlement,
+          sourceName: '7的解放',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDeJieFang,
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '点数翻倍（21 → 42）',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: prevState.players[0].id,
+              scoreBadgeText: '×2',
+              snapshot: const VisualSeatSnapshot(
+                currentPoints: 42,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        driver.applyMatchUpdate(
+          seq: 2,
+          authoritativeState: prevState.copyWith(phase: GamePhase.settlingEffects),
+          events: [ultEvent],
+          seatPresence: const {},
+        );
+        await _pumpMicrotasks(5);
+
+        // Phase 1: animation playing -> pre-event points (21) held, badges suppressed, apply cue not yet fired.
+        expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
+        expect(host.currentState!.playbackEffectApplied, isFalse);
+        expect(
+          host.currentState!.playbackSeatSnapshots[prevState.players[0].id]
+              ?.currentPoints,
+          21,
+        );
+        expect(host.eventFeedbacks.length, 1);
+        expect(host.eventApplyFeedbacks, isEmpty);
+        expect(
+          delays.single.inMilliseconds,
+          MatchAnimationTimings.ultimateBannerWaitMsForEvent(
+            ultEvent,
+            AnimationSpeed.normal,
+          ),
+        );
+
+        // Complete Phase 1 -> Phase 2 applies post-event snapshot (42), enables badges, fires apply cue!
+        completers[0].complete();
+        await _pumpMicrotasks(5);
+
+        expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
+        expect(host.currentState!.playbackEffectApplied, isTrue);
+        expect(
+          host.currentState!.playbackSeatSnapshots[prevState.players[0].id]
+              ?.currentPoints,
+          42,
+        );
+        expect(host.eventApplyFeedbacks.length, 1);
+        expect(
+          delays[1].inMilliseconds,
+          MatchAnimationTimings.scaleMs(
+            MatchAnimationTimings.ultimateApplyHoldBaseMs,
+            AnimationSpeed.normal,
+          ),
+        );
+
+        // Complete Phase 2 -> clears playback cleanly.
+        completers[1].complete();
+        await _pumpMicrotasks(5);
+        expect(host.currentState!.activePlaybackEvent, isNull);
+        expect(host.currentState!.playbackEffectApplied, isTrue);
+        driver.dispose();
+      },
+    );
   });
 
   group('MatchController driver delegation', () {

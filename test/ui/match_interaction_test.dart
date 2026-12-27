@@ -2380,6 +2380,146 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'TabletopBoard hides dial delta badges while playbackEffectApplied is false and reveals them once applied',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const ev = TriggerEvent(
+          id: 'ev_two_phase_dial',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '7的解放',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDeJieFang,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '点数翻倍（21 → 42）',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreBadgeText: '×2',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 42,
+                pointLimit: 27,
+                extraPoints: 0,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        GameState buildBoardState({required bool applied}) => GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 4,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.settlingEffects,
+          activePlaybackEvent: ev,
+          playbackEffectApplied: applied,
+          playbackSeatSnapshots: {
+            'human': VisualSeatSnapshot(
+              currentPoints: applied ? 42 : 21,
+              pointLimit: 27,
+              extraPoints: 0,
+              busted: false,
+            ),
+          },
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 8,
+              gold: 10,
+              hand: [
+                PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.seven),
+                PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.seven),
+                PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.seven),
+              ],
+              permanentDeck: [],
+              drawPile: [],
+              blessings: [OwnedBlessing(id: BlessingId.qiDeJieFang)],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: 'AI 1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 10,
+              hand: [],
+              permanentDeck: [],
+              drawPile: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: 'AI 2',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 10,
+              hand: [],
+              permanentDeck: [],
+              drawPile: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: 'AI 3',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 10,
+              hand: [],
+              permanentDeck: [],
+              drawPile: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: TabletopBoard(gameState: buildBoardState(applied: false)),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('21'), findsWidgets);
+        expect(find.text('42'), findsNothing);
+        expect(find.text('×2'), findsNothing);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: TabletopBoard(gameState: buildBoardState(applied: true)),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(find.text('42'), findsWidgets);
+        expect(find.text('21'), findsNothing);
+        expect(find.text('×2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Witch Shop animations & enlarged pack cards', () {

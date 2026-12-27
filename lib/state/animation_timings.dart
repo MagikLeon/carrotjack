@@ -15,6 +15,7 @@ abstract final class MatchAnimationTimings {
   // Fixed safety margins (ms) — never scaled by AnimationSpeed.
   static const int flightWaitMarginMs = 30;
   static const int consumeFlipWaitMarginMs = 30;
+  static const int cardMorphWaitMarginMs = 30;
   static const int discardWaitMarginMs = 30;
   static const int destroyWaitMarginMs = 30;
   static const int pointerTurnWaitMarginMs = 20;
@@ -31,8 +32,13 @@ abstract final class MatchAnimationTimings {
   static const int pointerTurnBaseMs = 280;
   static const int bustFeedbackBaseMs = 260;
   static const int winnerSweepBaseMs = 560;
-  static const int ultimateBannerBaseMs = 1380;
-  static const int ultimateQuickBannerBaseMs = 1120;
+  static const int ultimateBannerBaseMs = 1180;
+  static const int ultimateQuickBannerBaseMs = 960;
+
+  // Post-animation dial apply/settle hold base durations at 1x (ms).
+  static const int ultimateApplyHoldBaseMs = 420;
+  static const int actionApplyHoldBaseMs = 300;
+  static const int destroyApplyHoldBaseMs = 320;
 
   /// Returns whether [blessingId] has a dedicated signature ultimate banner.
   static bool isUltimateBlessing(BlessingId? blessingId) =>
@@ -173,6 +179,9 @@ abstract final class MatchAnimationTimings {
   static Duration consumeFlipWaitDuration(AnimationSpeed speed) =>
       Duration(milliseconds: consumeFlipWaitMs(speed));
 
+  static int cardMorphWaitMs(AnimationSpeed speed) =>
+      cardMorphAnimMs(speed) + cardMorphWaitMarginMs;
+
   static int discardWaitMs(AnimationSpeed speed) =>
       discardAnimMs(speed) + discardWaitMarginMs;
 
@@ -223,40 +232,99 @@ abstract final class MatchAnimationTimings {
   static int eventHoldMs(AnimationSpeed speed) =>
       scaleMs(eventHoldBaseMs, speed);
 
-  /// Total controller wait duration (ms) for playing one [TriggerEvent] at
-  /// [speed]. Mirrored by `RoomActor._clientEventDurationMs` on the server.
-  static int eventDurationMs(TriggerEvent ev, {required AnimationSpeed speed}) {
-    // Signature archetype ultimates (三位魔王 / 7的解放 / 末位之金 / 未爆牌集群 / 同化)
-    if (isUltimateEvent(ev)) {
-      return ultimateBannerWaitMsForEvent(ev, speed);
-    }
-    // One-shot enchantment consume flip (黄金 / 王国): lift -> flip to back -> hold -> flip back plain
+  static bool _hasDialDelta(TriggerEvent ev) => ev.seatDeltas.any(
+    (d) =>
+        d.resolvedScoreBadge != null ||
+        d.resolvedLimitBadge != null ||
+        d.resolvedExtraBadge != null,
+  );
+
+  /// Whether [ev] plays in two distinct phases (play foreground/card animation
+  /// while holding pre-event dial values, then apply new snapshots & badges).
+  static bool isTwoPhaseEvent(TriggerEvent ev) {
+    if (isUltimateEvent(ev)) return true;
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom)) {
-      return consumeFlipWaitMs(speed);
+      return _hasDialDelta(ev);
+    }
+    if (ev.removedCardIds.isNotEmpty) return _hasDialDelta(ev);
+    if (ev.cardMutations.isNotEmpty) return _hasDialDelta(ev);
+    return false;
+  }
+
+  /// Splits [ev] playback into `(animMs, applyHoldMs)`:
+  /// - `animMs > 0`: Phase 1 foreground/card animation duration (dial holds pre-event snapshot, hides badges).
+  /// - `applyHoldMs`: Phase 2 post-effect dial settle duration (or total duration when `animMs == 0`).
+  static ({int animMs, int applyHoldMs}) eventPhaseTimings(
+    TriggerEvent ev, {
+    required AnimationSpeed speed,
+  }) {
+    // Signature archetype ultimates (三位魔王 / 7的解放 / 末位之金 / 未爆牌集群 / 同化)
+    if (isUltimateEvent(ev)) {
+      return (
+        animMs: ultimateBannerWaitMsForEvent(ev, speed),
+        applyHoldMs: scaleMs(ultimateApplyHoldBaseMs, speed),
+      );
+    }
+    // One-shot enchantment consume flip (黄金 / 王国): lift -> flip -> return plain
+    if (ev.subjectCardId != null &&
+        (ev.enchantment == CardEnchantment.gold ||
+            ev.enchantment == CardEnchantment.kingdom)) {
+      final flipWait = consumeFlipWaitMs(speed);
+      return _hasDialDelta(ev)
+          ? (
+              animMs: flipWait,
+              applyHoldMs: scaleMs(actionApplyHoldBaseMs, speed),
+            )
+          : (animMs: 0, applyHoldMs: flipWait);
     }
     // Single-card round discard (附术·回溯 / 裁军)
     if (ev.discardedCard != null) {
-      return discardWaitMs(speed);
+      return (animMs: 0, applyHoldMs: discardWaitMs(speed));
     }
     // Sequential card destruction (e.g. 7的膨胀 deleting multiple non-7 cards)
     if (ev.removedCardIds.isNotEmpty) {
-      return destroyTotalWaitMs(ev.removedCardIds.length, speed);
+      final destroyWait = destroyTotalWaitMs(ev.removedCardIds.length, speed);
+      return _hasDialDelta(ev)
+          ? (
+              animMs: destroyWait,
+              applyHoldMs: scaleMs(destroyApplyHoldBaseMs, speed),
+            )
+          : (animMs: 0, applyHoldMs: destroyWait);
     }
-    switch (ev.timing) {
-      case TriggerTiming.cardDraw:
-        return dealFlightWaitMs(speed);
-      case TriggerTiming.bustPrevention:
-        return bustPreventionHoldMs(speed);
-      case TriggerTiming.bust:
-        return bustHoldMs(speed);
-      case TriggerTiming.roundStart:
-      case TriggerTiming.drawEffect:
-      case TriggerTiming.settlement:
-      case TriggerTiming.shop:
-        return eventHoldMs(speed);
+    // In-hand card morph (e.g. 换血 -1, 传承, 众魂, 7的赠物)
+    if (ev.cardMutations.isNotEmpty) {
+      final morphWait = cardMorphWaitMs(speed);
+      return _hasDialDelta(ev)
+          ? (
+              animMs: morphWait,
+              applyHoldMs: scaleMs(actionApplyHoldBaseMs, speed),
+            )
+          : (animMs: 0, applyHoldMs: eventHoldMs(speed));
     }
+    return switch (ev.timing) {
+      TriggerTiming.cardDraw => (
+        animMs: 0,
+        applyHoldMs: dealFlightWaitMs(speed),
+      ),
+      TriggerTiming.bustPrevention => (
+        animMs: 0,
+        applyHoldMs: bustPreventionHoldMs(speed),
+      ),
+      TriggerTiming.bust => (animMs: 0, applyHoldMs: bustHoldMs(speed)),
+      TriggerTiming.roundStart ||
+      TriggerTiming.drawEffect ||
+      TriggerTiming.settlement ||
+      TriggerTiming.shop => (animMs: 0, applyHoldMs: eventHoldMs(speed)),
+    };
+  }
+
+  /// Total controller wait duration (ms) for playing one [TriggerEvent] at
+  /// [speed]. Mirrored by `RoomActor._clientEventDurationMs` on the server.
+  static int eventDurationMs(TriggerEvent ev, {required AnimationSpeed speed}) {
+    final phases = eventPhaseTimings(ev, speed: speed);
+    return phases.animMs + phases.applyHoldMs;
   }
 
   // --- Secondary UI micro-animation durations ---

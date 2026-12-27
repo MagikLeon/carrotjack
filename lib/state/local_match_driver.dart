@@ -80,9 +80,17 @@ class LocalMatchDriver implements MatchSessionDriver {
   void _commitEngineState(GameState engineState) {
     final events = engineState.lastDispatchEvents;
     if (events.isNotEmpty) {
-      _eventQueue.enqueueAll(events);
+      final baseline = MatchEventQueue.baselineSnapshotsFor(
+        nextState: engineState,
+        previousState: _host.currentState,
+      );
+      _eventQueue.enqueueAll(events, baselineSnapshots: baseline);
       _host.emitState(
-        MatchEventQueue.seedPlaybackState(engineState, events.first),
+        MatchEventQueue.seedPlaybackState(
+          engineState,
+          events.first,
+          baselineSnapshots: baseline,
+        ),
       );
     } else {
       _host.emitState(MatchEventQueue.clearPlaybackState(engineState));
@@ -130,6 +138,10 @@ class LocalMatchDriver implements MatchSessionDriver {
               ev,
               localPlayerId: localPlayerId,
               playCardDrawSfx: false,
+            ),
+            onEventApply: (ev) => _host.playEventApplyFeedback(
+              ev,
+              localPlayerId: localPlayerId,
             ),
           );
           if (_disposed) return;

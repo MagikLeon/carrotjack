@@ -416,6 +416,19 @@ class MatchController extends Notifier<GameState?> {
     }
   }
 
+  void _playEventApplyAudioAndHaptics(
+    TriggerEvent ev, {
+    required String localPlayerId,
+  }) {
+    if (!MatchAnimationTimings.isUltimateEvent(ev)) return;
+    final isSelfEvent = ev.playerId == localPlayerId;
+    _hapticLight();
+    _playSfx(
+      GameSfx.blessingTrigger,
+      volumeScale: isSelfEvent ? 0.72 : 0.48,
+    );
+  }
+
   void _playSfx(GameSfx sfx, {double volumeScale = 1.0}) {
     final enabled = ref.read(appSettingsProvider).sfxEnabled;
     if (!enabled) return;
@@ -513,6 +526,17 @@ class _MatchControllerHost implements MatchDriverHost {
       event,
       localPlayerId: localPlayerId,
       playCardDrawSfx: playCardDrawSfx,
+    );
+  }
+
+  @override
+  void playEventApplyFeedback(
+    TriggerEvent event, {
+    required String localPlayerId,
+  }) {
+    _controller._playEventApplyAudioAndHaptics(
+      event,
+      localPlayerId: localPlayerId,
     );
   }
 
