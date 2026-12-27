@@ -109,7 +109,7 @@ class GameEngine {
           seatIndex: i,
           seatType: seat?.seatType ?? (i == 0 ? SeatType.human : SeatType.ai),
           hp: config.initialHp,
-          gold: 0,
+          gold: config.initialGold,
           permanentDeck: initialCards,
           blessings: const [],
         ),
@@ -126,7 +126,9 @@ class GameEngine {
       activePointerSeatIndex: initialStart,
       phase: GamePhase.resolvingStep,
       players: players,
-      battleLog: const ['对局开始：4 名玩家各从 52 张牌中分得 10 张初始牌库。'],
+      battleLog: [
+        '对局开始：4 名玩家各从 52 张牌中分得 ${config.initialDeckSize} 张初始牌库，初始 ${config.initialGold} 巫术金块。',
+      ],
     );
 
     _state = initial;

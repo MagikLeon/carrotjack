@@ -77,6 +77,8 @@ abstract final class MatchAnimationTimings {
   static const int limitBoxBaseMs = 200;
   static const int deltaPopupBaseMs = 220;
   static const int triggerCardSwitchBaseMs = 180;
+  static const int shopRefreshBaseMs = 480;
+  static const int shopPurchaseBaseMs = 460;
 
   /// Scales a 1x duration in milliseconds by [speed].
   static int scaleMs(int baseMs, AnimationSpeed speed) =>
@@ -298,4 +300,16 @@ abstract final class MatchAnimationTimings {
 
   static Duration triggerCardSwitchDuration(AnimationSpeed speed) =>
       Duration(milliseconds: triggerCardSwitchMs(speed));
+
+  static int shopRefreshMs(AnimationSpeed speed) =>
+      scaleMs(shopRefreshBaseMs, speed);
+
+  static Duration shopRefreshDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: shopRefreshMs(speed));
+
+  static int shopPurchaseMs(AnimationSpeed speed) =>
+      scaleMs(shopPurchaseBaseMs, speed);
+
+  static Duration shopPurchaseDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: shopPurchaseMs(speed));
 }

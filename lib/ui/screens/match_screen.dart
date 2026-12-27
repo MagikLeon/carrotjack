@@ -45,9 +45,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     final controller = ref.read(matchControllerProvider.notifier);
 
     if (viewState == null) {
-      return const Scaffold(
-        body: Center(child: Text('对局未启动')),
-      );
+      return const Scaffold(body: Center(child: Text('对局未启动')));
     }
 
     final state = viewState.gameState;
@@ -56,7 +54,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     final animationSpeed =
         viewState.animationSpeedOverride ?? settings.animationSpeed;
     final roundDmg = state.config.damageForRound(state.roundNumber);
-    final canAct = state.phase == GamePhase.stepDecision &&
+    final canAct =
+        state.phase == GamePhase.stepDecision &&
         state.activePlaybackEvent == null &&
         human.isAlive &&
         !human.stood &&
@@ -75,19 +74,20 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       TriggerTiming.roundStart => '轮次祝福触发中...',
       TriggerTiming.bustPrevention => '爆牌挽救触发！',
       _ => switch (state.phase) {
-          GamePhase.stepDecision => human.stepDecision != StepDecision.none
+        GamePhase.stepDecision =>
+          human.stepDecision != StepDecision.none
               ? '等待对手决策...'
               : (human.stood || human.busted ? '等待对手完成本轮...' : '决策阶段'),
-          GamePhase.resolvingStep =>
-            state.stepNumber == 1 ? '首轮自动发牌中...' : '顺时针发牌中...',
-          GamePhase.settlingEffects => '祝福结算阶段...',
-          GamePhase.roundSettlement => '本轮决算中...',
-          GamePhase.shop =>
-            human.isAlive && (human.shopState?.ready ?? false)
-                ? '已就绪 · 等待其他玩家购物...'
-                : '巫术商店营业中',
-          GamePhase.matchOver => '对局结束',
-        },
+        GamePhase.resolvingStep =>
+          state.stepNumber == 1 ? '首轮自动发牌中...' : '顺时针发牌中...',
+        GamePhase.settlingEffects => '祝福结算阶段...',
+        GamePhase.roundSettlement => '本轮决算中...',
+        GamePhase.shop =>
+          human.isAlive && (human.shopState?.ready ?? false)
+              ? '已就绪 · 等待其他玩家购物...'
+              : '巫术商店营业中',
+        GamePhase.matchOver => '对局结束',
+      },
     };
 
     return Scaffold(
@@ -99,11 +99,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                   constraints.maxWidth >= 900 && constraints.maxHeight >= 500;
               final double uiScale = isTablet
                   ? math
-                      .min(
-                        constraints.maxWidth / 860.0,
-                        constraints.maxHeight / 460.0,
-                      )
-                      .clamp(1.0, 1.32)
+                        .min(
+                          constraints.maxWidth / 860.0,
+                          constraints.maxHeight / 460.0,
+                        )
+                        .clamp(1.0, 1.32)
                   : 1.0;
               final double railWidth = isTablet
                   ? (176.0 * (1.0 + (uiScale - 1.0) * 1.15)).clamp(176.0, 242.0)
@@ -195,7 +195,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: Colors.white,
-                                border: Border.all(color: EndfieldColors.magenta),
+                                border: Border.all(
+                                  color: EndfieldColors.magenta,
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -310,8 +312,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                   : '开启音效',
                               scale: uiScale,
                               onTap: () {
-                                final current =
-                                    ref.read(appSettingsProvider).sfxEnabled;
+                                final current = ref
+                                    .read(appSettingsProvider)
+                                    .sfxEnabled;
                                 ref
                                     .read(appSettingsProvider.notifier)
                                     .setSfx(!current);
@@ -387,11 +390,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                       child: UltimateVfxOverlay(
                                         event: state.activePlaybackEvent,
                                         animationSpeed: animationSpeed,
-                                        resolvedSuit: UltimateVfxOverlay
-                                            .resolveSuitForEvent(
-                                          state.activePlaybackEvent,
-                                          state.players,
-                                        ),
+                                        resolvedSuit:
+                                            UltimateVfxOverlay.resolveSuitForEvent(
+                                              state.activePlaybackEvent,
+                                              state.players,
+                                            ),
                                       ),
                                     ),
                                   ],
@@ -403,7 +406,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               SizedBox(
                                 width: railWidth,
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     // Upper-Right: All 4 Players Roster (tap any row -> PlayerInfoDialog!)
                                     _PlayerRosterPanel(
@@ -443,7 +447,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                         child: EndfieldButton(
                                           label: '抽牌  HIT',
                                           icon: Icons.style,
-                                          backgroundColor: EndfieldColors.yellow,
+                                          backgroundColor:
+                                              EndfieldColors.yellow,
                                           foregroundColor: EndfieldColors.ink,
                                           borderColor: EndfieldColors.ink,
                                           onPressed: controller.draw,
@@ -503,6 +508,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           state: state,
                           human: human,
                           controller: controller,
+                          animationSpeed: animationSpeed,
                           phaseDeadline: viewState.phaseDeadline,
                           maxWidth: shopMaxW,
                           maxHeight: shopMaxH,
@@ -547,11 +553,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                     Positioned.fill(
                       child: Builder(
                         builder: (_) {
-                          final isMatchOver = state.winnerId != null ||
+                          final isMatchOver =
+                              state.winnerId != null ||
                               state.alivePlayers.length <= 1;
                           final requiredCount = state.players
                               .where(
-                                (p) => p.seatType == SeatType.human && p.isAlive,
+                                (p) =>
+                                    p.seatType == SeatType.human && p.isAlive,
                               )
                               .length;
                           final localEliminated = !human.isAlive;
@@ -638,10 +646,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     showDialog<void>(
       context: context,
       barrierColor: const Color(0xC410181F),
-      builder: (_) => _BattleLogDialog(
-        state: state,
-        localPlayerId: localPlayerId,
-      ),
+      builder: (_) =>
+          _BattleLogDialog(state: state, localPlayerId: localPlayerId),
     );
   }
 
@@ -665,7 +671,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
               children: [
                 Container(
                   color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   child: const Text(
                     '离场并退出当前对局？',
                     style: TextStyle(
@@ -849,17 +858,17 @@ class _RosterRow extends StatelessWidget {
         SeatStatusKind.stand => (EndfieldColors.ink, EndfieldColors.ink),
         SeatStatusKind.draw => (EndfieldColors.yellowDark, EndfieldColors.ink),
         SeatStatusKind.decided || SeatStatusKind.shopReady => (
-            EndfieldColors.emerald,
-            EndfieldColors.emerald,
-          ),
+          EndfieldColors.emerald,
+          EndfieldColors.emerald,
+        ),
         SeatStatusKind.eliminated => (
-            const Color(0xFF232930),
-            const Color(0xFF232930),
-          ),
+          const Color(0xFF232930),
+          const Color(0xFF232930),
+        ),
         SeatStatusKind.none || SeatStatusKind.shopPreparing => (
-            EndfieldColors.textSecondary,
-            EndfieldColors.textSecondary,
-          ),
+          EndfieldColors.textSecondary,
+          EndfieldColors.textSecondary,
+        ),
       };
       rosterTint = pair.$1;
       rosterFg = pair.$2;
@@ -881,7 +890,9 @@ class _RosterRow extends StatelessWidget {
                 height: 18 * s,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: player.isAlive ? stationColor : EndfieldColors.bgSubtle,
+                  color: player.isAlive
+                      ? stationColor
+                      : EndfieldColors.bgSubtle,
                   border: Border.all(color: EndfieldColors.ink, width: 0.8),
                 ),
                 child: Text(
@@ -1014,10 +1025,7 @@ class _RosterRow extends StatelessWidget {
 
 /// Bust probability telemetry badge directly above the HIT button.
 class _BustProbabilityBanner extends StatelessWidget {
-  const _BustProbabilityBanner({
-    required this.percent,
-    this.scale = 1.0,
-  });
+  const _BustProbabilityBanner({required this.percent, this.scale = 1.0});
   final int percent;
   final double scale;
 
@@ -1092,11 +1100,28 @@ class _BustProbabilityBanner extends StatelessWidget {
   }
 }
 
-class _WitchShopOverlay extends StatelessWidget {
+class _ShopPurchaseAnim {
+  _ShopPurchaseAnim({
+    required this.controller,
+    required this.prevSlot,
+    required this.prevDiscountActive,
+    required this.prevPlayerGold,
+    required this.prevNormalFull,
+  });
+
+  final AnimationController controller;
+  final ShopSlot prevSlot;
+  final bool prevDiscountActive;
+  final int prevPlayerGold;
+  final bool prevNormalFull;
+}
+
+class _WitchShopOverlay extends StatefulWidget {
   const _WitchShopOverlay({
     required this.state,
     required this.human,
     required this.controller,
+    required this.animationSpeed,
     required this.onOpenBlessings,
     required this.onOpenDeck,
     this.phaseDeadline,
@@ -1108,6 +1133,7 @@ class _WitchShopOverlay extends StatelessWidget {
   final GameState state;
   final PlayerState human;
   final MatchController controller;
+  final AnimationSpeed animationSpeed;
   final VoidCallback onOpenBlessings;
   final VoidCallback onOpenDeck;
   final DateTime? phaseDeadline;
@@ -1116,8 +1142,474 @@ class _WitchShopOverlay extends StatelessWidget {
   final double scale;
 
   @override
+  State<_WitchShopOverlay> createState() => _WitchShopOverlayState();
+}
+
+class _WitchShopOverlayState extends State<_WitchShopOverlay>
+    with TickerProviderStateMixin {
+  late final AnimationController _refreshController;
+
+  List<ShopSlot?> _refreshPrevSlots = const [];
+  bool _refreshPrevDiscountActive = false;
+  int _refreshPrevPlayerGold = 0;
+  bool _refreshPrevNormalFull = false;
+  List<int> _refreshAnimatedOrder = const [];
+
+  final Map<int, _ShopPurchaseAnim> _purchaseAnims = <int, _ShopPurchaseAnim>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.shopRefreshDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          // Only clear on completed; forward(from: 0) emits dismissed on 2nd+ run!
+          if (status == AnimationStatus.completed) {
+            if (!mounted) return;
+            setState(() {
+              _refreshPrevSlots = const [];
+              _refreshAnimatedOrder = const [];
+            });
+          }
+        });
+  }
+
+  @override
+  void didUpdateWidget(covariant _WitchShopOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (widget.animationSpeed != oldWidget.animationSpeed) {
+      _refreshController.duration = MatchAnimationTimings.shopRefreshDuration(
+        widget.animationSpeed,
+      );
+      for (final anim in _purchaseAnims.values) {
+        anim.controller.duration = MatchAnimationTimings.shopPurchaseDuration(
+          widget.animationSpeed,
+        );
+      }
+    }
+
+    final oldShop = oldWidget.human.shopState;
+    final newShop = widget.human.shopState;
+    if (oldShop == null ||
+        newShop == null ||
+        widget.state.roundNumber != oldWidget.state.roundNumber) {
+      _resetTransientAnimations();
+      return;
+    }
+
+    final oldNormalFull =
+        oldWidget.human.blessings
+            .where((b) => !BlessingCatalog.byId(b.id).isSlotlessExtra)
+            .length >=
+        oldWidget.state.config.maxNormalBlessings;
+
+    // 1. Detect shop refresh (unlocked slots play staggered diagonal wipe).
+    if (newShop.refreshesDone > oldShop.refreshesDone) {
+      _clearPurchaseAnims();
+      final animated = <int>[];
+      for (int i = 0; i < newShop.slots.length; i++) {
+        final wasLocked =
+            i < oldShop.slots.length &&
+            oldShop.slots[i].locked &&
+            !oldShop.slots[i].purchased;
+        final isStillLocked =
+            newShop.slots[i].locked && !newShop.slots[i].purchased;
+        if (!(wasLocked && isStillLocked)) {
+          animated.add(i);
+        }
+      }
+      _refreshPrevSlots = List<ShopSlot?>.generate(
+        newShop.slots.length,
+        (i) => i < oldShop.slots.length ? oldShop.slots[i] : null,
+      );
+      _refreshPrevDiscountActive = oldShop.blessingDiscountActive;
+      _refreshPrevPlayerGold = oldWidget.human.gold;
+      _refreshPrevNormalFull = oldNormalFull;
+      _refreshAnimatedOrder = animated;
+      if (animated.isNotEmpty) {
+        _refreshController.forward(from: 0.0);
+      }
+      return;
+    }
+
+    // 2. Detect newly purchased slot(s) for lightweight fade/shrink transition.
+    final count = math.min(oldShop.slots.length, newShop.slots.length);
+    for (int i = 0; i < count; i++) {
+      if (!oldShop.slots[i].purchased && newShop.slots[i].purchased) {
+        _startPurchaseAnim(
+          slotIndex: i,
+          prevSlot: oldShop.slots[i],
+          prevDiscountActive: oldShop.blessingDiscountActive,
+          prevPlayerGold: oldWidget.human.gold,
+          prevNormalFull: oldNormalFull,
+        );
+      }
+    }
+  }
+
+  void _startPurchaseAnim({
+    required int slotIndex,
+    required ShopSlot prevSlot,
+    required bool prevDiscountActive,
+    required int prevPlayerGold,
+    required bool prevNormalFull,
+  }) {
+    _purchaseAnims.remove(slotIndex)?.controller.dispose();
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: MatchAnimationTimings.shopPurchaseDuration(
+        widget.animationSpeed,
+      ),
+    );
+    final anim = _ShopPurchaseAnim(
+      controller: ctrl,
+      prevSlot: prevSlot,
+      prevDiscountActive: prevDiscountActive,
+      prevPlayerGold: prevPlayerGold,
+      prevNormalFull: prevNormalFull,
+    );
+    _purchaseAnims[slotIndex] = anim;
+    ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        if (_purchaseAnims[slotIndex] == anim) {
+          _purchaseAnims.remove(slotIndex);
+          ctrl.dispose();
+          if (mounted) setState(() {});
+        }
+      }
+    });
+    ctrl.forward(from: 0.0);
+  }
+
+  void _clearPurchaseAnims() {
+    for (final anim in _purchaseAnims.values) {
+      anim.controller.dispose();
+    }
+    _purchaseAnims.clear();
+  }
+
+  void _resetTransientAnimations() {
+    _refreshController.stop();
+    _refreshController.value = 0.0;
+    _refreshPrevSlots = const [];
+    _refreshAnimatedOrder = const [];
+    _clearPurchaseAnims();
+  }
+
+  @override
+  void dispose() {
+    _refreshController.dispose();
+    _clearPurchaseAnims();
+    super.dispose();
+  }
+
+  Widget _buildCardBody({
+    required ShopSlot slot,
+    required int slotIndex,
+    required bool discountActive,
+    required int playerGold,
+    required bool normalFull,
+    required bool shopReady,
+    required bool interactive,
+    required double s,
+    required Map<BlessingId, OwnedBlessing> ownedById,
+    required Set<BlessingId> ownedIds,
+  }) {
+    if (slot.kind == ShopItemKind.blessing) {
+      return _BlessingShopCard(
+        slot: slot,
+        discountActive: discountActive,
+        normalDiscountPrice: widget.state.config.normalBlessingDiscountPrice,
+        extraDiscountPrice: widget.state.config.extraBlessingDiscountPrice,
+        playerGold: playerGold,
+        normalBlessingsFull: normalFull,
+        scale: s,
+        onInspect: interactive
+            ? () => showBlessingDetailDialog(
+                  context,
+                  BlessingCatalog.byId(slot.blessingId!),
+                  ownedById: ownedById,
+                  ownedBlessingIds: ownedIds,
+                  ownedLabel: '已拥有',
+                )
+            : () {},
+        onBuy: interactive
+            ? () {
+                if (!shopReady) {
+                  widget.controller.buyShopSlot(slotIndex);
+                }
+              }
+            : () {},
+        onToggleLock: interactive
+            ? () {
+                if (!shopReady) {
+                  widget.controller.toggleShopSlotLock(slotIndex);
+                }
+              }
+            : () {},
+      );
+    }
+    return _PackShopCard(
+      slot: slot,
+      playerGold: playerGold,
+      scale: s,
+      onBuy: interactive
+          ? () {
+              if (!shopReady) {
+                widget.controller.buyShopSlot(slotIndex);
+              }
+            }
+          : () {},
+      onToggleLock: interactive
+          ? () {
+              if (!shopReady) {
+                widget.controller.toggleShopSlotLock(slotIndex);
+              }
+            }
+          : () {},
+    );
+  }
+
+  Widget _buildRawSlotCard({
+    required ShopSlot slot,
+    required int slotIndex,
+    required bool discountActive,
+    required int playerGold,
+    required bool normalFull,
+    required bool shopReady,
+    required bool interactive,
+    required double s,
+    required Map<BlessingId, OwnedBlessing> ownedById,
+    required Set<BlessingId> ownedIds,
+    double stampProgress = 1.0,
+  }) {
+    final card = _buildCardBody(
+      slot: slot,
+      slotIndex: slotIndex,
+      discountActive: discountActive,
+      playerGold: playerGold,
+      normalFull: normalFull,
+      shopReady: shopReady,
+      interactive: interactive && !slot.purchased,
+      s: s,
+      ownedById: ownedById,
+      ownedIds: ownedIds,
+    );
+    if (slot.purchased) {
+      return _ShopPurchasedSlot(
+        slot: slot,
+        scale: s,
+        stampProgress: stampProgress,
+        underlay: card,
+      );
+    }
+    return card;
+  }
+
+  Widget _buildAnimatedSlot({
+    required ShopSlot slot,
+    required int slotIndex,
+    required ShopState shop,
+    required bool normalFull,
+    required double s,
+    required Map<BlessingId, OwnedBlessing> ownedById,
+    required Set<BlessingId> ownedIds,
+  }) {
+    // 1. Refresh high-contrast diagonal shutter reveal (only for unlocked slots).
+    final refreshOrderIdx = _refreshController.isAnimating
+        ? _refreshAnimatedOrder.indexOf(slotIndex)
+        : -1;
+    if (refreshOrderIdx >= 0) {
+      final totalAnimated = _refreshAnimatedOrder.length;
+      final staggerStep = totalAnimated <= 1 ? 0.0 : 0.09;
+      final start = refreshOrderIdx * staggerStep;
+      final span = (1.0 - staggerStep * (totalAnimated - 1)).clamp(0.45, 1.0);
+      final prevSlot = slotIndex < _refreshPrevSlots.length
+          ? _refreshPrevSlots[slotIndex]
+          : null;
+
+      return AnimatedBuilder(
+        animation: _refreshController,
+        builder: (context, _) {
+          final localT = ((_refreshController.value - start) / span).clamp(
+            0.0,
+            1.0,
+          );
+          const swapT = 0.44;
+          final showPrev = localT < swapT && prevSlot != null;
+          final baseCard = showPrev
+              ? _buildRawSlotCard(
+                  slot: prevSlot,
+                  slotIndex: slotIndex,
+                  discountActive: _refreshPrevDiscountActive,
+                  playerGold: _refreshPrevPlayerGold,
+                  normalFull: _refreshPrevNormalFull,
+                  shopReady: shop.ready,
+                  interactive: false,
+                  s: s,
+                  ownedById: ownedById,
+                  ownedIds: ownedIds,
+                )
+              : _buildRawSlotCard(
+                  slot: slot,
+                  slotIndex: slotIndex,
+                  discountActive: shop.blessingDiscountActive,
+                  playerGold: widget.human.gold,
+                  normalFull: normalFull,
+                  shopReady: shop.ready,
+                  interactive: localT >= 0.85,
+                  s: s,
+                  ownedById: ownedById,
+                  ownedIds: ownedIds,
+                );
+
+          final revealT = showPrev
+              ? 0.0
+              : ((localT - swapT) / (1.0 - swapT)).clamp(0.0, 1.0);
+          final settleScale = showPrev
+              ? 1.0
+              : 0.93 + 0.07 * Curves.easeOutBack.transform(revealT);
+
+          return ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform.scale(
+                  scale: settleScale.clamp(0.90, 1.03),
+                  child: baseCard,
+                ),
+                if (localT > 0.0 && localT < 1.0)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _ShopRefreshShutterPainter(
+                        progress: localT,
+                        scale: s,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    // 2. Purchase punch + high-contrast diagonal scan wipe + industrial stamp slam.
+    final purchaseAnim = _purchaseAnims[slotIndex];
+    if (purchaseAnim != null && purchaseAnim.controller.isAnimating) {
+      final prevCardSnapshot = _buildCardBody(
+        slot: purchaseAnim.prevSlot,
+        slotIndex: slotIndex,
+        discountActive: purchaseAnim.prevDiscountActive,
+        playerGold: purchaseAnim.prevPlayerGold,
+        normalFull: purchaseAnim.prevNormalFull,
+        shopReady: true,
+        interactive: false,
+        s: s,
+        ownedById: ownedById,
+        ownedIds: ownedIds,
+      );
+      final purchasedUnderlay = _buildCardBody(
+        slot: slot,
+        slotIndex: slotIndex,
+        discountActive: shop.blessingDiscountActive,
+        playerGold: widget.human.gold,
+        normalFull: normalFull,
+        shopReady: true,
+        interactive: false,
+        s: s,
+        ownedById: ownedById,
+        ownedIds: ownedIds,
+      );
+
+      return AnimatedBuilder(
+        animation: purchaseAnim.controller,
+        builder: (context, _) {
+          final t = purchaseAnim.controller.value;
+          final punchT = (t / 0.22).clamp(0.0, 1.0);
+          final punchWave = t < 0.22 ? math.sin(punchT * math.pi) : 0.0;
+          final wipeT = Curves.easeInOutCubic.transform(
+            ((t - 0.16) / 0.58).clamp(0.0, 1.0),
+          );
+          final stampT = ((t - 0.48) / 0.52).clamp(0.0, 1.0);
+
+          return Stack(
+            clipBehavior: Clip.none,
+            fit: StackFit.expand,
+            children: [
+              _ShopPurchasedSlot(
+                slot: slot,
+                scale: s,
+                stampProgress: stampT,
+                underlay: purchasedUnderlay,
+              ),
+              if (wipeT < 1.0)
+                IgnorePointer(
+                  child: Transform.translate(
+                    offset: Offset(0, -3.5 * s * punchWave),
+                    child: Transform.scale(
+                      scale: 1.0 + 0.032 * punchWave,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipPath(
+                            clipper: _ShopDiagonalWipeClipper(progress: wipeT),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                prevCardSnapshot,
+                                if (punchWave > 0.0)
+                                  ColoredBox(
+                                    color: EndfieldColors.yellow
+                                        .withValues(alpha: 0.48 * punchWave),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (wipeT > 0.02 && wipeT < 0.98)
+                            CustomPaint(
+                              painter: _ShopPurchaseScanBladePainter(
+                                progress: wipeT,
+                                scale: s,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+    }
+
+    // 3. Steady state.
+    return _buildRawSlotCard(
+      slot: slot,
+      slotIndex: slotIndex,
+      discountActive: shop.blessingDiscountActive,
+      playerGold: widget.human.gold,
+      normalFull: normalFull,
+      shopReady: shop.ready,
+      interactive: true,
+      s: s,
+      ownedById: ownedById,
+      ownedIds: ownedIds,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = scale;
+    final s = widget.scale;
+    final state = widget.state;
+    final human = widget.human;
+    final controller = widget.controller;
     final shop = human.shopState;
     if (shop == null) return const SizedBox.shrink();
 
@@ -1128,13 +1620,19 @@ class _WitchShopOverlay extends StatelessWidget {
     final extraBlessings = human.blessings
         .where((b) => BlessingCatalog.byId(b.id).isSlotlessExtra)
         .toList(growable: false);
-    final normalFull = normalBlessings.length >= state.config.maxNormalBlessings;
-    final lockedCount =
-        shop.slots.where((s) => s.locked && !s.purchased).length;
-    final permanentLimit = state.config.defaultPointLimit + human.permanentLimitBonus;
+    final normalFull =
+        normalBlessings.length >= state.config.maxNormalBlessings;
+    final lockedCount = shop.slots
+        .where((slot) => slot.locked && !slot.purchased)
+        .length;
+    final permanentLimit =
+        state.config.defaultPointLimit + human.permanentLimitBonus;
 
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+      constraints: BoxConstraints(
+        maxWidth: widget.maxWidth,
+        maxHeight: widget.maxHeight,
+      ),
       child: Container(
         decoration: const BoxDecoration(
           color: EndfieldColors.bgPanelLight,
@@ -1197,9 +1695,12 @@ class _WitchShopOverlay extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (phaseDeadline != null) ...[
+                  if (widget.phaseDeadline != null) ...[
                     SizedBox(width: 8 * s),
-                    PhaseCountdownChip(deadline: phaseDeadline!, scale: s),
+                    PhaseCountdownChip(
+                      deadline: widget.phaseDeadline!,
+                      scale: s,
+                    ),
                   ],
                   SizedBox(width: 8 * s),
                   Container(
@@ -1269,7 +1770,8 @@ class _WitchShopOverlay extends StatelessWidget {
                     compact: true,
                     backgroundColor: Colors.white,
                     foregroundColor: EndfieldColors.ink,
-                    onPressed: !shop.ready &&
+                    onPressed:
+                        !shop.ready &&
                             human.gold >= refreshCost &&
                             !human.hasPendingInteraction
                         ? controller.refreshShop
@@ -1290,12 +1792,7 @@ class _WitchShopOverlay extends StatelessWidget {
 
             Expanded(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12 * s,
-                  9 * s,
-                  12 * s,
-                  7 * s,
-                ),
+                padding: EdgeInsets.fromLTRB(12 * s, 9 * s, 12 * s, 7 * s),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final slotCount = shop.slots.length;
@@ -1303,9 +1800,9 @@ class _WitchShopOverlay extends StatelessWidget {
                     final gap = 8 * s;
                     final fixedCardWidth =
                         slotCount < baseSlots && baseSlots > 0
-                            ? (constraints.maxWidth - gap * (baseSlots - 1)) /
-                                baseSlots
-                            : null;
+                        ? (constraints.maxWidth - gap * (baseSlots - 1)) /
+                              baseSlots
+                        : null;
                     final ownedById = {
                       for (final b in human.blessings) b.id: b,
                     };
@@ -1316,53 +1813,15 @@ class _WitchShopOverlay extends StatelessWidget {
                         for (int i = 0; i < slotCount; i++) ...[
                           if (i > 0) SizedBox(width: gap),
                           (() {
-                            final cardWidget = shop.slots[i].kind ==
-                                    ShopItemKind.blessing
-                                ? _BlessingShopCard(
-                                    slot: shop.slots[i],
-                                    discountActive: shop.blessingDiscountActive,
-                                    normalDiscountPrice: state
-                                        .config.normalBlessingDiscountPrice,
-                                    extraDiscountPrice:
-                                        state.config.extraBlessingDiscountPrice,
-                                    playerGold: human.gold,
-                                    normalBlessingsFull: normalFull,
-                                    scale: s,
-                                    onInspect: () => showBlessingDetailDialog(
-                                      context,
-                                      BlessingCatalog.byId(
-                                        shop.slots[i].blessingId!,
-                                      ),
-                                      ownedById: ownedById,
-                                      ownedBlessingIds: ownedIds,
-                                      ownedLabel: '已拥有',
-                                    ),
-                                    onBuy: () {
-                                      if (!shop.ready) {
-                                        controller.buyShopSlot(i);
-                                      }
-                                    },
-                                    onToggleLock: () {
-                                      if (!shop.ready) {
-                                        controller.toggleShopSlotLock(i);
-                                      }
-                                    },
-                                  )
-                                : _PackShopCard(
-                                    slot: shop.slots[i],
-                                    playerGold: human.gold,
-                                    scale: s,
-                                    onBuy: () {
-                                      if (!shop.ready) {
-                                        controller.buyShopSlot(i);
-                                      }
-                                    },
-                                    onToggleLock: () {
-                                      if (!shop.ready) {
-                                        controller.toggleShopSlotLock(i);
-                                      }
-                                    },
-                                  );
+                            final cardWidget = _buildAnimatedSlot(
+                              slot: shop.slots[i],
+                              slotIndex: i,
+                              shop: shop,
+                              normalFull: normalFull,
+                              s: s,
+                              ownedById: ownedById,
+                              ownedIds: ownedIds,
+                            );
                             return fixedCardWidth != null
                                 ? SizedBox(
                                     width: fixedCardWidth,
@@ -1532,7 +1991,7 @@ class _WitchShopOverlay extends StatelessWidget {
                   // 3. 4 Concrete Normal Blessing Slots + Slotless Extra Blessings
                   Expanded(
                     child: GestureDetector(
-                      onTap: onOpenBlessings,
+                      onTap: widget.onOpenBlessings,
                       behavior: HitTestBehavior.opaque,
                       child: Row(
                         children: [
@@ -1564,9 +2023,11 @@ class _WitchShopOverlay extends StatelessWidget {
                               scrollDirection: Axis.horizontal,
                               child: Row(
                                 children: [
-                                  for (int i = 0;
-                                      i < state.config.maxNormalBlessings;
-                                      i++) ...[
+                                  for (
+                                    int i = 0;
+                                    i < state.config.maxNormalBlessings;
+                                    i++
+                                  ) ...[
                                     if (i > 0) SizedBox(width: 5 * s),
                                     _ShopBlessingSlotBox(
                                       owned: i < normalBlessings.length
@@ -1603,7 +2064,7 @@ class _WitchShopOverlay extends StatelessWidget {
 
                   // 4. Mini Deck Thumbnail Button
                   GestureDetector(
-                    onTap: onOpenDeck,
+                    onTap: widget.onOpenDeck,
                     child: Container(
                       padding: EdgeInsets.symmetric(
                         horizontal: 8 * s,
@@ -1631,7 +2092,8 @@ class _WitchShopOverlay extends StatelessWidget {
                               'assets/cards/normal_back.jpg',
                               fit: BoxFit.fill,
                               filterQuality: FilterQuality.medium,
-                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
                             ),
                           ),
                           SizedBox(width: 6 * s),
@@ -1669,6 +2131,328 @@ class _WitchShopOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+const ColorFilter _kSoldGrayscaleFilter = ColorFilter.matrix(<double>[
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0,      0,      0,      1, 0,
+]);
+
+/// Grayscaled original card silhouette topped with a crisp tilted YHMX stamp.
+class _ShopPurchasedSlot extends StatelessWidget {
+  const _ShopPurchasedSlot({
+    required this.slot,
+    required this.underlay,
+    this.scale = 1.0,
+    this.stampProgress = 1.0,
+  });
+
+  final ShopSlot slot;
+  final Widget underlay;
+  final double scale;
+  final double stampProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final isPack = slot.kind != ShopItemKind.blessing;
+    final stampLabel = isPack ? '已拆封' : '已购买';
+    final subCode = isPack ? 'OPENED' : 'SOLD';
+    final p = stampProgress.clamp(0.0, 1.0);
+    final slamScale = p < 0.72
+        ? 1.40 - 0.44 * Curves.easeOutCubic.transform(p / 0.72)
+        : 0.96 + 0.04 * Curves.easeOut.transform((p - 0.72) / 0.28);
+    final ringAlpha =
+        p > 0.15 && p < 0.95 ? (1.0 - ((p - 0.15) / 0.80)) * 0.75 : 0.0;
+    final ringScale = 1.0 + 0.22 * p;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: Opacity(
+            opacity: 0.30,
+            child: ColorFiltered(
+              colorFilter: _kSoldGrayscaleFilter,
+              child: underlay,
+            ),
+          ),
+        ),
+        if (p > 0.0)
+          Center(
+            child: Transform.rotate(
+              angle: -0.09,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  if (ringAlpha > 0.01)
+                    Transform.scale(
+                      scale: ringScale,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14 * s,
+                          vertical: 7 * s,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: EndfieldColors.yellow
+                                .withValues(alpha: ringAlpha),
+                            width: 2.0 * s,
+                          ),
+                        ),
+                        child: Text(
+                          stampLabel,
+                          style: TextStyle(
+                            fontSize: 11 * s,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.transparent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Opacity(
+                    opacity: (p / 0.35).clamp(0.0, 1.0),
+                    child: Transform.scale(
+                      scale: slamScale,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 11 * s,
+                          vertical: 5 * s,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EndfieldColors.dialDark,
+                          border: Border.all(
+                            color: EndfieldColors.yellow,
+                            width: 1.4,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x38050812),
+                              blurRadius: 8,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isPack
+                                  ? Icons.inventory_2_outlined
+                                  : Icons.check_circle,
+                              size: 12 * s,
+                              color: EndfieldColors.yellow,
+                            ),
+                            SizedBox(width: 4 * s),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  stampLabel,
+                                  style: TextStyle(
+                                    fontSize: 11 * s,
+                                    height: 1.05,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.8,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  subCode,
+                                  style: TextStyle(
+                                    fontSize: 7.5 * s,
+                                    height: 1.05,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.0,
+                                    color: EndfieldColors.yellow,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Path _diagonalCornerPath(Size size, double c, {required bool topLeft}) {
+  final w = size.width;
+  final h = size.height;
+  final path = Path();
+  if (topLeft) {
+    if (c <= 0.0) return path;
+    if (c >= 2.0) return path..addRect(Rect.fromLTWH(0, 0, w, h));
+    if (c <= 1.0) {
+      return path
+        ..moveTo(0, 0)
+        ..lineTo(c * w, 0)
+        ..lineTo(0, c * h)
+        ..close();
+    }
+    final r = c - 1.0;
+    return path
+      ..moveTo(0, 0)
+      ..lineTo(w, 0)
+      ..lineTo(w, r * h)
+      ..lineTo(r * w, h)
+      ..lineTo(0, h)
+      ..close();
+  }
+  if (c >= 2.0) return path;
+  if (c <= 0.0) return path..addRect(Rect.fromLTWH(0, 0, w, h));
+  if (c <= 1.0) {
+    return path
+      ..moveTo(c * w, 0)
+      ..lineTo(w, 0)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..lineTo(0, c * h)
+      ..close();
+  }
+  final r = c - 1.0;
+  return path
+    ..moveTo(w, r * h)
+    ..lineTo(w, h)
+    ..lineTo(r * w, h)
+    ..close();
+}
+
+/// High-contrast charcoal + signal-yellow diagonal shutter wipe for shop refresh.
+class _ShopRefreshShutterPainter extends CustomPainter {
+  const _ShopRefreshShutterPainter({
+    required this.progress,
+    required this.scale,
+  });
+
+  final double progress;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    if (w <= 0 || h <= 0) return;
+
+    final bool sweepingIn = progress < 0.44;
+    final double t = sweepingIn
+        ? Curves.easeOutCubic.transform((progress / 0.44).clamp(0.0, 1.0))
+        : Curves.easeInOutCubic.transform(
+            ((progress - 0.44) / 0.56).clamp(0.0, 1.0),
+          );
+    final double c = 2.0 * t;
+
+    canvas.drawPath(
+      _diagonalCornerPath(size, c, topLeft: sweepingIn),
+      Paint()
+        ..color = sweepingIn
+            ? EndfieldColors.dialDark
+            : Color.lerp(EndfieldColors.dialDark, const Color(0xFFF6F7F5), t)!,
+    );
+
+    if (c > 0.03 && c < 1.97) {
+      final p1 = c <= 1.0 ? Offset(c * w, 0) : Offset(w, (c - 1.0) * h);
+      final p2 = c <= 1.0 ? Offset(0, c * h) : Offset((c - 1.0) * w, h);
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = EndfieldColors.yellow
+          ..strokeWidth = 3.2 * scale,
+      );
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = Colors.white
+          ..strokeWidth = 1.2 * scale,
+      );
+    }
+
+    // Crisp diagonal light glint sweeping across the freshly revealed card.
+    if (!sweepingIn && progress > 0.56 && progress < 0.96) {
+      final glintT = ((progress - 0.56) / 0.40).clamp(0.0, 1.0);
+      final gx = -w * 0.4 + w * 1.8 * glintT;
+      final alpha = math.sin(glintT * math.pi) * 0.42;
+      final beam = Path()
+        ..moveTo(gx, 0)
+        ..lineTo(gx + w * 0.22, 0)
+        ..lineTo(gx - w * 0.14, h)
+        ..lineTo(gx - w * 0.36, h)
+        ..close();
+      canvas.drawPath(
+        beam,
+        Paint()..color = Colors.white.withValues(alpha: alpha),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ShopRefreshShutterPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.scale != scale;
+}
+
+class _ShopDiagonalWipeClipper extends CustomClipper<Path> {
+  const _ShopDiagonalWipeClipper({required this.progress});
+
+  final double progress;
+
+  @override
+  Path getClip(Size size) =>
+      _diagonalCornerPath(size, 2.0 * progress, topLeft: false);
+
+  @override
+  bool shouldReclip(covariant _ShopDiagonalWipeClipper oldClipper) =>
+      oldClipper.progress != progress;
+}
+
+class _ShopPurchaseScanBladePainter extends CustomPainter {
+  const _ShopPurchaseScanBladePainter({
+    required this.progress,
+    required this.scale,
+  });
+
+  final double progress;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final c = 2.0 * progress;
+    if (w <= 0 || h <= 0 || c <= 0.02 || c >= 1.98) return;
+    final p1 = c <= 1.0 ? Offset(c * w, 0) : Offset(w, (c - 1.0) * h);
+    final p2 = c <= 1.0 ? Offset(0, c * h) : Offset((c - 1.0) * w, h);
+    canvas.drawLine(
+      p1,
+      p2,
+      Paint()
+        ..color = EndfieldColors.dialDark
+        ..strokeWidth = 4.6 * scale,
+    );
+    canvas.drawLine(
+      p1,
+      p2,
+      Paint()
+        ..color = EndfieldColors.yellow
+        ..strokeWidth = 2.4 * scale,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ShopPurchaseScanBladePainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.scale != scale;
 }
 
 class _ShopLockToggle extends StatelessWidget {
@@ -1742,17 +2526,10 @@ class _ShopBlessingSlotBox extends StatelessWidget {
         height: 28 * s,
         decoration: BoxDecoration(
           color: const Color(0xFFE7EAED),
-          border: Border.all(
-            color: const Color(0xFFB5BDC5),
-            width: 1.0,
-          ),
+          border: Border.all(color: const Color(0xFFB5BDC5), width: 1.0),
         ),
         child: Center(
-          child: Icon(
-            Icons.add,
-            size: 11 * s,
-            color: const Color(0xFF9AA3AD),
-          ),
+          child: Icon(Icons.add, size: 11 * s, color: const Color(0xFF9AA3AD)),
         ),
       );
     }
@@ -1821,14 +2598,13 @@ class _BlessingShopCard extends StatelessWidget {
     final canAfford = playerGold >= price;
     final buyable = !slot.purchased && !blockedByCap && canAfford;
     final isLocked = slot.locked && !slot.purchased;
-    final archColor =
-        isExtra ? EndfieldColors.yellow : EndfieldColors.archetypeColor(def.archetype);
+    final archColor = isExtra
+        ? EndfieldColors.yellow
+        : EndfieldColors.archetypeColor(def.archetype);
 
-    return Opacity(
-      opacity: slot.purchased ? 0.36 : 1.0,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isExtra ? EndfieldColors.dialDark : Colors.white,
+    return Container(
+      decoration: BoxDecoration(
+        color: isExtra ? EndfieldColors.dialDark : Colors.white,
           border: Border(
             left: BorderSide(
               color: isLocked
@@ -1860,7 +2636,9 @@ class _BlessingShopCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              color: isExtra ? const Color(0xFF0E1116) : EndfieldColors.dialDark,
+              color: isExtra
+                  ? const Color(0xFF0E1116)
+                  : EndfieldColors.dialDark,
               padding: EdgeInsets.symmetric(
                 horizontal: 6 * s,
                 vertical: 3.5 * s,
@@ -1881,7 +2659,9 @@ class _BlessingShopCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 9 * s,
                         fontWeight: FontWeight.w900,
-                        color: isExtra ? EndfieldColors.yellow : EndfieldColors.dialInk,
+                        color: isExtra
+                            ? EndfieldColors.yellow
+                            : EndfieldColors.dialInk,
                       ),
                     ),
                   ),
@@ -1980,13 +2760,15 @@ class _BlessingShopCard extends StatelessWidget {
                   alignment: Alignment.center,
                   color: slot.purchased
                       ? EndfieldColors.bgSubtle
-                      : (buyable ? EndfieldColors.yellow : EndfieldColors.bgSubtle),
+                      : (buyable
+                            ? EndfieldColors.yellow
+                            : EndfieldColors.bgSubtle),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (slot.purchased)
                         Text(
-                          '已购买',
+                          '---',
                           style: TextStyle(
                             fontSize: 11 * s,
                             fontWeight: FontWeight.w800,
@@ -2034,7 +2816,6 @@ class _BlessingShopCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -2065,134 +2846,136 @@ class _PackShopCard extends StatelessWidget {
 
     final bandColor = isChange ? EndfieldColors.magenta : EndfieldColors.cyan;
     final bandInk = isChange ? Colors.white : EndfieldColors.ink;
-    final title = isChange ? slot.changePackType!.label : slot.cardPackType!.label;
-    final desc =
-        isChange ? slot.changePackType!.description : slot.cardPackType!.description;
+    final title = isChange
+        ? slot.changePackType!.label
+        : slot.cardPackType!.label;
+    final desc = isChange
+        ? slot.changePackType!.description
+        : slot.cardPackType!.description;
     final badgeText = isChange ? '变化·7选1' : '牌包·3选1';
 
-    return Opacity(
-      opacity: slot.purchased ? 0.36 : 1.0,
-      child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFFF3F4F1),
-          border: Border.all(
-            color: isLocked
-                ? EndfieldColors.yellow
-                : (buyable ? EndfieldColors.ink : EndfieldColors.border),
-            width: isLocked ? 2.0 : (buyable ? 1.2 : 1.0),
-          ),
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F1),
+        border: Border.all(
+          color: isLocked
+              ? EndfieldColors.yellow
+              : (buyable ? EndfieldColors.ink : EndfieldColors.border),
+          width: isLocked ? 2.0 : (buyable ? 1.2 : 1.0),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              color: bandColor,
-              padding: EdgeInsets.symmetric(
-                horizontal: 6 * s,
-                vertical: 3.5 * s,
-              ),
-              child: Row(
-                children: [
-                  YhDiagonalStripes(
-                    width: 10 * s,
-                    height: 8 * s,
-                    color: bandInk,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: bandColor,
+            padding: EdgeInsets.symmetric(
+              horizontal: 6 * s,
+              vertical: 3.5 * s,
+            ),
+            child: Row(
+              children: [
+                YhDiagonalStripes(
+                  width: 10 * s,
+                  height: 8 * s,
+                  color: bandInk,
+                ),
+                SizedBox(width: 4 * s),
+                Expanded(
+                  child: Text(
+                    badgeText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9 * s,
+                      fontWeight: FontWeight.w900,
+                      color: bandInk,
+                    ),
                   ),
-                  SizedBox(width: 4 * s),
+                ),
+                if (!slot.purchased) ...[
+                  SizedBox(width: 3 * s),
+                  _ShopLockToggle(
+                    locked: slot.locked,
+                    scale: s,
+                    onTap: onToggleLock,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Container(height: 1.5, color: EndfieldColors.ink),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(8 * s, 7 * s, 8 * s, 6 * s),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PackIconWidget(
+                        cardPackType: slot.cardPackType,
+                        isChange: isChange,
+                        size: 38 * s,
+                      ),
+                      SizedBox(width: 6 * s),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5 * s,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 5 * s),
                   Expanded(
-                    child: Text(
-                      badgeText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 9 * s,
-                        fontWeight: FontWeight.w900,
-                        color: bandInk,
+                    child: SingleChildScrollView(
+                      child: Text(
+                        desc,
+                        style: TextStyle(
+                          fontSize: 10 * s,
+                          color: EndfieldColors.textBody,
+                          height: 1.3,
+                        ),
                       ),
                     ),
                   ),
-                  if (!slot.purchased) ...[
-                    SizedBox(width: 3 * s),
-                    _ShopLockToggle(
-                      locked: slot.locked,
-                      scale: s,
-                      onTap: onToggleLock,
-                    ),
-                  ],
                 ],
               ),
             ),
-            Container(height: 1.5, color: EndfieldColors.ink),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(8 * s, 7 * s, 8 * s, 6 * s),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        PackIconWidget(
-                          cardPackType: slot.cardPackType,
-                          isChange: isChange,
-                          size: 34 * s,
-                        ),
-                        SizedBox(width: 6 * s),
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5 * s,
-                              fontWeight: FontWeight.w900,
-                              color: EndfieldColors.ink,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 5 * s),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Text(
-                          desc,
-                          style: TextStyle(
-                            fontSize: 10 * s,
-                            color: EndfieldColors.textBody,
-                            height: 1.3,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(6 * s, 0, 6 * s, 6 * s),
-              child: GestureDetector(
-                onTap: buyable ? onBuy : null,
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 5 * s),
-                  alignment: Alignment.center,
-                  color: slot.purchased
-                      ? EndfieldColors.bgSubtle
-                      : (buyable ? EndfieldColors.dialDark : EndfieldColors.bgSubtle),
-                  child: Text(
-                    slot.purchased ? '已拆封' : '$price 金块 · 开启',
-                    style: TextStyle(
-                      fontSize: 11 * s,
-                      fontWeight: FontWeight.w900,
-                      color: slot.purchased
-                          ? EndfieldColors.textMuted
-                          : (buyable ? bandColor : EndfieldColors.magenta),
-                    ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(6 * s, 0, 6 * s, 6 * s),
+            child: GestureDetector(
+              onTap: buyable ? onBuy : null,
+              child: Container(
+                padding: EdgeInsets.symmetric(vertical: 5 * s),
+                alignment: Alignment.center,
+                color: slot.purchased
+                    ? EndfieldColors.bgSubtle
+                    : (buyable
+                          ? EndfieldColors.dialDark
+                          : EndfieldColors.bgSubtle),
+                child: Text(
+                  slot.purchased ? '---' : '$price 金块 · 开启',
+                  style: TextStyle(
+                    fontSize: 11 * s,
+                    fontWeight: FontWeight.w900,
+                    color: slot.purchased
+                        ? EndfieldColors.textMuted
+                        : (buyable ? bandColor : EndfieldColors.magenta),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2223,10 +3006,7 @@ Widget _buildRightRailFeed({
       padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 7 * s),
       decoration: BoxDecoration(
         color: EndfieldColors.dialSurface,
-        border: Border.all(
-          color: EndfieldColors.yellow,
-          width: 1.5,
-        ),
+        border: Border.all(color: EndfieldColors.yellow, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2312,9 +3092,8 @@ class _TriggerPlaybackCard extends StatelessWidget {
     final accentColor = switch (event.timing) {
       TriggerTiming.bust => EndfieldColors.magenta,
       TriggerTiming.bustPrevention => EndfieldColors.yellow,
-      _ => event.enchantment != null
-          ? EndfieldColors.cyan
-          : EndfieldColors.yellow,
+      _ =>
+        event.enchantment != null ? EndfieldColors.cyan : EndfieldColors.yellow,
     };
 
     final headerIcon = switch (event.timing) {
@@ -2435,10 +3214,7 @@ class _TriggerPlaybackCard extends StatelessWidget {
 }
 
 class _TriggerEffectRow extends StatelessWidget {
-  const _TriggerEffectRow({
-    required this.item,
-    this.scale = 1.0,
-  });
+  const _TriggerEffectRow({required this.item, this.scale = 1.0});
 
   final TriggerEffectItem item;
   final double scale;
@@ -2448,55 +3224,51 @@ class _TriggerEffectRow extends StatelessWidget {
     final s = scale;
     final (IconData icon, Color iconBg, Color iconFg) = switch (item.icon) {
       TriggerEffectIcon.limitUp => (
-          Icons.arrow_upward,
-          EndfieldColors.yellow,
-          EndfieldColors.ink,
-        ),
+        Icons.arrow_upward,
+        EndfieldColors.yellow,
+        EndfieldColors.ink,
+      ),
       TriggerEffectIcon.limitDown => (
-          Icons.arrow_downward,
-          EndfieldColors.magenta,
-          Colors.white,
-        ),
+        Icons.arrow_downward,
+        EndfieldColors.magenta,
+        Colors.white,
+      ),
       TriggerEffectIcon.scoreUp || TriggerEffectIcon.scoreSet => (
-          Icons.bolt,
-          EndfieldColors.yellow,
-          EndfieldColors.ink,
-        ),
+        Icons.bolt,
+        EndfieldColors.yellow,
+        EndfieldColors.ink,
+      ),
       TriggerEffectIcon.scoreDown => (
-          Icons.remove,
-          EndfieldColors.cyan,
-          EndfieldColors.ink,
-        ),
+        Icons.remove,
+        EndfieldColors.cyan,
+        EndfieldColors.ink,
+      ),
       TriggerEffectIcon.extraUp => (
-          Icons.add,
-          EndfieldColors.cyan,
-          EndfieldColors.ink,
-        ),
+        Icons.add,
+        EndfieldColors.cyan,
+        EndfieldColors.ink,
+      ),
       TriggerEffectIcon.gold => (
-          Icons.monetization_on,
-          EndfieldColors.gold,
-          Colors.white,
-        ),
+        Icons.monetization_on,
+        EndfieldColors.gold,
+        Colors.white,
+      ),
       TriggerEffectIcon.hp => (
-          Icons.favorite,
-          EndfieldColors.magenta,
-          Colors.white,
-        ),
-      TriggerEffectIcon.card => (
-          Icons.style,
-          Colors.white,
-          EndfieldColors.ink,
-        ),
+        Icons.favorite,
+        EndfieldColors.magenta,
+        Colors.white,
+      ),
+      TriggerEffectIcon.card => (Icons.style, Colors.white, EndfieldColors.ink),
       TriggerEffectIcon.enchant => (
-          Icons.auto_awesome,
-          EndfieldColors.cyan,
-          EndfieldColors.ink,
-        ),
+        Icons.auto_awesome,
+        EndfieldColors.cyan,
+        EndfieldColors.ink,
+      ),
       TriggerEffectIcon.bust => (
-          Icons.warning_amber_rounded,
-          EndfieldColors.magenta,
-          Colors.white,
-        ),
+        Icons.warning_amber_rounded,
+        EndfieldColors.magenta,
+        Colors.white,
+      ),
     };
 
     return Container(
@@ -2536,10 +3308,7 @@ class _TriggerEffectRow extends StatelessWidget {
 
 /// Compact spectator card shown in the lower-right rail once the local player is eliminated.
 class _SpectatorNoticeCard extends StatelessWidget {
-  const _SpectatorNoticeCard({
-    required this.onLeave,
-    this.scale = 1.0,
-  });
+  const _SpectatorNoticeCard({required this.onLeave, this.scale = 1.0});
 
   final VoidCallback onLeave;
   final double scale;
@@ -2604,10 +3373,7 @@ class _SpectatorNoticeCard extends StatelessWidget {
 }
 
 class _BattleLogDialog extends StatefulWidget {
-  const _BattleLogDialog({
-    required this.state,
-    this.localPlayerId,
-  });
+  const _BattleLogDialog({required this.state, this.localPlayerId});
 
   final GameState state;
   final String? localPlayerId;
@@ -2648,9 +3414,12 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
     final logs = widget.state.battleLog;
     final screen = MediaQuery.sizeOf(context);
     final isTablet = screen.width >= 900 && screen.height >= 500;
-    final logMaxW = isTablet ? (screen.width * 0.62).clamp(540.0, 780.0) : 540.0;
-    final logMaxH =
-        isTablet ? (screen.height * 0.68).clamp(320.0, 540.0) : 320.0;
+    final logMaxW = isTablet
+        ? (screen.width * 0.62).clamp(540.0, 780.0)
+        : 540.0;
+    final logMaxH = isTablet
+        ? (screen.height * 0.68).clamp(320.0, 540.0)
+        : 320.0;
     final textScale = isTablet ? 1.12 : 1.0;
 
     return Dialog(
@@ -2664,7 +3433,10 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
             children: [
               Container(
                 color: EndfieldColors.dialDark,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -2696,7 +3468,9 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
                             Icon(
                               _copied ? Icons.check : Icons.content_copy,
                               size: 12 * textScale,
-                              color: _copied ? Colors.white : EndfieldColors.ink,
+                              color: _copied
+                                  ? Colors.white
+                                  : EndfieldColors.ink,
                             ),
                             SizedBox(width: 4 * textScale),
                             Text(
@@ -2704,8 +3478,9 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
                               style: TextStyle(
                                 fontSize: 11 * textScale,
                                 fontWeight: FontWeight.w900,
-                                color:
-                                    _copied ? Colors.white : EndfieldColors.ink,
+                                color: _copied
+                                    ? Colors.white
+                                    : EndfieldColors.ink,
                               ),
                             ),
                           ],
@@ -2715,7 +3490,11 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
                     const SizedBox(width: 10),
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
-                      child: const Icon(Icons.close, size: 18, color: Colors.white),
+                      child: const Icon(
+                        Icons.close,
+                        size: 18,
+                        color: Colors.white,
+                      ),
                     ),
                   ],
                 ),
@@ -2750,13 +3529,14 @@ class _BattleLogDialogState extends State<_BattleLogDialog> {
                           entry,
                           style: TextStyle(
                             fontSize: (isSubEntry ? 10.8 : 11.5) * textScale,
-                            fontWeight:
-                                isHeader ? FontWeight.w900 : FontWeight.w500,
+                            fontWeight: isHeader
+                                ? FontWeight.w900
+                                : FontWeight.w500,
                             color: isHeader
                                 ? EndfieldColors.ink
                                 : (isSubEntry
-                                    ? EndfieldColors.textSecondary
-                                    : EndfieldColors.textBody),
+                                      ? EndfieldColors.textSecondary
+                                      : EndfieldColors.textBody),
                           ),
                         ),
                       ),

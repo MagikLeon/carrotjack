@@ -172,6 +172,7 @@ class GameBalanceConfig {
     this.initialDeckSize = 10,
     this.initialHp = 10,
     this.maxHp = 10,
+    this.initialGold = 3,
     this.defaultPointLimit = 21,
     this.defaultHandLimit = 15,
     this.maxNormalBlessings = 4,
@@ -203,6 +204,7 @@ class GameBalanceConfig {
   final int initialDeckSize;
   final int initialHp;
   final int maxHp;
+  final int initialGold;
   final int defaultPointLimit;
   final int defaultHandLimit;
   final int maxNormalBlessings;

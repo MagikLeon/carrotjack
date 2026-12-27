@@ -7,6 +7,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/main.dart';
 import 'package:carrotjack/state/animation_timings.dart';
@@ -28,6 +29,16 @@ class _FixedMatchController extends MatchController {
 
   @override
   GameState? build() => _fixedState;
+}
+
+class _ShopAnimTestController extends MatchController {
+  _ShopAnimTestController(this._initial);
+  final GameState _initial;
+
+  @override
+  GameState? build() => _initial;
+
+  void pushState(GameState next) => state = next;
 }
 
 void main() {
@@ -2366,6 +2377,276 @@ void main() {
         await tester.pump();
         expect(find.text('SYNC 21 // ×2'), findsNothing);
         expect(find.byKey(const Key('codex_preview_ultimate_button')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Witch Shop animations & enlarged pack cards', () {
+    GameState buildShopState({
+      required List<ShopSlot> slots,
+      int refreshesDone = 0,
+      int gold = 14,
+      List<OwnedBlessing> blessings = const [],
+      bool discountActive = true,
+    }) {
+      const dummyDeck = [
+        PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.ace),
+      ];
+      return GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: gold,
+            permanentDeck: dummyDeck,
+            blessings: blessings,
+            shopState: ShopState(
+              slots: slots,
+              blessingDiscountActive: discountActive,
+              refreshesDone: refreshesDone,
+              ready: false,
+            ),
+          ),
+          for (int i = 1; i < 4; i++)
+            PlayerState(
+              id: 'ai_$i',
+              name: 'AI $i',
+              seatIndex: i,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 3,
+              permanentDeck: dummyDeck,
+              blessings: const [],
+            ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'enlarges pack & change artwork without overflow on 800x360 and plays refresh & purchase transitions cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const initialSlots = [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            locked: true,
+            blessingId: BlessingId.baoJun,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.jiDan,
+          ),
+          ShopSlot(
+            slotIndex: 2,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.mingJie,
+            isExtraBlessing: true,
+          ),
+          ShopSlot(
+            slotIndex: 3,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.face,
+          ),
+          ShopSlot(
+            slotIndex: 4,
+            kind: ShopItemKind.changePack,
+            basePrice: 2,
+            purchased: false,
+            changePackType: ChangePackType.random,
+          ),
+        ];
+
+        final ctrl = _ShopAnimTestController(
+          buildShopState(slots: initialSlots),
+        );
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Verify both pack & change artworks render cleanly alongside single-line titles.
+        final packIcons = tester.widgetList<PackIconWidget>(
+          find.byType(PackIconWidget),
+        );
+        expect(packIcons.length, 2);
+        for (final icon in packIcons) {
+          expect(icon.size, greaterThanOrEqualTo(38));
+        }
+
+        // 1. Trigger 1st refresh (slot 0 stays locked; slots 1..4 refresh with shutter sweep).
+        const refreshedSlots = [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            locked: true,
+            blessingId: BlessingId.baoJun,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.heiSeYouMo,
+          ),
+          ShopSlot(
+            slotIndex: 2,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.shuZhiPengZhang,
+            isExtraBlessing: true,
+          ),
+          ShopSlot(
+            slotIndex: 3,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.small,
+          ),
+          ShopSlot(
+            slotIndex: 4,
+            kind: ShopItemKind.changePack,
+            basePrice: 2,
+            purchased: false,
+            changePackType: ChangePackType.suit,
+          ),
+        ];
+        ctrl.pushState(
+          buildShopState(slots: refreshedSlots, refreshesDone: 1),
+        );
+        await tester.pump();
+        // Mid-sweep: old item still visible before swap threshold on unlocked slot 1.
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.text('忌惮'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        // After refresh finishes: new items visible, locked slot 0 preserved.
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(find.text('暴君'), findsOneWidget);
+        expect(find.text('黑色幽默'), findsOneWidget);
+        expect(find.text('小牌牌包'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 2. Trigger 2nd consecutive refresh and verify shutter animation STILL triggers!
+        const refreshedSlots2 = [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            locked: true,
+            blessingId: BlessingId.baoJun,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.zhongHun,
+          ),
+          ShopSlot(
+            slotIndex: 2,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.mingJie,
+            isExtraBlessing: true,
+          ),
+          ShopSlot(
+            slotIndex: 3,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.large,
+          ),
+          ShopSlot(
+            slotIndex: 4,
+            kind: ShopItemKind.changePack,
+            basePrice: 2,
+            purchased: false,
+            changePackType: ChangePackType.enchantment,
+          ),
+        ];
+        ctrl.pushState(
+          buildShopState(slots: refreshedSlots2, refreshesDone: 2),
+        );
+        await tester.pump();
+        // Must still show previous item ('黑色幽默') early in the 2nd refresh sweep!
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.text('黑色幽默'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(find.text('众魂'), findsOneWidget);
+        expect(find.text('大牌牌包'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 3. Trigger purchase of slot 1 (blessing): fades cleanly into recessed sold-out tray.
+        final afterBuySlots = [
+          refreshedSlots2[0],
+          refreshedSlots2[1].copyWith(purchased: true),
+          refreshedSlots2[2],
+          refreshedSlots2[3],
+          refreshedSlots2[4],
+        ];
+        ctrl.pushState(
+          buildShopState(
+            slots: afterBuySlots,
+            refreshesDone: 2,
+            gold: 11,
+            discountActive: false,
+            blessings: const [OwnedBlessing(id: BlessingId.zhongHun)],
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('已购买'), findsOneWidget);
+        expect(find.text('SOLD'), findsOneWidget);
+        // Grayscaled underlay keeps original purchased card visible behind the stamp.
+        expect(find.text('众魂'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

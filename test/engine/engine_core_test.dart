@@ -106,7 +106,7 @@ void main() {
       final allFaces = <String>{};
       for (final p in s.players) {
         expect(p.hp, 10);
-        expect(p.gold, 0);
+        expect(p.gold, 3);
         expect(p.permanentDeck.length, 10);
         for (final c in p.permanentDeck) {
           allIds.add(c.id);
@@ -532,6 +532,7 @@ void main() {
 
       // 6. EngineJson config round-trip & backwards-compatible defaults
       const customConfig = GameBalanceConfig(
+        initialGold: 5,
         ownedArchetypeWeightMultiplier: 1.75,
         ownedArchetypeStackBonus: 0.25,
         archetypeBoostExclusions: {
@@ -541,6 +542,7 @@ void main() {
       );
       final encoded = EngineJson.configToJson(customConfig);
       final decoded = EngineJson.configFromJson(encoded);
+      expect(decoded.initialGold, 5);
       expect(decoded.ownedArchetypeWeightMultiplier, 1.75);
       expect(decoded.ownedArchetypeStackBonus, 0.25);
       expect(decoded.archetypeBoostExclusions, {
@@ -549,6 +551,7 @@ void main() {
       });
 
       final fallback = EngineJson.configFromJson(const {});
+      expect(fallback.initialGold, 3);
       expect(fallback.ownedArchetypeWeightMultiplier, 2.5);
       expect(fallback.ownedArchetypeStackBonus, 0.5);
       expect(fallback.archetypeBoostExclusions, {BlessingArchetype.utility});
