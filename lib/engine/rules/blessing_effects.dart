@@ -62,6 +62,52 @@ class BlessingRuntime {
   }
 }
 
+/// Read-only classification of the 3-tier bust outcome after a simulated draw.
+enum BustPreviewKind {
+  /// Did not exceed the post-draw point limit at all.
+  safe,
+
+  /// Exceeded limit, rescued by Tier 1.1 「暴君」 (+10 round limit).
+  savedByBaoJun,
+
+  /// Exceeded limit, rescued by Tier 1.2 「复生」 (+2 permanent limit, +1 HP, +3 gold).
+  savedByFuSheng,
+
+  /// Exceeded limit, prevented by Tier 2.1 「7的挽歌」 (points set to 21).
+  savedByQiDeWanGe,
+
+  /// Exceeded limit, prevented by Tier 2.2 「命结」 (points reset to overflow).
+  savedByMingJie,
+
+  /// Confirmed bust (Tier 3).
+  busted,
+}
+
+/// Pure, side-effect-free preview of drawing a card or evaluating bust hooks.
+class DrawPreviewResult {
+  const DrawPreviewResult({
+    required this.points,
+    required this.pointLimit,
+    required this.outcome,
+    this.fuShengTriggered = false,
+  });
+
+  /// Resulting hand points after draw modifiers and any Tier 1/2 rescue.
+  final int points;
+
+  /// Resulting point limit after draw modifiers and any Tier 1 limit buff.
+  final int pointLimit;
+
+  /// Final 3-tier bust classification.
+  final BustPreviewKind outcome;
+
+  /// Whether 「复生」 triggered during evaluation (even if still busted or
+  /// rescued later by Tier 2).
+  final bool fuShengTriggered;
+
+  bool get isBusted => outcome == BustPreviewKind.busted;
+}
+
 /// Complete hook implementation for all 55 巫术祝福 + 4 附术, emitting ordered [TriggerEvent]s.
 class BlessingEffects {
   BlessingEffects._();
@@ -1812,6 +1858,220 @@ class BlessingEffects {
     // （未来若有“确认爆牌出局后才触发、绝不救牌”的纯遗言祝福，加在此处）
 
     return cur;
+  }
+
+  /// Pure, side-effect-free simulation of Tier 1 (`暴君` -> `复生`) and
+  /// Tier 2 (`7的挽歌` -> `命结`) bust hooks matching [_evaluateBustHooks].
+  ///
+  /// Used by AI risk estimation and mid-turn interaction previews so bust-hook
+  /// rules stay single-sourced alongside the authoritative engine hooks.
+  static DrawPreviewResult previewBustOutcome({
+    required PlayerState player,
+    required List<PlayingCard> hand,
+    required int defaultPointLimit,
+    required int pointAdjustment,
+    int extraLimitDelta = 0,
+    bool includeBustHooks = true,
+  }) {
+    var rawLimit =
+        defaultPointLimit +
+        player.permanentLimitBonus +
+        player.roundLimitBonus +
+        extraLimitDelta;
+    var limit = rawLimit.clamp(1, 999);
+    var score = ScoreCalculator.evaluate(
+      hand: hand,
+      pointLimit: limit,
+      pointAdjustment: pointAdjustment,
+    );
+
+    if (!score.isBusted) {
+      return DrawPreviewResult(
+        points: score.currentPoints,
+        pointLimit: limit,
+        outcome: BustPreviewKind.safe,
+      );
+    }
+
+    if (!includeBustHooks) {
+      return DrawPreviewResult(
+        points: score.currentPoints,
+        pointLimit: limit,
+        outcome: BustPreviewKind.busted,
+      );
+    }
+
+    // Tier 1.1: 暴君（超出上限 ≥ 9 点 -> 本轮上限 +10，重判）
+    if (player.hasBlessing(BlessingId.baoJun) &&
+        !player.baoJunUsedThisRound &&
+        (score.currentPoints - limit) >= 9) {
+      rawLimit += 10;
+      limit = rawLimit.clamp(1, 999);
+      score = ScoreCalculator.evaluate(
+        hand: hand,
+        pointLimit: limit,
+        pointAdjustment: pointAdjustment,
+      );
+      if (!score.isBusted) {
+        return DrawPreviewResult(
+          points: score.currentPoints,
+          pointLimit: limit,
+          outcome: BustPreviewKind.savedByBaoJun,
+        );
+      }
+    }
+
+    // Tier 1.2: 复生（永久上限 +2，重判；未爆即救回，否则继续流向第二层）
+    bool fuShengTriggered = false;
+    if (player.hasBlessing(BlessingId.fuSheng) &&
+        !player.fuShengUsedThisRound) {
+      fuShengTriggered = true;
+      rawLimit += 2;
+      limit = rawLimit.clamp(1, 999);
+      score = ScoreCalculator.evaluate(
+        hand: hand,
+        pointLimit: limit,
+        pointAdjustment: pointAdjustment,
+      );
+      if (!score.isBusted) {
+        return DrawPreviewResult(
+          points: score.currentPoints,
+          pointLimit: limit,
+          outcome: BustPreviewKind.savedByFuSheng,
+          fuShengTriggered: true,
+        );
+      }
+    }
+
+    // Tier 2.1: 7的挽歌（点数 ≤ 24 -> 阻止爆牌，设为 21）
+    if (player.hasBlessing(BlessingId.qiDeWanGe) &&
+        !player.qiDeWanGeUsedThisRound &&
+        score.currentPoints <= 24) {
+      return DrawPreviewResult(
+        points: 21,
+        pointLimit: limit,
+        outcome: BustPreviewKind.savedByQiDeWanGe,
+        fuShengTriggered: fuShengTriggered,
+      );
+    }
+
+    // Tier 2.2: 命结（阻止爆牌，超出上限的部分变为当前点数）
+    if (player.hasBlessing(BlessingId.mingJie) &&
+        !player.mingJieUsedThisRound) {
+      final overflow = score.currentPoints - limit;
+      return DrawPreviewResult(
+        points: overflow,
+        pointLimit: limit,
+        outcome: BustPreviewKind.savedByMingJie,
+        fuShengTriggered: fuShengTriggered,
+      );
+    }
+
+    // Tier 3: 确认爆牌
+    return DrawPreviewResult(
+      points: score.currentPoints,
+      pointLimit: limit,
+      outcome: BustPreviewKind.busted,
+      fuShengTriggered: fuShengTriggered,
+    );
+  }
+
+  /// Pure, side-effect-free simulation of drawing [card] into [player]'s hand:
+  /// applies deterministic draw-time limit/point modifiers (`裁军`, `王国`, `换血`,
+  /// `忌惮`, `双生子`, `歌利亚`, `虚张声势`, `夺城`, `列王`, `壮大`, `绯色之形`,
+  /// `黑色幽默`) and then evaluates [previewBustOutcome].
+  static DrawPreviewResult previewDrawOutcome({
+    required PlayerState player,
+    required PlayingCard card,
+    required int defaultPointLimit,
+    bool includeBustHooks = true,
+  }) {
+    final previousHand = player.hand;
+    var simCard = card;
+    int extraLimitDelta = 0;
+    int extraPointAdj = 0;
+
+    // 附术·王国：本轮上限 +3
+    if (simCard.enchantment == CardEnchantment.kingdom) {
+      extraLimitDelta += 3;
+    }
+
+    // 换血：≥5 的数字牌点数 -1（早于夺城判定与最终点数计算）
+    if (player.hasBlessing(BlessingId.huanXue) &&
+        simCard.isNumberCard &&
+        simCard.effectiveValue >= 5) {
+      simCard = simCard.shiftNumberValue(-1);
+    }
+
+    // 入牌 + 裁军（手牌上限 3，超 3 丢弃第 1 张）
+    var simHand = [...previousHand, simCard];
+    if (player.hasBlessing(BlessingId.caiJun) && simHand.length > 3) {
+      simHand = simHand.sublist(1);
+    }
+
+    // 忌惮：本轮上限 +2
+    if (player.hasBlessing(BlessingId.jiDan)) {
+      extraLimitDelta += 2;
+    }
+
+    // 双生子：未抽到已有相同点数 -> 本轮上限 +1
+    if (player.hasBlessing(BlessingId.shuangShengZi) &&
+        !previousHand.any((c) => c.rank == simCard.rank)) {
+      extraLimitDelta += 1;
+    }
+
+    // 歌利亚：数字牌点数 +10
+    if (player.hasBlessing(BlessingId.geLiYa) && simCard.isNumberCard) {
+      extraPointAdj += 10;
+    }
+
+    // 虚张声势：抽牌时本轮上限 -5
+    if (player.hasBlessing(BlessingId.xuZhangShengShi)) {
+      extraLimitDelta -= 5;
+    }
+
+    // 夺城：数字牌且点数 ≥8 -> 本轮上限 +4
+    if (player.hasBlessing(BlessingId.duoCheng) &&
+        simCard.isNumberCard &&
+        simCard.effectiveValue >= 8) {
+      extraLimitDelta += 4;
+    }
+
+    // 列王：手牌只有肖像牌（每轮限 3 次）-> 本轮上限 +3
+    if (player.hasBlessing(BlessingId.lieWang) &&
+        player.lieWangTriggersThisRound < 3 &&
+        simHand.isNotEmpty &&
+        simHand.every((c) => c.isFaceCard)) {
+      extraLimitDelta += 3;
+    }
+
+    // “壮大”：抽到选定花色 -> 本轮上限 +1
+    final zhuangDa = player.getBlessing(BlessingId.zhuangDa);
+    if (zhuangDa?.chosenSuit != null &&
+        simCard.matchesSuit(zhuangDa!.chosenSuit!)) {
+      extraLimitDelta += 1;
+    }
+
+    // 绯色之形：红桃 +1；方片 +1（多彩 +2）
+    if (player.hasBlessing(BlessingId.feiSeZhiXing)) {
+      if (simCard.matchesSuit(CardSuit.heart)) extraLimitDelta += 1;
+      if (simCard.matchesSuit(CardSuit.diamond)) extraLimitDelta += 1;
+    }
+
+    // 黑色幽默：黑桃 +1；梅花 +1（多彩 +2）
+    if (player.hasBlessing(BlessingId.heiSeYouMo)) {
+      if (simCard.matchesSuit(CardSuit.spade)) extraLimitDelta += 1;
+      if (simCard.matchesSuit(CardSuit.club)) extraLimitDelta += 1;
+    }
+
+    return previewBustOutcome(
+      player: player,
+      hand: simHand,
+      defaultPointLimit: defaultPointLimit,
+      pointAdjustment: player.roundPointAdjustment + extraPointAdj,
+      extraLimitDelta: extraLimitDelta,
+      includeBustHooks: includeBustHooks,
+    );
   }
 
   // =========================================================================

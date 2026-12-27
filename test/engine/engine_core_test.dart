@@ -11,6 +11,7 @@ import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/rules/blessing_effects.dart';
 import 'package:carrotjack/engine/rules/match_log_exporter.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 import 'package:carrotjack/engine/rules/shop_generator.dart';
@@ -1327,6 +1328,541 @@ void main() {
       expect(exported, contains('--- 战局时间线日志'));
       expect(exported, contains('抽牌'));
       expect(exported, contains('选择停牌'));
+    });
+  });
+
+  group('AI Bust-Hook Risk Preview & Shop Anti-Synergy', () {
+    GameState buildAiState({
+      required PlayerState ai,
+      AiDifficulty difficulty = AiDifficulty.normal,
+      GamePhase phase = GamePhase.stepDecision,
+      int stepNumber = 3,
+    }) {
+      return GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: difficulty,
+        roundNumber: 3,
+        stepNumber: stepNumber,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: phase,
+        players: [ai],
+      );
+    }
+
+    PlayerState makeAi({
+      List<PlayingCard> hand = const [],
+      List<PlayingCard> drawPile = const [],
+      List<PlayingCard> permanentDeck = const [],
+      List<PlayingCard> discardedThisRound = const [],
+      List<OwnedBlessing> blessings = const [],
+      int gold = 10,
+      ShopState? shopState,
+      List<PendingInteraction> pendingInteractions = const [],
+    }) {
+      return PlayerState(
+        id: 'ai_1',
+        name: '测试AI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: gold,
+        permanentDeck: permanentDeck,
+        drawPile: drawPile,
+        hand: hand,
+        discardedThisRound: discardedThisRound,
+        blessings: blessings,
+        shopState: shopState,
+        pendingInteractions: pendingInteractions,
+      );
+    }
+
+    test('previewDrawOutcome mirrors Tier 1/2 bust chain and draw modifiers', () {
+      const tenS = PlayingCard(id: 't1', suit: CardSuit.spade, rank: CardRank.ten);
+      const tenH = PlayingCard(id: 't2', suit: CardSuit.heart, rank: CardRank.ten);
+      const kingD = PlayingCard(id: 'k1', suit: CardSuit.diamond, rank: CardRank.king);
+      const twoC = PlayingCard(id: 'c2', suit: CardSuit.club, rank: CardRank.two);
+      const eightH = PlayingCard(id: 'h8', suit: CardSuit.heart, rank: CardRank.eight);
+      const multiFive = PlayingCard(
+        id: 'm5',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+        enchantment: CardEnchantment.multicolor,
+      );
+
+      // 暴君: 20 + 10 = 30 (overflow 9 >= 9 -> limit +10 = 31 -> savedByBaoJun)
+      final baoJunAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [OwnedBlessing(id: BlessingId.baoJun)],
+      );
+      final baoJunRes = BlessingEffects.previewDrawOutcome(
+        player: baoJunAi,
+        card: kingD,
+        defaultPointLimit: 21,
+      );
+      expect(baoJunRes.outcome, BustPreviewKind.savedByBaoJun);
+      expect(baoJunRes.points, 30);
+      expect(baoJunRes.pointLimit, 31);
+
+      // 复生 + 7的挽歌 chain: 20 + 4 = 24 -> 复生 lifts limit to 23 (still 24 > 23)
+      // -> 7的挽歌 saves and locks to 21!
+      const fourS = PlayingCard(id: 's4', suit: CardSuit.spade, rank: CardRank.four);
+      final chainAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.fuSheng),
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+        ],
+      );
+      final chainRes = BlessingEffects.previewDrawOutcome(
+        player: chainAi,
+        card: fourS,
+        defaultPointLimit: 21,
+      );
+      expect(chainRes.outcome, BustPreviewKind.savedByQiDeWanGe);
+      expect(chainRes.fuShengTriggered, isTrue);
+      expect(chainRes.points, 21);
+
+      // 换血 runs before 夺城: drawing 8 shifts to 7 first, so 夺城 (+4) does NOT fire
+      final huanXueDuoChengAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.duoCheng),
+        ],
+      );
+      final hxdcRes = BlessingEffects.previewDrawOutcome(
+        player: huanXueDuoChengAi,
+        card: eightH,
+        defaultPointLimit: 21,
+      );
+      expect(hxdcRes.isBusted, isTrue);
+      expect(hxdcRes.points, 27);
+      expect(hxdcRes.pointLimit, 21);
+
+      // 绯色之形 + 黑色幽默 + 多彩牌 (+4 limit) + 双生子 new rank (+1 limit) = 26 limit
+      final colorAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+          OwnedBlessing(id: BlessingId.heiSeYouMo),
+          OwnedBlessing(id: BlessingId.shuangShengZi),
+        ],
+      );
+      final colorRes = BlessingEffects.previewDrawOutcome(
+        player: colorAi,
+        card: multiFive,
+        defaultPointLimit: 21,
+      );
+      expect(colorRes.outcome, BustPreviewKind.safe);
+      expect(colorRes.points, 25);
+      expect(colorRes.pointLimit, 26);
+
+      // 复生 1~2pt overflow saved directly
+      final fuShengAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+      final fuShengRes = BlessingEffects.previewDrawOutcome(
+        player: fuShengAi,
+        card: twoC,
+        defaultPointLimit: 21,
+      );
+      expect(fuShengRes.outcome, BustPreviewKind.savedByFuSheng);
+      expect(fuShengRes.points, 22);
+      expect(fuShengRes.pointLimit, 23);
+    });
+
+    test('Normal/Hard exploit 暴君, 复生 small overflow & 7的挽歌 while Easy stays conservative', () {
+      const tenS = PlayingCard(id: 'h1', suit: CardSuit.spade, rank: CardRank.ten);
+      const tenH = PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.ten);
+      const tenD = PlayingCard(id: 'd1', suit: CardSuit.diamond, rank: CardRank.ten);
+      const twoC = PlayingCard(id: 'd2', suit: CardSuit.club, rank: CardRank.two);
+      const threeS = PlayingCard(id: 'd3', suit: CardSuit.spade, rank: CardRank.three);
+      const nineS = PlayingCard(id: 'h3', suit: CardSuit.spade, rank: CardRank.nine);
+
+      // 1) 暴君 at 20/21 with all 10s in drawPile -> Normal/Hard draw, Easy stands
+      final baoJunAi = makeAi(
+        hand: const [tenS, tenH],
+        drawPile: const [tenD, tenD, tenD],
+        blessings: const [OwnedBlessing(id: BlessingId.baoJun)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: baoJunAi, difficulty: AiDifficulty.normal),
+          ai: baoJunAi,
+          rng: Random(1),
+        ),
+        isA<DrawCardAction>(),
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: baoJunAi, difficulty: AiDifficulty.hard),
+          ai: baoJunAi,
+          rng: Random(1),
+        ),
+        isA<DrawCardAction>(),
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: baoJunAi, difficulty: AiDifficulty.easy),
+          ai: baoJunAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+
+      // 2) 复生 at 19/21 with 60% small-overflow (3 -> 22) and 40% bust (10 -> 29):
+      // Hard takes the proactive 复生 farming EV; Normal stands (bustProb 0.40 > 0.35 near limit)
+      final fuShengMixedAi = makeAi(
+        hand: const [tenS, nineS],
+        drawPile: const [threeS, threeS, threeS, tenD, tenD],
+        blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: fuShengMixedAi, difficulty: AiDifficulty.hard),
+          ai: fuShengMixedAi,
+          rng: Random(1),
+        ),
+        isA<DrawCardAction>(),
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: fuShengMixedAi, difficulty: AiDifficulty.normal),
+          ai: fuShengMixedAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+
+      // 3) 7的挽歌 at 19/21 with all 3s (19+3=22 <= 24 -> exact 21):
+      // Normal/Hard draw (fixes old score <= 17 bug), Easy stands
+      final wanGeAi = makeAi(
+        hand: const [tenS, nineS],
+        drawPile: const [threeS, twoC, threeS],
+        blessings: const [OwnedBlessing(id: BlessingId.qiDeWanGe)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: wanGeAi, difficulty: AiDifficulty.normal),
+          ai: wanGeAi,
+          rng: Random(1),
+        ),
+        isA<DrawCardAction>(),
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: wanGeAi, difficulty: AiDifficulty.easy),
+          ai: wanGeAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+    });
+
+    test('命结 protects low-score pushes but avoids throwing away 20/21 on thin drawPile', () {
+      const tenS = PlayingCard(id: 'm1', suit: CardSuit.spade, rank: CardRank.ten);
+      const tenH = PlayingCard(id: 'm2', suit: CardSuit.heart, rank: CardRank.ten);
+      const fourC = PlayingCard(id: 'm3', suit: CardSuit.club, rank: CardRank.four);
+      const tenD = PlayingCard(id: 'm4', suit: CardSuit.diamond, rank: CardRank.ten);
+
+      // 20/21 with only 2 cards left in drawPile -> stand instead of resetting to 9
+      final highThinAi = makeAi(
+        hand: const [tenS, tenH],
+        drawPile: const [tenD, tenD],
+        blessings: const [OwnedBlessing(id: BlessingId.mingJie)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: highThinAi, difficulty: AiDifficulty.normal),
+          ai: highThinAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: highThinAi, difficulty: AiDifficulty.hard),
+          ai: highThinAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+
+      // 14/21 with 5 cards left -> safely pushes with 命结 shield
+      final midThickAi = makeAi(
+        hand: const [tenS, fourC],
+        drawPile: const [tenD, tenD, tenD, tenD, tenD],
+        blessings: const [OwnedBlessing(id: BlessingId.mingJie)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: midThickAi, difficulty: AiDifficulty.normal),
+          ai: midThickAi,
+          rng: Random(1),
+        ),
+        isA<DrawCardAction>(),
+      );
+    });
+
+    test('Retrospect & Enlistment AI interactions account for Tier 1/2 bust hooks', () {
+      const tenS = PlayingCard(id: 'r1', suit: CardSuit.spade, rank: CardRank.ten);
+      const tenH = PlayingCard(id: 'r2', suit: CardSuit.heart, rank: CardRank.ten);
+      const twoC = PlayingCard(
+        id: 'r3',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const nineD = PlayingCard(
+        id: 'r4',
+        suit: CardSuit.diamond,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.retrospect,
+      );
+
+      // Retrospect keep triggers 复生 small overflow -> Normal AI keeps it!
+      final retroFuShengAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
+        pendingInteractions: const [
+          PendingInteraction(
+            id: 'pi_1',
+            kind: PendingInteractionKind.retrospectDiscard,
+            title: '回溯',
+            subtitle: '',
+            cardCandidates: [twoC],
+          ),
+        ],
+      );
+      final keepAct = AiStrategy.resolvePendingInteraction(
+        state: buildAiState(
+          ai: retroFuShengAi,
+          difficulty: AiDifficulty.normal,
+          phase: GamePhase.resolvingStep,
+        ),
+        ai: retroFuShengAi,
+        rng: Random(1),
+      );
+      expect((keepAct as ResolveRetrospectAction).discard, isFalse);
+
+      // Retrospect keep would waste 命结 and drop 20 -> 8 -> Normal AI discards it!
+      final retroMingJieAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [OwnedBlessing(id: BlessingId.mingJie)],
+        pendingInteractions: const [
+          PendingInteraction(
+            id: 'pi_2',
+            kind: PendingInteractionKind.retrospectDiscard,
+            title: '回溯',
+            subtitle: '',
+            cardCandidates: [nineD],
+          ),
+        ],
+      );
+      final discardAct = AiStrategy.resolvePendingInteraction(
+        state: buildAiState(
+          ai: retroMingJieAi,
+          difficulty: AiDifficulty.normal,
+          phase: GamePhase.resolvingStep,
+        ),
+        ai: retroMingJieAi,
+        rng: Random(1),
+      );
+      expect((discardAct as ResolveRetrospectAction).discard, isTrue);
+
+      // Enlistment picks the 2 (复生 rescue) over 9 (bust) and 8 (bust)
+      const eightS = PlayingCard(id: 'e1', suit: CardSuit.spade, rank: CardRank.eight);
+      final enlistAi = makeAi(
+        hand: const [tenS, tenH],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.ruWuJianCha),
+          OwnedBlessing(id: BlessingId.fuSheng),
+        ],
+        pendingInteractions: const [
+          PendingInteraction(
+            id: 'pi_3',
+            kind: PendingInteractionKind.enlistmentInspect,
+            title: '入伍检查',
+            subtitle: '',
+            cardCandidates: [nineD, twoC, eightS],
+          ),
+        ],
+      );
+      final enlistAct = AiStrategy.resolvePendingInteraction(
+        state: buildAiState(
+          ai: enlistAi,
+          difficulty: AiDifficulty.normal,
+          phase: GamePhase.resolvingStep,
+        ),
+        ai: enlistAi,
+        rng: Random(1),
+      );
+      expect((enlistAct as ResolveEnlistmentAction).chosenCardId, twoC.id);
+    });
+
+    test('Shop AI avoids 7的膨胀 without 7-deck support and avoids 裁军 outside 3-card builds', () {
+      const nonSevenDeck = [
+        PlayingCard(id: 'n1', suit: CardSuit.spade, rank: CardRank.two),
+        PlayingCard(id: 'n2', suit: CardSuit.heart, rank: CardRank.four),
+        PlayingCard(id: 'n3', suit: CardSuit.club, rank: CardRank.six),
+        PlayingCard(id: 'n4', suit: CardSuit.diamond, rank: CardRank.ten),
+      ];
+      const sevenDeck = [
+        PlayingCard(id: 's1', suit: CardSuit.spade, rank: CardRank.seven),
+        PlayingCard(id: 's2', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(id: 's3', suit: CardSuit.club, rank: CardRank.seven),
+        PlayingCard(id: 's4', suit: CardSuit.diamond, rank: CardRank.six),
+      ];
+
+      // Discounted 7的膨胀 shop (refreshesDone=2 so no free refresh)
+      const sevenExpShop = ShopState(
+        slots: [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.qiDePengZhang,
+          ),
+        ],
+        blessingDiscountActive: true,
+        refreshesDone: 2,
+        ready: false,
+      );
+
+      // Non-7 AI skips discounted 7的膨胀 even with 10 gold
+      final nonSevenAi = makeAi(
+        permanentDeck: nonSevenDeck,
+        blessings: const [OwnedBlessing(id: BlessingId.shiFuZhe)],
+        gold: 10,
+        shopState: sevenExpShop,
+      );
+      expect(
+        AiStrategy.decideShopAction(
+          state: buildAiState(ai: nonSevenAi, phase: GamePhase.shop),
+          ai: nonSevenAi,
+          rng: Random(1),
+        ),
+        isA<ShopReadyAction>(),
+      );
+
+      // Supported 7-deck AI buys 7的膨胀
+      final sevenAi = makeAi(
+        permanentDeck: sevenDeck,
+        blessings: const [OwnedBlessing(id: BlessingId.qiDeYinLi)],
+        gold: 10,
+        shopState: sevenExpShop,
+      );
+      expect(
+        AiStrategy.decideShopAction(
+          state: buildAiState(ai: sevenAi, phase: GamePhase.shop),
+          ai: sevenAi,
+          rng: Random(1),
+        ),
+        isA<ShopBuySlotAction>(),
+      );
+
+      // Discounted 裁军 shop (extra blessing after 4 normal blessings)
+      const caiJunShop = ShopState(
+        slots: [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.caiJun,
+            isExtraBlessing: true,
+          ),
+        ],
+        blessingDiscountActive: true,
+        refreshesDone: 2,
+        ready: false,
+      );
+
+      // AI with 众魂 (conflict) skips discounted 裁军
+      final zhongHunAi = makeAi(
+        permanentDeck: nonSevenDeck,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.duoCheng),
+          OwnedBlessing(id: BlessingId.rongQiKuoZhang),
+        ],
+        gold: 10,
+        shopState: caiJunShop,
+      );
+      expect(
+        AiStrategy.decideShopAction(
+          state: buildAiState(ai: zhongHunAi, phase: GamePhase.shop),
+          ai: zhongHunAi,
+          rng: Random(1),
+        ),
+        isA<ShopReadyAction>(),
+      );
+
+      // Royal 三位魔王 AI (no conflicts) happily buys 裁军
+      final royalAi = makeAi(
+        permanentDeck: nonSevenDeck,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.chuanCheng),
+          OwnedBlessing(id: BlessingId.zhongWangZhiLi),
+        ],
+        gold: 10,
+        shopState: caiJunShop,
+      );
+      expect(
+        AiStrategy.decideShopAction(
+          state: buildAiState(ai: royalAi, phase: GamePhase.shop),
+          ai: royalAi,
+          rng: Random(1),
+        ),
+        isA<ShopBuySlotAction>(),
+      );
+    });
+
+    test('AI holding 裁军 stops promptly on strong 3-card hand and never cycles endlessly', () {
+      const sevenS = PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.seven);
+      const sixH = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.six);
+      const sixD = PlayingCard(id: 'c3', suit: CardSuit.diamond, rank: CardRank.six);
+      const twoC = PlayingCard(id: 'c4', suit: CardSuit.club, rank: CardRank.two);
+
+      // 7+6+6 = 19/21 without combo target -> stops right away (0 discards)
+      final strongHandAi = makeAi(
+        hand: const [sevenS, sixH, sixD],
+        drawPile: const [twoC, twoC, twoC, twoC],
+        blessings: const [OwnedBlessing(id: BlessingId.caiJun)],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: strongHandAi),
+          ai: strongHandAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+
+      // Even chasing 三位魔王 with low points, hard cap at 6 discards stops cycling
+      final capAi = makeAi(
+        hand: const [twoC, twoC, twoC],
+        drawPile: const [twoC, twoC, twoC],
+        discardedThisRound: const [twoC, twoC, twoC, twoC, twoC, twoC],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.caiJun),
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+        ],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: buildAiState(ai: capAi),
+          ai: capAi,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
     });
   });
 }
