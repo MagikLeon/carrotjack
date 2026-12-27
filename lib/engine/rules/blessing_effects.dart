@@ -1384,51 +1384,56 @@ class BlessingEffects {
       );
     }
 
-    // 15. 绯色之形：红桃/方片 -> 本轮上限 +1
-    if (p.hasBlessing(BlessingId.feiSeZhiXing) &&
-        (card.matchesSuit(CardSuit.heart) ||
-            card.matchesSuit(CardSuit.diamond))) {
-      p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 1);
-      p = _appendLog(p, '绯色之形：本轮上限 +1');
-      _emitPlayerEvent(
-        rt: rt,
-        player: p,
-        timing: TriggerTiming.drawEffect,
-        sourceName: '绯色之形',
-        sourceSubtitle: '巫术祝福效果触发',
-        blessingId: BlessingId.feiSeZhiXing,
-        effects: const [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.limitUp,
-            label: '本轮点数上限 +1',
-          ),
-        ],
-        limitDelta: 1,
-        overrideBusted: false,
-      );
+    // 15. 绯色之形：红桃 -> 本轮上限 +1；方片 -> 本轮上限 +1（多彩牌两项同时触发 -> +2）
+    if (p.hasBlessing(BlessingId.feiSeZhiXing)) {
+      final delta = (card.matchesSuit(CardSuit.heart) ? 1 : 0) +
+          (card.matchesSuit(CardSuit.diamond) ? 1 : 0);
+      if (delta > 0) {
+        p = p.copyWith(roundLimitBonus: p.roundLimitBonus + delta);
+        p = _appendLog(p, '绯色之形：本轮上限 +$delta');
+        _emitPlayerEvent(
+          rt: rt,
+          player: p,
+          timing: TriggerTiming.drawEffect,
+          sourceName: '绯色之形',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.feiSeZhiXing,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +$delta',
+            ),
+          ],
+          limitDelta: delta,
+          overrideBusted: false,
+        );
+      }
     }
 
-    // 16. 黑色幽默：黑桃/梅花 -> 本轮上限 +1
-    if (p.hasBlessing(BlessingId.heiSeYouMo) &&
-        (card.matchesSuit(CardSuit.spade) || card.matchesSuit(CardSuit.club))) {
-      p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 1);
-      p = _appendLog(p, '黑色幽默：本轮上限 +1');
-      _emitPlayerEvent(
-        rt: rt,
-        player: p,
-        timing: TriggerTiming.drawEffect,
-        sourceName: '黑色幽默',
-        sourceSubtitle: '巫术祝福效果触发',
-        blessingId: BlessingId.heiSeYouMo,
-        effects: const [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.limitUp,
-            label: '本轮点数上限 +1',
-          ),
-        ],
-        limitDelta: 1,
-        overrideBusted: false,
-      );
+    // 16. 黑色幽默：黑桃 -> 本轮上限 +1；梅花 -> 本轮上限 +1（多彩牌两项同时触发 -> +2）
+    if (p.hasBlessing(BlessingId.heiSeYouMo)) {
+      final delta = (card.matchesSuit(CardSuit.spade) ? 1 : 0) +
+          (card.matchesSuit(CardSuit.club) ? 1 : 0);
+      if (delta > 0) {
+        p = p.copyWith(roundLimitBonus: p.roundLimitBonus + delta);
+        p = _appendLog(p, '黑色幽默：本轮上限 +$delta');
+        _emitPlayerEvent(
+          rt: rt,
+          player: p,
+          timing: TriggerTiming.drawEffect,
+          sourceName: '黑色幽默',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.heiSeYouMo,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +$delta',
+            ),
+          ],
+          limitDelta: delta,
+          overrideBusted: false,
+        );
+      }
     }
 
     // 17. 四大昭示抽牌加分

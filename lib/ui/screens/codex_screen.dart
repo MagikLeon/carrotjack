@@ -272,9 +272,7 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
             onTap: () => showBlessingDetailDialog(
               ctx,
               def,
-              onPreviewUltimate: hasUltimateVfx
-                  ? () => _playUltimatePreview(def.id)
-                  : null,
+              onPreviewUltimateById: _playUltimatePreview,
             ),
             child: Container(
               decoration: BoxDecoration(

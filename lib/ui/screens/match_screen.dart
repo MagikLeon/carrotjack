@@ -18,6 +18,7 @@ import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
 import '../../state/match_view_state.dart';
 import '../theme/endfield_theme.dart';
+import '../widgets/blessing_badge.dart';
 import '../widgets/interaction_overlay.dart';
 import '../widgets/phase_countdown_chip.dart';
 import '../widgets/player_info_dialog.dart';
@@ -1305,6 +1306,10 @@ class _WitchShopOverlay extends StatelessWidget {
                             ? (constraints.maxWidth - gap * (baseSlots - 1)) /
                                 baseSlots
                             : null;
+                    final ownedById = {
+                      for (final b in human.blessings) b.id: b,
+                    };
+                    final ownedIds = ownedById.keys.toSet();
                     return Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -1323,6 +1328,15 @@ class _WitchShopOverlay extends StatelessWidget {
                                     playerGold: human.gold,
                                     normalBlessingsFull: normalFull,
                                     scale: s,
+                                    onInspect: () => showBlessingDetailDialog(
+                                      context,
+                                      BlessingCatalog.byId(
+                                        shop.slots[i].blessingId!,
+                                      ),
+                                      ownedById: ownedById,
+                                      ownedBlessingIds: ownedIds,
+                                      ownedLabel: '已拥有',
+                                    ),
                                     onBuy: () {
                                       if (!shop.ready) {
                                         controller.buyShopSlot(i);
@@ -1776,6 +1790,7 @@ class _BlessingShopCard extends StatelessWidget {
     required this.extraDiscountPrice,
     required this.playerGold,
     required this.normalBlessingsFull,
+    required this.onInspect,
     required this.onBuy,
     required this.onToggleLock,
     this.scale = 1.0,
@@ -1787,6 +1802,7 @@ class _BlessingShopCard extends StatelessWidget {
   final int extraDiscountPrice;
   final int playerGold;
   final bool normalBlessingsFull;
+  final VoidCallback onInspect;
   final VoidCallback onBuy;
   final VoidCallback onToggleLock;
   final double scale;
@@ -1899,50 +1915,59 @@ class _BlessingShopCard extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 6 * s),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        BlessingIconWidget(
-                          id: def.id,
-                          size: 30 * s,
-                          accentColor: EndfieldColors.archetypeColor(def.archetype),
-                          isExtra: isExtra,
-                        ),
-                        SizedBox(width: 7 * s),
-                        Expanded(
+              child: GestureDetector(
+                key: ValueKey('shop_blessing_body_${def.id.name}'),
+                onTap: onInspect,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 6 * s),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          BlessingIconWidget(
+                            id: def.id,
+                            size: 30 * s,
+                            accentColor: EndfieldColors.archetypeColor(
+                              def.archetype,
+                            ),
+                            isExtra: isExtra,
+                          ),
+                          SizedBox(width: 7 * s),
+                          Expanded(
+                            child: Text(
+                              def.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13 * s,
+                                fontWeight: FontWeight.w900,
+                                color: isExtra
+                                    ? Colors.white
+                                    : EndfieldColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 5 * s),
+                      Expanded(
+                        child: SingleChildScrollView(
                           child: Text(
-                            def.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            def.description,
                             style: TextStyle(
-                              fontSize: 13 * s,
-                              fontWeight: FontWeight.w900,
-                              color: isExtra ? Colors.white : EndfieldColors.ink,
+                              fontSize: 10.5 * s,
+                              color: isExtra
+                                  ? EndfieldColors.dialMuted
+                                  : EndfieldColors.textBody,
+                              height: 1.32,
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                    SizedBox(height: 5 * s),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Text(
-                          def.description,
-                          style: TextStyle(
-                            fontSize: 10.5 * s,
-                            color: isExtra
-                                ? EndfieldColors.dialMuted
-                                : EndfieldColors.textBody,
-                            height: 1.32,
-                          ),
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

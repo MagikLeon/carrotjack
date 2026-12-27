@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>巫数乱斗：改 — 推荐流派可视化编辑器</title>
+  <style>
+    :root {
+      --paper: #f5f5f3;
+      --panel: #ffffff;
+      --subtle: #e6e8e6;
+      --ink: #171819;
+      --dial: #181c21;
+      --slate: #3a4652;
+      --body: #343b3f;
+      --muted: #6c747c;
+      --rule: rgba(25, 33, 42, 0.16);
+      --rule-strong: rgba(23, 27, 35, 0.32);
+      --yellow: #ffef00;
+      --cyan: #0e6c80;
+      --magenta: #ff6947;
+      --emerald: #148a5e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: var(--dial);
+      color: #fff;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 3px solid var(--yellow);
+      flex-shrink: 0;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+    }
+
+    .sub {
+      font-size: 11px;
+      color: #bec8ce;
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid var(--rule-strong);
+      background: #fff;
+      color: var(--ink);
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    button:hover {
+      filter: brightness(0.96);
+    }
+
+    button.primary {
+      background: var(--yellow);
+      border-color: var(--ink);
+      color: var(--ink);
+    }
+
+    button.dark {
+      background: #282f37;
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #fff;
+    }
+
+    button.danger {
+      background: #fff4f1;
+      border-color: var(--magenta);
+      color: var(--magenta);
+    }
+
+    button.sm {
+      padding: 3px 7px;
+      font-size: 11px;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 230px 1fr 370px;
+      min-height: 0;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid var(--rule-strong);
+      background: var(--panel);
+    }
+
+    .col:last-child {
+      border-right: none;
+    }
+
+    .col-head {
+      background: var(--subtle);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--rule-strong);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    .col-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+    }
+
+    /* Left: Build list */
+    .build-item {
+      border: 1px solid var(--rule-strong);
+      border-left: 4px solid var(--ink);
+      padding: 8px 9px;
+      margin-bottom: 7px;
+      background: #fff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .build-item.active {
+      background: #fffcd4;
+      border-color: var(--ink);
+    }
+
+    .build-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .build-item-name {
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .build-item-meta {
+      font-size: 10.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mini-actions {
+      display: flex;
+      gap: 3px;
+    }
+
+    /* Center: Editor */
+    .field-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+
+    .field-row label {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--muted);
+      width: 64px;
+      flex-shrink: 0;
+    }
+
+    input[type="text"],
+    select,
+    textarea {
+      font-family: inherit;
+      font-size: 12.5px;
+      padding: 6px 8px;
+      border: 1px solid var(--rule-strong);
+      background: #fff;
+      color: var(--ink);
+      width: 100%;
+    }
+
+    .group-card {
+      border: 1px solid var(--rule-strong);
+      margin-bottom: 9px;
+      background: #fff;
+    }
+
+    .group-card.target {
+      border: 2px solid var(--ink);
+      box-shadow: 0 0 0 2px var(--yellow);
+    }
+
+    .group-card.tier-core {
+      background: #fcfbe8;
+    }
+
+    .group-card.tier-subCore {
+      background: #f6f8fa;
+    }
+
+    .group-card.tier-extra {
+      background: #f7f7f5;
+    }
+
+    .group-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--rule);
+      cursor: pointer;
+    }
+
+    .group-head select {
+      width: 88px;
+      padding: 4px 6px;
+      font-weight: 800;
+    }
+
+    .group-head input {
+      padding: 4px 7px;
+      font-size: 12px;
+    }
+
+    .group-head input.pick {
+      width: 96px;
+      flex-shrink: 0;
+    }
+
+    .target-pill {
+      font-size: 10px;
+      font-weight: 900;
+      padding: 2px 6px;
+      background: var(--dial);
+      color: var(--yellow);
+      white-space: nowrap;
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 9px;
+      min-height: 40px;
+      align-items: center;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 5px 3px 5px;
+      border: 1px solid var(--rule-strong);
+      background: #fff;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: grab;
+      user-select: none;
+      transition: border-color 0.1s, transform 0.1s;
+    }
+
+    .chip:active {
+      cursor: grabbing;
+    }
+
+    .chip.dragging {
+      opacity: 0.4;
+    }
+
+    .chip.drag-over-left {
+      border-left: 3px solid var(--ink);
+      box-shadow: -3px 0 0 var(--yellow);
+    }
+
+    .chip.drag-over-right {
+      border-right: 3px solid var(--ink);
+      box-shadow: 3px 0 0 var(--yellow);
+    }
+
+    .group-card.drop-hover {
+      outline: 2px dashed var(--cyan);
+      outline-offset: -2px;
+    }
+
+    .chip.extra {
+      background: var(--dial);
+      color: #fff;
+      border-color: var(--yellow);
+    }
+
+    .chip:hover {
+      border-color: var(--ink);
+    }
+
+    .chip img,
+    .pick-card img {
+      width: 18px;
+      height: 18px;
+      object-fit: contain;
+      background: var(--dial);
+      padding: 2px;
+      flex-shrink: 0;
+      pointer-events: none;
+    }
+
+    .chip-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      padding: 0 2px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .chip-btn:hover {
+      color: var(--ink);
+    }
+
+    .chip-btn.del:hover {
+      color: var(--magenta);
+    }
+
+    .chip.extra .chip-btn {
+      color: #bec8ce;
+    }
+
+    .chip.extra .chip-btn:hover {
+      color: var(--yellow);
+    }
+
+    .chip.extra .chip-btn.del:hover {
+      color: var(--magenta);
+    }
+
+    .chip-btn:disabled {
+      opacity: 0.25;
+      cursor: default;
+    }
+
+    .empty-hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Right: Picker */
+    .filter-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--rule-strong);
+      background: #fafaf8;
+    }
+
+    .arch-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .arch-tab {
+      font-size: 10.5px;
+      padding: 3px 6px;
+      border: 1px solid var(--rule-strong);
+      background: var(--subtle);
+      cursor: pointer;
+      font-weight: 800;
+    }
+
+    .arch-tab.active {
+      background: var(--yellow);
+      border-color: var(--ink);
+    }
+
+    .pick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+
+    .pick-card {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 6px;
+      border: 1px solid var(--rule-strong);
+      background: #fff;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 800;
+      position: relative;
+    }
+
+    .pick-card:hover {
+      border-color: var(--ink);
+      background: #fffef0;
+    }
+
+    .pick-card.in-target {
+      background: #e5f6ee;
+      border-color: var(--emerald);
+    }
+
+    .pick-card.in-other {
+      opacity: 0.55;
+    }
+
+    .pick-card.is-extra {
+      background: var(--dial);
+      color: #fff;
+    }
+
+    .pick-card.is-extra.in-target {
+      border: 2px solid var(--yellow);
+    }
+
+    .pick-badge {
+      margin-left: auto;
+      font-size: 9.5px;
+      padding: 1px 4px;
+      background: var(--subtle);
+      color: var(--body);
+    }
+
+    .pick-card.is-extra .pick-badge {
+      background: var(--yellow);
+      color: var(--ink);
+    }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(16, 24, 31, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+
+    .modal-bg.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(760px, 92vw);
+      max-height: 86vh;
+      background: #fff;
+      border: 2px solid var(--ink);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .modal-head {
+      background: var(--dial);
+      color: #fff;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 900;
+      font-size: 13px;
+    }
+
+    .modal-body {
+      padding: 12px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .modal-body textarea {
+      flex: 1;
+      min-height: 360px;
+      font-family: Consolas, "Microsoft YaHei", monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      resize: none;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--dial);
+      color: var(--yellow);
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 900;
+      border: 1px solid var(--yellow);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 30;
+    }
+
+    .toast.error {
+      border-color: var(--magenta);
+      color: #fff;
+      background: #3a1914;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>巫数乱斗：改 // 推荐流派可视化编辑器</h1>
+    <span class="sub" id="syncStatus">点「连接目录(读写)」或「导入 .dart」载入 blessing_catalog.dart 与 blessing_build_catalog.dart</span>
+    <div class="spacer"></div>
+    <input id="fileInput" type="file" accept=".dart,.txt,.md" multiple style="display:none" />
+    <button class="dark" onclick="connectCatalogDir()"
+      title="选择项目根目录或 lib/engine/catalog，自动同步祝福表+配方，并解锁一键保存写回">连接目录(读写)</button>
+    <button class="dark" onclick="document.getElementById('fileInput').click()"
+      title="可同时多选 blessing_catalog.dart 和 blessing_build_catalog.dart">导入 .dart</button>
+    <button class="dark" onclick="openTextModal('import')">粘贴导入</button>
+    <button class="dark" onclick="openTextModal('preview')">预览</button>
+    <button class="primary" id="saveBackBtn" style="display:none;" onclick="saveBackToFile()">保存回文件</button>
+    <button class="primary" onclick="copyRecipe()">一键复制配方</button>
+  </header>
+
+  <main>
+    <section class="col">
+      <div class="col-head">
+        <span id="buildCountLabel">流派列表</span>
+        <button class="sm primary" onclick="addBuild()">+ 新增</button>
+      </div>
+      <div class="col-body" id="buildList"></div>
+    </section>
+
+    <section class="col">
+      <div class="col-head">
+        <span>流派分层编排（芯片可拖拽排序 / 跨组移动，或点 ‹ › 换位）</span>
+        <button class="sm primary" onclick="addGroup()">+ 加分层组</button>
+      </div>
+      <div class="col-body" id="editorPane"></div>
+    </section>
+
+    <section class="col">
+      <div class="col-head">
+        <span id="pickerCountLabel">巫术祝福 (0)</span>
+        <span id="targetHint" style="font-size:10.5px;color:var(--cyan);"></span>
+      </div>
+      <div class="filter-bar">
+        <input type="text" id="searchInput" placeholder="搜索祝福名..." oninput="renderPicker()" />
+        <div class="arch-tabs" id="archTabs"></div>
+      </div>
+      <div class="col-body">
+        <div class="pick-grid" id="pickerGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-bg" id="textModal">
+    <div class="modal">
+      <div class="modal-head">
+        <span id="modalTitle">配方文本</span>
+        <button class="sm dark" onclick="closeTextModal()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="modalTextarea"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button id="modalActionBtn" class="primary" onclick="handleModalAction()">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const ARCHETYPES = [
+      '手牌与泛用', '大牌与压制', '王庭肖像', '三七二十一',
+      '扩军牌库', '同花纯色', '彩花多色', '基础增益', '附加祝福'
+    ];
+
+    const ARCH_COLORS = {
+      '手牌与泛用': '#171819',
+      '大牌与压制': '#ff6947',
+      '王庭肖像': '#c82848',
+      '三七二十一': '#148a5e',
+      '扩军牌库': '#1444d9',
+      '同花纯色': '#0e6c80',
+      '彩花多色': '#c28a00',
+      '基础增益': '#54616b',
+      '附加祝福': '#171819',
+    };
+
+    const ARCH_BY_ENUM = {
+      general: '手牌与泛用',
+      heavyRisk: '大牌与压制',
+      royal: '王庭肖像',
+      seven: '三七二十一',
+      army: '扩军牌库',
+      suit: '同花纯色',
+      chromatic: '彩花多色',
+      utility: '基础增益',
+      extra: '附加祝福',
+    };
+
+    const normName = s => s.trim().replace(/[“”"「」]/g, '');
+    const STORAGE_BLESSINGS_KEY = 'carrotjack_synced_blessings_v1';
+    const STORAGE_BUILDS_KEY = 'carrotjack_cached_builds_v1';
+
+    let BLESSINGS = [];
+    let byId = {};
+    let byNormName = {};
+    let buildCatalogFileHandle = null;
+
+    function rebuildBlessingIndexes(list, { persist = false, sourceLabel = '' } = {}) {
+      BLESSINGS = list;
+      byId = Object.fromEntries(BLESSINGS.map(b => [b.id, b]));
+      byNormName = Object.fromEntries(BLESSINGS.map(b => [normName(b.name), b]));
+      const countEl = document.getElementById('pickerCountLabel');
+      if (countEl) countEl.textContent = `全部 ${BLESSINGS.length} 张巫术祝福`;
+      if (sourceLabel) {
+        const statusEl = document.getElementById('syncStatus');
+        if (statusEl) statusEl.textContent = sourceLabel;
+      }
+      if (persist) {
+        try { localStorage.setItem(STORAGE_BLESSINGS_KEY, JSON.stringify(BLESSINGS)); } catch { }
+      }
+    }
+
+    function parseBlessingCatalogDart(source) {
+      const out = [];
+      const blockRe = /BlessingDef\s*\(([\s\S]*?)\)\s*,/g;
+      let m;
+      while ((m = blockRe.exec(source)) !== null) {
+        const body = m[1];
+        const idMatch = body.match(/id\s*:\s*BlessingId\.([A-Za-z0-9_]+)/);
+        const nameMatch = body.match(/name\s*:\s*['"]([^'"]+)['"]/);
+        const archMatch = body.match(/archetype\s*:\s*BlessingArchetype\.([A-Za-z0-9_]+)/);
+        if (!idMatch || !nameMatch) continue;
+        const extra = /isSlotlessExtra\s*:\s*true/.test(body) || archMatch?.[1] === 'extra';
+        const arch = ARCH_BY_ENUM[archMatch?.[1]] || (extra ? '附加祝福' : '手牌与泛用');
+        out.push({ id: idMatch[1], name: nameMatch[1], arch, ...(extra ? { extra: true } : {}) });
+      }
+      return out;
+    }
+
+    function loadCachedJson(key) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch { }
+      return null;
+    }
+
+    function persistBuildsCache() {
+      try { localStorage.setItem(STORAGE_BUILDS_KEY, JSON.stringify(builds)); } catch { }
+    }
+
+    const cachedBlessings = loadCachedJson(STORAGE_BLESSINGS_KEY);
+    rebuildBlessingIndexes(
+      cachedBlessings || [],
+      {
+        sourceLabel: cachedBlessings
+          ? `已加载缓存 (${cachedBlessings.length} 张祝福) · 点「连接目录(读写)」可同步最新代码并直接写回`
+          : '未加载数据 · 点「连接目录(读写)」或「导入 .dart」载入 blessing_catalog.dart 与 blessing_build_catalog.dart',
+      }
+    );
+
+    let builds = cachedBlessings ? (loadCachedJson(STORAGE_BUILDS_KEY) || []) : [];
+    let selectedBuildIdx = 0;
+    let activeTarget = 0; // group index, or 'extras'
+    let filterArch = '全部';
+    let modalMode = 'preview';
+    let dragState = null; // { kind: 'group'|'extras', gi: number, index: number, id: string }
+    let lastDeletedBuild = null; // { build, index }
+
+    function looksLikePick(t) {
+      return /^(必拿|任选|按需|按主修|可选)/.test(t);
+    }
+
+    function parseRecipeText(raw) {
+      let src = raw;
+      const dartBlock = raw.match(/kBlessingBuildRecipes\s*=\s*r?'''([\s\S]*?)'''/);
+      if (dartBlock) src = dartBlock[1];
+
+      const out = [];
+      let cur = null;
+      const lines = src.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line || line.startsWith('//') || line.startsWith('# ')) continue;
+        if (line.startsWith('##')) {
+          if (cur) out.push(cur);
+          const rest = line.slice(2).trim();
+          const m = rest.match(/^(.+?)\s*[\[【](.+?)[\]】]\s*$/);
+          cur = {
+            name: m ? m[1].trim() : rest,
+            arch: m ? m[2].trim() : '手牌与泛用',
+            groups: [],
+            extras: [],
+            avoid: '',
+          };
+          continue;
+        }
+        if (!cur) continue;
+        const cn = line.indexOf('：'), en = line.indexOf(':');
+        const idx = cn < 0 ? en : (en < 0 ? cn : Math.min(cn, en));
+        if (idx < 0) continue;
+        const left = line.slice(0, idx).trim();
+        const right = line.slice(idx + 1).trim();
+        if (left === '避坑') { cur.avoid = right; continue; }
+        if (left === '附加') {
+          cur.extras = parseBlessingNames(right, i + 1);
+          continue;
+        }
+        const segs = left.split('|').map(s => s.trim()).filter(Boolean);
+        const tierMap = { '核心': 'core', '次核心': 'subCore', '补强': 'flex' };
+        const tier = tierMap[segs[0]];
+        if (!tier) throw new Error(`第 ${i + 1} 行：未知层级「${segs[0]}」`);
+        let label = segs[0], pick = '';
+        if (segs.length === 2) {
+          if (looksLikePick(segs[1])) pick = segs[1];
+          else label = segs[1];
+        } else if (segs.length >= 3) {
+          label = segs[1];
+          pick = segs[2];
+        }
+        cur.groups.push({ tier, label, pick, blessings: parseBlessingNames(right, i + 1) });
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    function parseBlessingNames(text, lineNo) {
+      if (!text) return [];
+      if (!BLESSINGS.length) {
+        throw new Error('尚未导入祝福表，请先点击「连接目录(读写)」或用「导入 .dart」选择 blessing_catalog.dart');
+      }
+      return text.split(/[、,，]/).map(s => s.trim()).filter(Boolean).map(raw => {
+        const b = byNormName[normName(raw)];
+        if (!b) throw new Error(`第 ${lineNo} 行：找不到祝福「${raw}」`);
+        return b.id;
+      });
+    }
+
+    function exportRecipeText() {
+      const tierName = { core: '核心', subCore: '次核心', flex: '补强' };
+      const tierRank = { core: 0, subCore: 1, flex: 2 };
+      return builds.map(b => {
+        const lines = [`## ${b.name} [${b.arch}]`];
+        const sorted = [...b.groups].sort((a, c) => tierRank[a.tier] - tierRank[c.tier]);
+        for (const g of sorted) {
+          if (!g.blessings.length) continue;
+          const t = tierName[g.tier];
+          let head = t;
+          if (g.label && g.label !== t) head += ` | ${g.label}`;
+          if (g.pick) head += ` | ${g.pick}`;
+          const names = g.blessings.map(id => byId[id].name).join('、');
+          lines.push(`${head}：${names}`);
+        }
+        if (b.extras.length) {
+          lines.push(`附加：${b.extras.map(id => byId[id].name).join('、')}`);
+        }
+        if (b.avoid.trim()) {
+          lines.push(`避坑：${b.avoid.trim()}`);
+        }
+        return lines.join('\n');
+      }).join('\n\n');
+    }
+
+    function showToast(msg, { error = false, undo = false, duration = 2400 } = {}) {
+      const el = document.getElementById('toast');
+      el.className = 'toast' + (error ? ' error' : '');
+      el.innerHTML = `<span>${esc(msg)}</span>` +
+        (undo ? `<button class="sm primary" onclick="undoDeleteBuild()">撤销</button>` : '');
+      el.style.display = 'flex';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { el.style.display = 'none'; }, duration);
+    }
+
+    function currentBuild() { return builds[selectedBuildIdx]; }
+
+    function allPlacedInBuild(b) {
+      const s = new Set(b.extras);
+      b.groups.forEach(g => g.blessings.forEach(id => s.add(id)));
+      return s;
+    }
+
+    function renderAll() {
+      if (selectedBuildIdx >= builds.length) selectedBuildIdx = Math.max(0, builds.length - 1);
+      const b = currentBuild();
+      if (b && activeTarget !== 'extras' && activeTarget >= b.groups.length) {
+        activeTarget = Math.max(0, b.groups.length - 1);
+      }
+      persistBuildsCache();
+      renderBuildList();
+      renderEditor();
+      renderArchTabs();
+      renderPicker();
+    }
+
+    function renderBuildList() {
+      document.getElementById('buildCountLabel').textContent = `流派列表 (${builds.length})`;
+      const el = document.getElementById('buildList');
+      el.innerHTML = builds.map((b, i) => `
+    <div class="build-item ${i === selectedBuildIdx ? 'active' : ''}"
+         style="border-left-color:${ARCH_COLORS[b.arch] || '#171819'}"
+         onclick="selectBuild(${i})">
+      <div class="build-item-top">
+        <span class="build-item-name">${esc(b.name)}</span>
+        <div class="mini-actions" onclick="event.stopPropagation()">
+          <button class="sm" onclick="moveBuild(${i}, -1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="sm" onclick="moveBuild(${i}, 1)" ${i === builds.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="sm danger" onclick="deleteBuild(${i})">×</button>
+        </div>
+      </div>
+      <div class="build-item-meta">
+        <span>${esc(b.arch)}</span>
+        <span>${b.groups.length} 分层 · ${allPlacedInBuild(b).size} 张</span>
+      </div>
+    </div>
+  `).join('');
+    }
+
+    function renderEditor() {
+      const el = document.getElementById('editorPane');
+      const b = currentBuild();
+      if (!b) {
+        el.innerHTML = `
+          <div style="border:1px solid var(--rule-strong);border-left:4px solid var(--ink);background:#fafaf8;padding:16px;display:flex;flex-direction:column;gap:10px;">
+            <div style="font-size:13.5px;font-weight:900;">尚未载入流派配置</div>
+            <div class="empty-hint" style="font-size:12px;line-height:1.6;">
+              点击下方按钮选择项目根目录（或 <code>lib/engine/catalog</code>），即可自动读取最新 <code>blessing_catalog.dart</code> 与 <code>blessing_build_catalog.dart</code>；改完支持一键写回文件。
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="primary" onclick="connectCatalogDir()">连接目录(读写)</button>
+              <button onclick="document.getElementById('fileInput').click()">导入 .dart 文件</button>
+              <button onclick="addBuild()">新建空白流派</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const archOpts = ARCHETYPES.filter(a => a !== '附加祝福')
+        .map(a => `<option value="${a}" ${b.arch === a ? 'selected' : ''}>${a}</option>`).join('');
+
+      const groupsHtml = b.groups.map((g, gi) => {
+        const isTarget = activeTarget === gi;
+        const chips = g.blessings.length
+          ? g.blessings.map((id, ci) => renderChip({
+            id,
+            kind: 'group',
+            gi,
+            ci,
+            total: g.blessings.length,
+          })).join('')
+          : '<span class="empty-hint">点击右侧普通祝福加入，或将其他组的芯片拖到这里</span>';
+        return `
+      <div class="group-card tier-${g.tier} ${isTarget ? 'target' : ''}"
+           onclick="setTarget(${gi})"
+           ondragover="onContainerDragOver(event, 'group', ${gi})"
+           ondragleave="onContainerDragLeave(event)"
+           ondrop="onContainerDrop(event, 'group', ${gi})">
+        <div class="group-head">
+          <select onclick="event.stopPropagation()" onchange="updateGroup(${gi}, 'tier', this.value)">
+            <option value="core" ${g.tier === 'core' ? 'selected' : ''}>核心</option>
+            <option value="subCore" ${g.tier === 'subCore' ? 'selected' : ''}>次核心</option>
+            <option value="flex" ${g.tier === 'flex' ? 'selected' : ''}>补强</option>
+          </select>
+          <input type="text" value="${escAttr(g.label)}" placeholder="分组名（如 经济 / 核心 · 染牌）"
+                 onclick="event.stopPropagation()" oninput="updateGroup(${gi}, 'label', this.value)" />
+          <input type="text" class="pick" value="${escAttr(g.pick)}" placeholder="拿牌提示"
+                 onclick="event.stopPropagation()" oninput="updateGroup(${gi}, 'pick', this.value)" />
+          ${isTarget ? '<span class="target-pill">当前点选</span>' : ''}
+          <button class="sm" onclick="event.stopPropagation(); moveGroup(${gi}, -1)" ${gi === 0 ? 'disabled' : ''}>↑</button>
+          <button class="sm" onclick="event.stopPropagation(); moveGroup(${gi}, 1)" ${gi === b.groups.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="sm danger" onclick="event.stopPropagation(); deleteGroup(${gi})">删</button>
+        </div>
+        <div class="chip-wrap">${chips}</div>
+      </div>
+    `;
+      }).join('');
+
+      const extraChips = b.extras.length
+        ? b.extras.map((id, ci) => renderChip({
+          id,
+          kind: 'extras',
+          gi: -1,
+          ci,
+          total: b.extras.length,
+          isExtra: true,
+        })).join('')
+        : '<span class="empty-hint">点击右侧「附加祝福」加入（不占 4 格常规槽）</span>';
+
+      el.innerHTML = `
+    <div class="field-row">
+      <label>流派名称</label>
+      <input type="text" value="${escAttr(b.name)}" oninput="updateBuild('name', this.value)" />
+      <label style="width:54px;">色系标</label>
+      <select style="width:130px;" onchange="updateBuild('arch', this.value)">${archOpts}</select>
+    </div>
+    ${groupsHtml}
+    <div class="group-card tier-extra ${activeTarget === 'extras' ? 'target' : ''}"
+         onclick="setTarget('extras')"
+         ondragover="onContainerDragOver(event, 'extras', -1)"
+         ondragleave="onContainerDragLeave(event)"
+         ondrop="onContainerDrop(event, 'extras', -1)">
+      <div class="group-head">
+        <span style="font-size:12px;font-weight:900;">推荐附加（不占格）</span>
+        <div class="spacer"></div>
+        ${activeTarget === 'extras' ? '<span class="target-pill">当前点选</span>' : ''}
+      </div>
+      <div class="chip-wrap">${extraChips}</div>
+    </div>
+    <div class="field-row" style="align-items:flex-start;margin-top:8px;">
+      <label style="padding-top:6px;">避坑提醒</label>
+      <textarea rows="2" oninput="updateBuild('avoid', this.value)">${esc(b.avoid)}</textarea>
+    </div>
+  `;
+    }
+
+    function renderChip({ id, kind, gi, ci, total, isExtra = false }) {
+      const item = byId[id];
+      const moveLeftExpr = kind === 'extras'
+        ? `moveExtra(${ci}, -1)`
+        : `moveChipInGroup(${gi}, ${ci}, -1)`;
+      const moveRightExpr = kind === 'extras'
+        ? `moveExtra(${ci}, 1)`
+        : `moveChipInGroup(${gi}, ${ci}, 1)`;
+      const removeExpr = kind === 'extras'
+        ? `removeExtra('${id}')`
+        : `removeFromGroup(${gi}, '${id}')`;
+
+      return `
+    <span class="chip ${isExtra || item.extra ? 'extra' : ''}"
+          draggable="true"
+          title="拖拽可排序或跨组移动"
+          onclick="event.stopPropagation()"
+          ondragstart="onChipDragStart(event, '${kind}', ${gi}, ${ci}, '${id}')"
+          ondragend="onChipDragEnd(event)"
+          ondragover="onChipDragOver(event, '${kind}', ${gi}, ${ci})"
+          ondragleave="onChipDragLeave(event)"
+          ondrop="onChipDrop(event, '${kind}', ${gi}, ${ci})">
+      <img src="../assets/icons/blessings/${id}.webp" onerror="this.style.display='none'" />
+      <span>${esc(item.name)}</span>
+      <button type="button" class="chip-btn" title="左移" onclick="event.stopPropagation(); ${moveLeftExpr}" ${ci === 0 ? 'disabled' : ''}>‹</button>
+      <button type="button" class="chip-btn" title="右移" onclick="event.stopPropagation(); ${moveRightExpr}" ${ci === total - 1 ? 'disabled' : ''}>›</button>
+      <button type="button" class="chip-btn del" title="移除" onclick="event.stopPropagation(); ${removeExpr}">×</button>
+    </span>
+  `;
+    }
+
+    function renderArchTabs() {
+      const tabs = ['全部', ...ARCHETYPES];
+      document.getElementById('archTabs').innerHTML = tabs.map(t => `
+    <span class="arch-tab ${filterArch === t ? 'active' : ''}" onclick="setFilterArch('${t}')">${t}</span>
+  `).join('');
+    }
+
+    function renderPicker() {
+      const b = currentBuild();
+      const q = normName(document.getElementById('searchInput').value || '');
+      const targetIds = new Set(
+        !b ? [] : (activeTarget === 'extras' ? b.extras : (b.groups[activeTarget]?.blessings || []))
+      );
+      const allIds = b ? allPlacedInBuild(b) : new Set();
+
+      const hint = !b ? '' : (activeTarget === 'extras'
+        ? '目标：推荐附加'
+        : `目标：${b.groups[activeTarget]?.label || '未选分组'}`);
+      document.getElementById('targetHint').textContent = hint;
+
+      const list = BLESSINGS.filter(item => {
+        if (filterArch !== '全部' && item.arch !== filterArch) return false;
+        if (q && !normName(item.name).includes(q)) return false;
+        return true;
+      });
+
+      if (!BLESSINGS.length) {
+        document.getElementById('pickerGrid').innerHTML =
+          '<div class="empty-hint" style="grid-column:1/-1;padding:10px 4px;line-height:1.6;">尚未载入祝福表。<br>请点顶栏「连接目录(读写)」或「导入 .dart」选择 <code>blessing_catalog.dart</code>。</div>';
+        return;
+      }
+
+      document.getElementById('pickerGrid').innerHTML = list.map(item => {
+        const inTarget = targetIds.has(item.id);
+        const inOther = !inTarget && allIds.has(item.id);
+        return `
+      <div class="pick-card ${item.extra ? 'is-extra' : ''} ${inTarget ? 'in-target' : ''} ${inOther ? 'in-other' : ''}"
+           onclick="togglePick('${item.id}')">
+        <img src="../assets/icons/blessings/${item.id}.webp" onerror="this.style.display='none'" />
+        <span>${esc(item.name)}</span>
+        <span class="pick-badge">${inTarget ? '已选' : (inOther ? '他组' : (item.extra ? '附加' : ''))}</span>
+      </div>
+    `;
+      }).join('');
+    }
+
+    function selectBuild(i) { selectedBuildIdx = i; activeTarget = 0; renderAll(); }
+    function setTarget(t) { activeTarget = t; renderEditor(); renderPicker(); }
+    function setFilterArch(a) { filterArch = a; renderArchTabs(); renderPicker(); }
+
+    function updateBuild(k, v) {
+      const b = currentBuild();
+      if (!b) return;
+      b[k] = v;
+      persistBuildsCache();
+      if (k === 'name' || k === 'arch') renderBuildList();
+    }
+
+    function addBuild() {
+      builds.push({
+        name: `新流派 ${builds.length + 1}`,
+        arch: '手牌与泛用',
+        groups: [
+          { tier: 'core', label: '核心', pick: '必拿 2', blessings: [] },
+          { tier: 'flex', label: '补强', pick: '按需', blessings: [] },
+        ],
+        extras: [],
+        avoid: '',
+      });
+      selectedBuildIdx = builds.length - 1;
+      activeTarget = 0;
+      renderAll();
+    }
+
+    function moveBuild(i, d) {
+      const j = i + d;
+      if (j < 0 || j >= builds.length) return;
+      [builds[i], builds[j]] = [builds[j], builds[i]];
+      if (selectedBuildIdx === i) selectedBuildIdx = j;
+      else if (selectedBuildIdx === j) selectedBuildIdx = i;
+      renderAll();
+    }
+
+    function deleteBuild(i) {
+      const removed = builds[i];
+      if (!removed) return;
+      lastDeletedBuild = { build: removed, index: i };
+      builds.splice(i, 1);
+      if (selectedBuildIdx >= builds.length) {
+        selectedBuildIdx = Math.max(0, builds.length - 1);
+      }
+      activeTarget = 0;
+      renderAll();
+      showToast(`已删除「${removed.name}」`, { undo: true, duration: 5000 });
+    }
+
+    function undoDeleteBuild() {
+      if (!lastDeletedBuild) return;
+      const { build, index } = lastDeletedBuild;
+      const insertAt = Math.min(index, builds.length);
+      builds.splice(insertAt, 0, build);
+      selectedBuildIdx = insertAt;
+      activeTarget = 0;
+      lastDeletedBuild = null;
+      renderAll();
+      showToast(`已恢复「${build.name}」`);
+    }
+
+    function moveChipInGroup(gi, ci, d) {
+      const g = currentBuild()?.groups[gi];
+      const j = ci + d;
+      if (!g || j < 0 || j >= g.blessings.length) return;
+      [g.blessings[ci], g.blessings[j]] = [g.blessings[j], g.blessings[ci]];
+      renderAll();
+    }
+
+    function moveExtra(ci, d) {
+      const b = currentBuild();
+      const j = ci + d;
+      if (!b || j < 0 || j >= b.extras.length) return;
+      [b.extras[ci], b.extras[j]] = [b.extras[j], b.extras[ci]];
+      renderAll();
+    }
+
+    function clearDragIndicators() {
+      document.querySelectorAll('.drag-over-left, .drag-over-right, .drop-hover')
+        .forEach(el => el.classList.remove('drag-over-left', 'drag-over-right', 'drop-hover'));
+    }
+
+    function onChipDragStart(e, kind, gi, index, id) {
+      dragState = { kind, gi, index, id };
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', id); } catch { }
+      e.currentTarget.classList.add('dragging');
+    }
+
+    function onChipDragEnd(e) {
+      e.currentTarget.classList.remove('dragging');
+      clearDragIndicators();
+      dragState = null;
+    }
+
+    function onChipDragOver(e, targetKind, targetGi, targetCi) {
+      if (!dragState || dragState.kind !== targetKind) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = e.currentTarget.getBoundingClientRect();
+      const after = (e.clientX - rect.left) > rect.width / 2;
+      e.currentTarget.classList.toggle('drag-over-left', !after);
+      e.currentTarget.classList.toggle('drag-over-right', after);
+    }
+
+    function onChipDragLeave(e) {
+      e.currentTarget.classList.remove('drag-over-left', 'drag-over-right');
+    }
+
+    function onChipDrop(e, targetKind, targetGi, targetCi) {
+      if (!dragState || dragState.kind !== targetKind) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const after = (e.clientX - rect.left) > rect.width / 2;
+      const insertOffset = after ? 1 : 0;
+      const b = currentBuild();
+      if (!b) return;
+
+      if (targetKind === 'extras') {
+        const srcIdx = dragState.index;
+        const [moved] = b.extras.splice(srcIdx, 1);
+        let dst = targetCi + insertOffset;
+        if (srcIdx < dst) dst -= 1;
+        b.extras.splice(Math.max(0, Math.min(dst, b.extras.length)), 0, moved);
+      } else {
+        const srcGroup = b.groups[dragState.gi];
+        const dstGroup = b.groups[targetGi];
+        if (!srcGroup || !dstGroup) return;
+        const srcIdx = dragState.index;
+        const [moved] = srcGroup.blessings.splice(srcIdx, 1);
+        let dst = targetCi + insertOffset;
+        if (dragState.gi === targetGi && srcIdx < dst) dst -= 1;
+        dstGroup.blessings.splice(Math.max(0, Math.min(dst, dstGroup.blessings.length)), 0, moved);
+        activeTarget = targetGi;
+      }
+      dragState = null;
+      clearDragIndicators();
+      renderAll();
+    }
+
+    function onContainerDragOver(e, targetKind, targetGi) {
+      if (!dragState || dragState.kind !== targetKind) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      e.currentTarget.classList.add('drop-hover');
+    }
+
+    function onContainerDragLeave(e) {
+      e.currentTarget.classList.remove('drop-hover');
+    }
+
+    function onContainerDrop(e, targetKind, targetGi) {
+      if (!dragState || dragState.kind !== targetKind) return;
+      e.preventDefault();
+      const b = currentBuild();
+      if (!b) return;
+
+      if (targetKind === 'extras') {
+        const [moved] = b.extras.splice(dragState.index, 1);
+        b.extras.push(moved);
+      } else {
+        const srcGroup = b.groups[dragState.gi];
+        const dstGroup = b.groups[targetGi];
+        if (!srcGroup || !dstGroup) return;
+        const [moved] = srcGroup.blessings.splice(dragState.index, 1);
+        dstGroup.blessings.push(moved);
+        activeTarget = targetGi;
+      }
+      dragState = null;
+      clearDragIndicators();
+      renderAll();
+    }
+
+    function addGroup() {
+      const b = currentBuild();
+      if (!b) return;
+      b.groups.push({ tier: 'flex', label: '补强', pick: '按需', blessings: [] });
+      activeTarget = b.groups.length - 1;
+      renderAll();
+    }
+
+    function updateGroup(gi, k, v) {
+      const b = currentBuild();
+      if (!b) return;
+      b.groups[gi][k] = v;
+      persistBuildsCache();
+      if (k === 'tier') renderEditor();
+      if (k === 'label') renderPicker();
+    }
+
+    function moveGroup(gi, d) {
+      const b = currentBuild();
+      const j = gi + d;
+      if (!b || j < 0 || j >= b.groups.length) return;
+      [b.groups[gi], b.groups[j]] = [b.groups[j], b.groups[gi]];
+      if (activeTarget === gi) activeTarget = j;
+      else if (activeTarget === j) activeTarget = gi;
+      renderAll();
+    }
+
+    function deleteGroup(gi) {
+      const b = currentBuild();
+      if (!b) return;
+      b.groups.splice(gi, 1);
+      renderAll();
+    }
+
+    function removeFromGroup(gi, id) {
+      const g = currentBuild()?.groups[gi];
+      if (!g) return;
+      g.blessings = g.blessings.filter(x => x !== id);
+      renderAll();
+    }
+
+    function removeExtra(id) {
+      const b = currentBuild();
+      if (!b) return;
+      b.extras = b.extras.filter(x => x !== id);
+      renderAll();
+    }
+
+    function togglePick(id) {
+      const b = currentBuild();
+      const item = byId[id];
+      if (!b || !item) return;
+
+      if (item.extra) {
+        activeTarget = 'extras';
+        if (b.extras.includes(id)) b.extras = b.extras.filter(x => x !== id);
+        else b.extras.push(id);
+        renderAll();
+        return;
+      }
+
+      if (activeTarget === 'extras') {
+        if (!b.groups.length) addGroup();
+        activeTarget = 0;
+      }
+      const g = b.groups[activeTarget];
+      if (!g) return;
+      if (g.blessings.includes(id)) {
+        g.blessings = g.blessings.filter(x => x !== id);
+      } else {
+        // Keep unique across groups within the same build
+        b.groups.forEach(other => {
+          other.blessings = other.blessings.filter(x => x !== id);
+        });
+        g.blessings.push(id);
+      }
+      renderAll();
+    }
+
+    async function copyRecipe() {
+      const text = exportRecipeText();
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('已复制纯中文配方！直接粘贴替换 kBlessingBuildRecipes 即可');
+      } catch {
+        openTextModal('preview');
+      }
+    }
+
+    function openTextModal(mode) {
+      modalMode = mode;
+      const ta = document.getElementById('modalTextarea');
+      const title = document.getElementById('modalTitle');
+      const btn = document.getElementById('modalActionBtn');
+      if (mode === 'import') {
+        title.textContent = '粘贴导入配方（支持直接粘贴整个 blessing_build_catalog.dart 或纯中文配方）';
+        btn.textContent = '解析并导入';
+        ta.readOnly = false;
+        ta.value = '';
+      } else {
+        title.textContent = '当前生成的纯中文配方文本';
+        btn.textContent = '复制全部';
+        ta.readOnly = true;
+        ta.value = exportRecipeText();
+      }
+      document.getElementById('textModal').classList.add('open');
+    }
+
+    function closeTextModal() {
+      document.getElementById('textModal').classList.remove('open');
+    }
+
+    async function handleModalAction() {
+      const ta = document.getElementById('modalTextarea');
+      if (modalMode === 'import') {
+        try {
+          const parsed = parseRecipeText(ta.value);
+          if (!parsed.length) throw new Error('未识别到任何 `## 流派名`');
+          builds = parsed;
+          selectedBuildIdx = 0;
+          activeTarget = 0;
+          closeTextModal();
+          renderAll();
+          showToast(`已成功导入 ${builds.length} 套流派`);
+        } catch (e) {
+          showToast(e.message || String(e), { error: true, duration: 4000 });
+        }
+      } else {
+        try {
+          await navigator.clipboard.writeText(ta.value);
+          showToast('已复制到剪贴板');
+        } catch {
+          ta.select();
+          document.execCommand('copy');
+          showToast('已复制到剪贴板');
+        }
+      }
+    }
+
+    function applyImportedTexts(entries) {
+      // 1. Parse blessing_catalog.dart first so newly added blessings are available to recipes
+      let syncedCount = 0;
+      let importedBuildsCount = 0;
+
+      for (const { name, text } of entries) {
+        if (/BlessingDef\s*\(/.test(text)) {
+          const parsedBlessings = parseBlessingCatalogDart(text);
+          if (parsedBlessings.length > 0) {
+            rebuildBlessingIndexes(parsedBlessings, {
+              persist: true,
+              sourceLabel: `已从 ${name} 同步 ${parsedBlessings.length} 张祝福`,
+            });
+            syncedCount = parsedBlessings.length;
+          }
+        }
+      }
+
+      // 2. Then parse blessing_build_catalog.dart / recipe text
+      for (const { text } of entries) {
+        if (/kBlessingBuildRecipes\s*=/.test(text) || /^##\s+/m.test(text)) {
+          const parsed = parseRecipeText(text);
+          if (parsed.length > 0) {
+            builds = parsed;
+            selectedBuildIdx = 0;
+            activeTarget = 0;
+            importedBuildsCount = parsed.length;
+          }
+        }
+      }
+
+      if (!syncedCount && !importedBuildsCount) {
+        throw new Error('未识别到祝福定义（blessing_catalog.dart）或流派配方（blessing_build_catalog.dart）');
+      }
+
+      renderAll();
+      const parts = [];
+      if (syncedCount) parts.push(`同步 ${syncedCount} 张祝福`);
+      if (importedBuildsCount) parts.push(`导入 ${importedBuildsCount} 套流派`);
+      showToast(`完成：${parts.join(' + ')}`);
+    }
+
+    async function resolveCatalogDir(rootHandle) {
+      try {
+        await rootHandle.getFileHandle('blessing_catalog.dart');
+        return rootHandle;
+      } catch { }
+      try {
+        const lib = await rootHandle.getDirectoryHandle('lib');
+        const engine = await lib.getDirectoryHandle('engine');
+        return await engine.getDirectoryHandle('catalog');
+      } catch {
+        return rootHandle;
+      }
+    }
+
+    async function connectCatalogDir() {
+      if (!window.showDirectoryPicker) {
+        showToast('当前浏览环境不支持目录直连，请使用「导入 .dart」同时选择文件', { error: true, duration: 3600 });
+        document.getElementById('fileInput').click();
+        return;
+      }
+      try {
+        const picked = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const dir = await resolveCatalogDir(picked);
+        const entries = [];
+
+        try {
+          const fh = await dir.getFileHandle('blessing_catalog.dart');
+          const f = await fh.getFile();
+          entries.push({ name: f.name, text: await f.text() });
+        } catch { }
+
+        try {
+          const fh = await dir.getFileHandle('blessing_build_catalog.dart');
+          buildCatalogFileHandle = fh;
+          const f = await fh.getFile();
+          entries.push({ name: f.name, text: await f.text() });
+        } catch {
+          buildCatalogFileHandle = null;
+        }
+
+        if (!entries.length) {
+          throw new Error('所选目录下未找到 blessing_catalog.dart 或 blessing_build_catalog.dart（可选项目根目录或 lib/engine/catalog）');
+        }
+
+        applyImportedTexts(entries);
+        if (buildCatalogFileHandle) {
+          document.getElementById('saveBackBtn').style.display = 'inline-block';
+          document.getElementById('syncStatus').textContent =
+            `已连接目录 · ${BLESSINGS.length} 张祝福已同步 · 可直接点「保存回文件」写回 blessing_build_catalog.dart`;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        showToast(err.message || String(err), { error: true, duration: 4200 });
+      }
+    }
+
+    async function saveBackToFile() {
+      if (!buildCatalogFileHandle) {
+        showToast('尚未连接目录，请先点「连接目录(读写)」或使用「一键复制配方」', { error: true, duration: 3600 });
+        return;
+      }
+      try {
+        const file = await buildCatalogFileHandle.getFile();
+        const original = await file.text();
+        const recipe = exportRecipeText();
+        const re = /(const\s+String\s+kBlessingBuildRecipes\s*=\s*r?''')[\s\S]*?(''';)/;
+        if (!re.test(original)) {
+          throw new Error('文件中未找到 kBlessingBuildRecipes = r\'\'\'...\'\'\'; 区块');
+        }
+        const updated = original.replace(re, (_, p1, p2) => `${p1}\n${recipe}\n${p2}`);
+        const writable = await buildCatalogFileHandle.createWritable();
+        await writable.write(updated);
+        await writable.close();
+        showToast(`已直接写回 blessing_build_catalog.dart（${builds.length} 套流派），热重载即可生效！`, { duration: 3200 });
+      } catch (err) {
+        showToast(`写回失败：${err.message || err}`, { error: true, duration: 4200 });
+      }
+    }
+
+    document.getElementById('fileInput').addEventListener('change', async e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      try {
+        const entries = await Promise.all(
+          files.map(async f => ({ name: f.name, text: await f.text() }))
+        );
+        applyImportedTexts(entries);
+      } catch (err) {
+        showToast(err.message || String(err), { error: true, duration: 4000 });
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    function esc(s) {
+      return String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    }
+    function escAttr(s) {
+      return esc(s).replace(/"/g, '&quot;');
+    }
+
+    renderAll();
+  </script>
+</body>
+
+</html>

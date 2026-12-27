@@ -1426,5 +1426,64 @@ void main() {
       expect(remainingNumbers.length, 2);
       expect(remainingNumbers.every((v) => v <= 5), isTrue);
     });
+
+    test(
+      '绯色之形 and 黑色幽默 grant +1 on plain matching suit and +2 each on multicolor (+8 with 夺城 on multicolor 8)',
+      () {
+        final rt = makeTestRt(31);
+        const basePlayer = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [],
+          hand: [],
+          blessings: [
+            OwnedBlessing(id: BlessingId.feiSeZhiXing),
+            OwnedBlessing(id: BlessingId.heiSeYouMo),
+            OwnedBlessing(id: BlessingId.duoCheng),
+          ],
+        );
+
+        // Plain heart 5 -> only 绯色之形 (+1)
+        final afterPlain = BlessingEffects.onCardEnteredHand(
+          players: const [basePlayer],
+          playerIndex: 0,
+          drawnCard: const PlayingCard(
+            id: 'plain_h5',
+            suit: CardSuit.heart,
+            rank: CardRank.five,
+          ),
+          rt: rt,
+        );
+        expect(afterPlain[0].roundLimitBonus, 1);
+        rt.drainEvents();
+
+        // Multicolor 8 -> 夺城 (+4) + 绯色之形 (+2) + 黑色幽默 (+2) = +8
+        final afterMulti8 = BlessingEffects.onCardEnteredHand(
+          players: const [basePlayer],
+          playerIndex: 0,
+          drawnCard: const PlayingCard(
+            id: 'multi_s8',
+            suit: CardSuit.spade,
+            rank: CardRank.eight,
+            enchantment: CardEnchantment.multicolor,
+          ),
+          rt: rt,
+        );
+        expect(afterMulti8[0].roundLimitBonus, 8);
+        final events = rt.drainEvents();
+        final feiSe = events.firstWhere(
+          (e) => e.blessingId == BlessingId.feiSeZhiXing,
+        );
+        final heiSe = events.firstWhere(
+          (e) => e.blessingId == BlessingId.heiSeYouMo,
+        );
+        expect(feiSe.seatDeltas.first.limitDelta, 2);
+        expect(heiSe.seatDeltas.first.limitDelta, 2);
+      },
+    );
   });
 }

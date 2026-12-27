@@ -9,6 +9,7 @@ import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../theme/endfield_theme.dart';
+import 'blessing_badge.dart';
 import 'playing_card_widget.dart';
 import 'wushu_icon.dart';
 
@@ -361,6 +362,7 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                   _BlessingsTabView(
                                     player: p,
                                     maxNormal: state.config.maxNormalBlessings,
+                                    isLocalSelf: isLocalSelf,
                                   ),
                                 PlayerInfoTab.hand => _HandTabView(player: p),
                                 PlayerInfoTab.deck => _DeckTabView(
@@ -554,30 +556,46 @@ List<PlayingCard> _collectRoundDeckCards(PlayerState p) {
 // TAB 1: 巫术祝福 (Fixed 4 normal slots + Slotless Extra section)
 // ============================================================================
 class _BlessingsTabView extends StatelessWidget {
-  const _BlessingsTabView({required this.player, required this.maxNormal});
+  const _BlessingsTabView({
+    required this.player,
+    required this.maxNormal,
+    required this.isLocalSelf,
+  });
 
   final PlayerState player;
   final int maxNormal;
+  final bool isLocalSelf;
 
   @override
   Widget build(BuildContext context) {
     final normals = <OwnedBlessing>[];
     final extras = <OwnedBlessing>[];
+    final ownedById = <BlessingId, OwnedBlessing>{};
 
     for (final b in player.blessings) {
+      ownedById[b.id] = b;
       if (BlessingCatalog.byId(b.id).isSlotlessExtra) {
         extras.add(b);
       } else {
         normals.add(b);
       }
     }
+    final ownedIds = ownedById.keys.toSet();
+    final ownedLabel = isLocalSelf ? '已拥有' : '该玩家已拥有';
 
     return ListView(
       children: [
         for (int i = 0; i < maxNormal; i++) ...[
           if (i > 0) const SizedBox(height: 6),
           if (i < normals.length)
-            _blessingSlotCard(normals[i], index: i + 1)
+            _blessingSlotCard(
+              context,
+              normals[i],
+              ownedById: ownedById,
+              ownedIds: ownedIds,
+              ownedLabel: ownedLabel,
+              index: i + 1,
+            )
           else
             _emptyBlessingSlot(i + 1),
         ],
@@ -593,7 +611,14 @@ class _BlessingsTabView extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           for (final ex in extras) ...[
-            _blessingSlotCard(ex, isExtra: true),
+            _blessingSlotCard(
+              context,
+              ex,
+              ownedById: ownedById,
+              ownedIds: ownedIds,
+              ownedLabel: ownedLabel,
+              isExtra: true,
+            ),
             const SizedBox(height: 6),
           ],
         ],
@@ -602,7 +627,11 @@ class _BlessingsTabView extends StatelessWidget {
   }
 
   Widget _blessingSlotCard(
+    BuildContext context,
     OwnedBlessing owned, {
+    required Map<BlessingId, OwnedBlessing> ownedById,
+    required Set<BlessingId> ownedIds,
+    required String ownedLabel,
     int? index,
     bool isExtra = false,
   }) {
@@ -611,102 +640,135 @@ class _BlessingsTabView extends StatelessWidget {
         ? EndfieldColors.yellow
         : EndfieldColors.archetypeColor(def.archetype);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isExtra ? EndfieldColors.dialDark : Colors.white,
-        border: Border(
-          left: BorderSide(color: accent, width: 4),
-          top: BorderSide(color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright),
-          right: BorderSide(color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright),
-          bottom: BorderSide(color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright),
-        ),
+    return GestureDetector(
+      key: ValueKey('player_info_blessing_${def.id.name}'),
+      onTap: () => showBlessingDetailDialog(
+        context,
+        def,
+        owned: owned,
+        ownedById: ownedById,
+        ownedBlessingIds: ownedIds,
+        ownedLabel: ownedLabel,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BlessingIconWidget(
-            id: def.id,
-            size: 38,
-            accentColor: accent,
-            isExtra: isExtra,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isExtra ? EndfieldColors.dialDark : Colors.white,
+          border: Border(
+            left: BorderSide(color: accent, width: 4),
+            top: BorderSide(
+              color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright,
+            ),
+            right: BorderSide(
+              color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright,
+            ),
+            bottom: BorderSide(
+              color: isExtra ? EndfieldColors.ink : EndfieldColors.borderBright,
+            ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (index != null)
-                      Container(
-                        margin: const EdgeInsets.only(right: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                        color: EndfieldColors.bgSubtle,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            BlessingIconWidget(
+              id: def.id,
+              size: 38,
+              accentColor: accent,
+              isExtra: isExtra,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (index != null)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          color: EndfieldColors.bgSubtle,
+                          child: Text(
+                            '0$index',
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: EndfieldColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      Flexible(
                         child: Text(
-                          '0$index',
-                          style: const TextStyle(
-                            fontSize: 9.5,
+                          def.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
                             fontWeight: FontWeight.w900,
-                            color: EndfieldColors.textSecondary,
+                            color: isExtra ? Colors.white : EndfieldColors.ink,
                           ),
                         ),
                       ),
-                    Flexible(
-                      child: Text(
-                        def.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                          color: isExtra ? Colors.white : EndfieldColors.ink,
+                      if (owned.chosenSuit != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          color: EndfieldColors.yellow,
+                          child: Text(
+                            '${owned.chosenSuit!.label}${owned.chosenSuit!.symbol}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: EndfieldColors.ink,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    if (owned.chosenSuit != null) ...[
-                      const SizedBox(width: 6),
+                      ],
+                      const Spacer(),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        color: EndfieldColors.yellow,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        color: isExtra
+                            ? EndfieldColors.yellow
+                            : EndfieldColors.bgSubtle,
                         child: Text(
-                          '${owned.chosenSuit!.label}${owned.chosenSuit!.symbol}',
-                          style: const TextStyle(
-                            fontSize: 10,
+                          isExtra ? '附加 · 不占槽位' : def.archetype.label,
+                          style: TextStyle(
+                            fontSize: 9.5,
                             fontWeight: FontWeight.w900,
-                            color: EndfieldColors.ink,
+                            color: isExtra
+                                ? EndfieldColors.ink
+                                : EndfieldColors.textSecondary,
                           ),
                         ),
                       ),
                     ],
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      color: isExtra ? EndfieldColors.yellow : EndfieldColors.bgSubtle,
-                      child: Text(
-                        isExtra ? '附加 · 不占槽位' : def.archetype.label,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                          color: isExtra ? EndfieldColors.ink : EndfieldColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  def.description,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: isExtra ? EndfieldColors.dialMuted : EndfieldColors.textBody,
-                    height: 1.35,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 3),
+                  Text(
+                    def.description,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isExtra
+                          ? EndfieldColors.dialMuted
+                          : EndfieldColors.textBody,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

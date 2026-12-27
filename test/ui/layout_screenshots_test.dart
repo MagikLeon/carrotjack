@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:carrotjack/engine/catalog/blessing_catalog.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
@@ -17,6 +18,7 @@ import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
 import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
+import 'package:carrotjack/ui/widgets/blessing_badge.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 
@@ -1282,6 +1284,87 @@ void main() {
           state: randomChangeState,
           outputFileName: 'preview_change_modal_random_915x412.png',
         );
+      },
+    );
+
+    testWidgets(
+      'Blessing detail dialog with recommended builds on 915x412 and 800x360',
+      (tester) async {
+        for (final entry in const [
+          (Size(915, 412), 'preview_blessing_detail_915x412.png'),
+          (Size(800, 360), 'preview_blessing_detail_800x360.png'),
+        ]) {
+          final size = entry.$1;
+          final outputFileName = entry.$2;
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            await tester.runAsync(loadPreviewFonts);
+
+            await tester.pumpWidget(
+              RepaintBoundary(
+                key: boundaryKey,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: Scaffold(
+                    body: EndfieldGridBackground(
+                      child: Builder(
+                        builder: (ctx) => Center(
+                          child: EndfieldButton(
+                            label: 'OPEN_DETAIL',
+                            onPressed: () => showBlessingDetailDialog(
+                              ctx,
+                              BlessingCatalog.byId(BlessingId.huaCheYouXing),
+                              ownedBlessingIds: const {
+                                BlessingId.huaCheYouXing,
+                                BlessingId.zhuangDa,
+                                BlessingId.jiQun,
+                              },
+                              ownedLabel: '已拥有',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            await tester.tap(find.text('OPEN_DETAIL'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 260));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Found FlutterError(s) on ${size.width.toInt()}x${size.height.toInt()} ($outputFileName): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: outputFileName,
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
       },
     );
   });
