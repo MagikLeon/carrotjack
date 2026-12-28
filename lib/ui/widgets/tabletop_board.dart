@@ -4131,6 +4131,7 @@ class _CenterScoreNode extends StatelessWidget {
       hand: player.hand,
       pointLimit: limit,
       pointAdjustment: player.roundPointAdjustment,
+      sevenTransgressionCount: player.sevenTransgressionCount,
     );
     final displayedPoints = snap != null
         ? snap.currentPoints

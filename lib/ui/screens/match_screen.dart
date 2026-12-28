@@ -68,6 +68,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       drawPile: human.drawPile,
       pointLimit: human.pointLimit(state.config.defaultPointLimit),
       pointAdjustment: human.roundPointAdjustment,
+      sevenTransgressionCount: human.sevenTransgressionCount,
     );
 
     final phaseStatusText = switch (state.activePlaybackEvent?.timing) {

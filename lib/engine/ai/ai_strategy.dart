@@ -36,12 +36,29 @@ class AiStrategy {
       hand: ai.hand,
       pointLimit: limit,
       pointAdjustment: ai.roundPointAdjustment,
+      sevenTransgressionCount: ai.sevenTransgressionCount,
     );
 
     // Hard stop: exact 三位魔王 already achieved!
     if (ai.hasBlessing(BlessingId.sanWeiMoWang) &&
         ScoreCalculator.isExactThreeDemonKings(ai.hand)) {
       return StandAction(playerId: ai.id);
+    }
+
+    // Greedy draw with 「7的僭越」: push for 4th/5th 7 while locked at 21
+    // when remaining drawPile has >= 75% 7s or <= 1 non-7 (and at least one 7).
+    if (ai.hasBlessing(BlessingId.qiDeJianYue) &&
+        ai.sevenTransgressionCount < 2 &&
+        ai.hand.length >= 3 &&
+        ai.hand.every((c) => c.isSeven) &&
+        score.currentPoints == 21 &&
+        ai.drawPile.isNotEmpty) {
+      final sevenCount = ai.drawPile.where((c) => c.isSeven).length;
+      final nonSevenCount = ai.drawPile.length - sevenCount;
+      if (sevenCount > 0 &&
+          (sevenCount * 4 >= ai.drawPile.length * 3 || nonSevenCount <= 1)) {
+        return DrawCardAction(playerId: ai.id);
+      }
     }
 
     // Hard stop: exact 21 with 7的解放!
@@ -97,7 +114,7 @@ class AiStrategy {
     final margin = limit - score.currentPoints;
     final wantsMoreCardsForSynergy =
         (ai.hasBlessing(BlessingId.zhongHun) && ai.hand.length == 3) ||
-            (ai.hasBlessing(BlessingId.sanWeiMoWang) && ai.hand.length < 3);
+        (ai.hasBlessing(BlessingId.sanWeiMoWang) && ai.hand.length < 3);
 
     // 命结 prevents busting, but resets points to overflow: avoid throwing away
     // a near-limit hand (especially when drawPile is too thin to rebuild).
@@ -131,8 +148,9 @@ class AiStrategy {
         maxAcceptableBustProb += 0.10;
       }
       if (risk.qiDeWanGeSaveProb >= 0.25 && score.currentPoints < 21) {
-        maxAcceptableBustProb +=
-            ai.hasBlessing(BlessingId.qiDeJieFang) ? 0.14 : 0.08;
+        maxAcceptableBustProb += ai.hasBlessing(BlessingId.qiDeJieFang)
+            ? 0.14
+            : 0.08;
       }
       if (risk.baoJunSaveProb >= 0.25) {
         maxAcceptableBustProb += 0.08;
@@ -245,19 +263,21 @@ class AiStrategy {
           hand: ai.hand,
           pointLimit: limit,
           pointAdjustment: ai.roundPointAdjustment,
+          sevenTransgressionCount: ai.sevenTransgressionCount,
         );
-        final keepPreview = BlessingEffects.previewBustOutcome(
+        final keepPreview = BlessingEffects.previewDrawOutcome(
           player: ai,
-          hand: nextHand,
+          card: card,
           defaultPointLimit: state.config.defaultPointLimit,
-          pointAdjustment: ai.roundPointAdjustment,
           includeBustHooks: includeBustHooks,
+          cardAlreadyRevealed: true,
         );
         final discardPreview = BlessingEffects.previewBustOutcome(
           player: ai,
           hand: ai.hand,
           defaultPointLimit: state.config.defaultPointLimit,
           pointAdjustment: ai.roundPointAdjustment,
+          sevenTransgressionCount: ai.sevenTransgressionCount,
           includeBustHooks: includeBustHooks,
         );
 
@@ -304,6 +324,9 @@ class AiStrategy {
             BustPreviewKind.savedByQiDeWanGe => sim.points + 15,
             BustPreviewKind.safe => sim.points,
           };
+          if (sim.sevenTransgressionTriggered) {
+            val += 35;
+          }
           if (!sim.isBusted &&
               ai.hasBlessing(BlessingId.qiDeJieFang) &&
               sim.points == 21) {
@@ -322,7 +345,9 @@ class AiStrategy {
         CardSuit bestSuit = CardSuit.heart;
         int bestCount = -1;
         for (final suit in CardSuit.values) {
-          final count = ai.permanentDeck.where((c) => c.matchesSuit(suit)).length;
+          final count = ai.permanentDeck
+              .where((c) => c.matchesSuit(suit))
+              .length;
           if (count > bestCount) {
             bestCount = count;
             bestSuit = suit;
@@ -408,7 +433,8 @@ class AiStrategy {
     }
 
     final normalFull =
-        ShopGenerator.normalBlessingCount(ai) >= state.config.maxNormalBlessings;
+        ShopGenerator.normalBlessingCount(ai) >=
+        state.config.maxNormalBlessings;
     final prefArch = _preferredArchetype(ai);
 
     // Evaluate all buyable slots
@@ -420,6 +446,14 @@ class AiStrategy {
       if (slot.kind == ShopItemKind.blessing &&
           !slot.isExtraBlessing &&
           normalFull) {
+        continue;
+      }
+      if (slot.kind == ShopItemKind.blessing &&
+          slot.blessingId != null &&
+          ShopGenerator.hasMutualExclusion(
+            slot.blessingId!,
+            ai.blessings.map((b) => b.id),
+          )) {
         continue;
       }
 
@@ -477,7 +511,8 @@ class AiStrategy {
     final counts = <BlessingArchetype, int>{};
     for (final b in ai.blessings) {
       final arch = BlessingCatalog.byId(b.id).archetype;
-      if (arch == BlessingArchetype.utility || arch == BlessingArchetype.extra) {
+      if (arch == BlessingArchetype.utility ||
+          arch == BlessingArchetype.extra) {
         continue;
       }
       counts[arch] = (counts[arch] ?? 0) + 1;
@@ -603,6 +638,34 @@ class AiStrategy {
                 (hasSevenGenerator || sevenCount >= 2));
         if (!canSupportSevenExpansion) {
           base -= 12.0;
+        }
+      }
+
+      // 7的共鸣：7 体系高额结算放大器
+      if (def.id == BlessingId.qiDeGongMing) {
+        final sevenCount = ai.permanentDeck.where((c) => c.isSeven).length;
+        if (prefArch == BlessingArchetype.seven) {
+          base += 3.5;
+        } else if (sevenCount >= 3) {
+          base += 2.5;
+        }
+      }
+
+      // 7的僭越：三七二十一流派觉醒附加终结技
+      if (def.id == BlessingId.qiDeJianYue) {
+        final sevenCount = ai.permanentDeck.where((c) => c.isSeven).length;
+        final sevenBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.seven,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.seven || sevenBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (sevenCount >= 4) {
+            base += 2.0;
+          }
         }
       }
 

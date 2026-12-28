@@ -69,6 +69,7 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
       hand: p.hand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     );
     final isLocalSelf = widget.localPlayerId != null
         ? p.id == widget.localPlayerId

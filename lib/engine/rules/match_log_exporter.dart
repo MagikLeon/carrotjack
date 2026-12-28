@@ -54,6 +54,7 @@ class MatchLogExporter {
         hand: p.hand,
         pointLimit: limit,
         pointAdjustment: p.roundPointAdjustment,
+        sevenTransgressionCount: p.sevenTransgressionCount,
       );
       final isSelf = localPlayerId != null && p.id == localPlayerId;
       final roleTag =

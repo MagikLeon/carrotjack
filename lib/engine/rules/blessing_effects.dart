@@ -90,6 +90,7 @@ class DrawPreviewResult {
     required this.pointLimit,
     required this.outcome,
     this.fuShengTriggered = false,
+    this.sevenTransgressionTriggered = false,
   });
 
   /// Resulting hand points after draw modifiers and any Tier 1/2 rescue.
@@ -105,10 +106,13 @@ class DrawPreviewResult {
   /// rescued later by Tier 2).
   final bool fuShengTriggered;
 
+  /// Whether 「7的僭越」 triggered on this draw to lock points at 21.
+  final bool sevenTransgressionTriggered;
+
   bool get isBusted => outcome == BustPreviewKind.busted;
 }
 
-/// Complete hook implementation for all 55 巫术祝福 + 4 附术, emitting ordered [TriggerEvent]s.
+/// Complete hook implementation for 巫术祝福 + 4 附术, emitting ordered [TriggerEvent]s.
 class BlessingEffects {
   BlessingEffects._();
 
@@ -123,6 +127,7 @@ class BlessingEffects {
       hand: p.hand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     );
     return VisualSeatSnapshot(
       currentPoints: overrideScore ?? score.currentPoints,
@@ -435,9 +440,8 @@ class BlessingEffects {
         cur = cur.copyWith(permanentLimitBonus: cur.permanentLimitBonus + 25);
         break;
       case BlessingId.shouXun:
-        final nonFaces =
-            cur.permanentDeck.where((c) => !c.isFaceCard).toList()
-              ..shuffle(rt.rng);
+        final nonFaces = cur.permanentDeck.where((c) => !c.isFaceCard).toList()
+          ..shuffle(rt.rng);
         final toRemove = nonFaces.take(2).map((c) => c.id).toSet();
         cur = cur.copyWith(
           permanentDeck: cur.permanentDeck
@@ -537,8 +541,9 @@ class BlessingEffects {
       if (!owner.isAlive || !owner.hasBlessing(BlessingId.meiGuiHuiYing)) {
         continue;
       }
-      final numberCards =
-          owner.permanentDeck.where((c) => c.isNumberCard).toList();
+      final numberCards = owner.permanentDeck
+          .where((c) => c.isNumberCard)
+          .toList();
       if (numberCards.isEmpty) continue;
       numberCards.sort((a, b) => b.effectiveValue.compareTo(a.effectiveValue));
       final largest = numberCards.first;
@@ -797,7 +802,7 @@ class BlessingEffects {
   // Place reveal-time interceptors / pre-hand modifiers here (e.g. 附术·回溯).
   // =========================================================================
   static ({List<PlayerState> players, PlayingCard card, bool intercepted})
-      onCardRevealed({
+  onCardRevealed({
     required List<PlayerState> players,
     required int playerIndex,
     required PlayingCard drawnCard,
@@ -846,8 +851,8 @@ class BlessingEffects {
 
   /// Seats a previously revealed 「附术·回溯」 card into [playerIndex]'s hand
   /// after the player chooses to keep it. On-draw blessings already ran during
-  /// [onCardRevealed], so only hand entry (scoring + 裁军), 3-tier bust hooks,
-  /// and 15-card hand-limit auto-stand run here.
+  /// [onCardRevealed], so only hand entry (scoring + 裁军), 「7的僭越」,
+  /// 3-tier bust hooks, and 15-card hand-limit auto-stand run here.
   static List<PlayerState> completeRetrospectKeep({
     required List<PlayerState> players,
     required int playerIndex,
@@ -856,11 +861,20 @@ class BlessingEffects {
   }) {
     final all = [...players];
     var p = all[playerIndex];
-    p = _enterHandAndEmitDraw(
-      p,
-      drawnCard,
-      rt,
-      drawSourceSubtitle: '回溯保留落座',
+    final previousHand = p.hand;
+    final preDrawPoints = ScoreCalculator.evaluate(
+      hand: previousHand,
+      pointLimit: p.pointLimit(rt.config.defaultPointLimit),
+      pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
+    ).currentPoints;
+    p = _enterHandAndEmitDraw(p, drawnCard, rt, drawSourceSubtitle: '回溯保留落座');
+    p = _applySevenTransgressionIfEligible(
+      player: p,
+      drawnCard: drawnCard,
+      previousHand: previousHand,
+      preDrawPoints: preDrawPoints,
+      rt: rt,
     );
     p = _evaluateBustHooks(p, rt);
     if (!p.busted &&
@@ -920,6 +934,12 @@ class BlessingEffects {
     var p = all[playerIndex];
     final previousHand = p.hand;
     final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
+    final preDrawPoints = ScoreCalculator.evaluate(
+      hand: previousHand,
+      pointLimit: p.pointLimit(rt.config.defaultPointLimit),
+      pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
+    ).currentPoints;
     final rawEnchantment = drawnCard.enchantment;
 
     // Sub-stage 1: Enter hand, apply 裁军, emit cardDraw point delta
@@ -932,15 +952,26 @@ class BlessingEffects {
 
     // Sub-stage 3: On-draw blessings (may modify all players via 忌惮)
     all[playerIndex] = p;
-    final afterBlessings = _applyOnDrawBlessings(
+    final blessingRes = _applyOnDrawBlessings(
       players: all,
       playerIndex: playerIndex,
       drawnCard: card,
       previousHand: previousHand,
       previousLastCard: previousLastCard,
       rt: rt,
-    ).players;
+    );
+    final afterBlessings = blessingRes.players;
+    final resolvedCard = blessingRes.card;
     p = afterBlessings[playerIndex];
+
+    // Sub-stage 3.5: 「7的僭越」 draw-time transgression (post-换血, pre-bust)
+    p = _applySevenTransgressionIfEligible(
+      player: p,
+      drawnCard: resolvedCard,
+      previousHand: previousHand,
+      preDrawPoints: preDrawPoints,
+      rt: rt,
+    );
 
     // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
     p = _evaluateBustHooks(p, rt);
@@ -971,6 +1002,7 @@ class BlessingEffects {
       hand: p.hand,
       pointLimit: prevLimit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     ).currentPoints;
 
     var nextHand = [...p.hand, drawnCard];
@@ -986,6 +1018,7 @@ class BlessingEffects {
       hand: p.hand,
       pointLimit: prevLimit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     ).currentPoints;
     final rawDrawDelta = afterDrawScore - prevScore;
 
@@ -1049,7 +1082,11 @@ class BlessingEffects {
       final prevGold = p.gold;
       p = addGold(p, 5, reason: '附术·黄金');
       card = card.copyWith(clearEnchantment: true);
-      p = _mutateCardById(p, card.id, (c) => c.copyWith(clearEnchantment: true));
+      p = _mutateCardById(
+        p,
+        card.id,
+        (c) => c.copyWith(clearEnchantment: true),
+      );
       final gained = p.gold - prevGold;
       _emitPlayerEvent(
         rt: rt,
@@ -1071,7 +1108,11 @@ class BlessingEffects {
       p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 3);
       p = _appendLog(p, '附术·王国：本轮上限 +3');
       card = card.copyWith(clearEnchantment: true);
-      p = _mutateCardById(p, card.id, (c) => c.copyWith(clearEnchantment: true));
+      p = _mutateCardById(
+        p,
+        card.id,
+        (c) => c.copyWith(clearEnchantment: true),
+      );
       _emitPlayerEvent(
         rt: rt,
         player: p,
@@ -1234,13 +1275,7 @@ class BlessingEffects {
         ],
         overrideBusted: false,
       );
-      p = gainCard(
-        p,
-        tempThree,
-        rt,
-        intoDrawPileOnly: true,
-        emitEvents: true,
-      );
+      p = gainCard(p, tempThree, rt, intoDrawPileOnly: true, emitEvents: true);
     }
 
     // 6. 双生子：抽到手牌已有相同点数 -> 额外点数 +1；否则本轮上限 +1
@@ -1299,10 +1334,7 @@ class BlessingEffects {
         sourceSubtitle: '巫术祝福效果触发',
         blessingId: BlessingId.geLiYa,
         effects: const [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.scoreUp,
-            label: '当前点数 +10',
-          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +10'),
         ],
         scoreDelta: 10,
         overrideBusted: false,
@@ -1520,7 +1552,8 @@ class BlessingEffects {
 
     // 15. 绯色之形：红桃 -> 本轮上限 +1；方片 -> 本轮上限 +1（多彩牌两项同时触发 -> +2）
     if (p.hasBlessing(BlessingId.feiSeZhiXing)) {
-      final delta = (card.matchesSuit(CardSuit.heart) ? 1 : 0) +
+      final delta =
+          (card.matchesSuit(CardSuit.heart) ? 1 : 0) +
           (card.matchesSuit(CardSuit.diamond) ? 1 : 0);
       if (delta > 0) {
         p = p.copyWith(roundLimitBonus: p.roundLimitBonus + delta);
@@ -1546,7 +1579,8 @@ class BlessingEffects {
 
     // 16. 黑色幽默：黑桃 -> 本轮上限 +1；梅花 -> 本轮上限 +1（多彩牌两项同时触发 -> +2）
     if (p.hasBlessing(BlessingId.heiSeYouMo)) {
-      final delta = (card.matchesSuit(CardSuit.spade) ? 1 : 0) +
+      final delta =
+          (card.matchesSuit(CardSuit.spade) ? 1 : 0) +
           (card.matchesSuit(CardSuit.club) ? 1 : 0);
       if (delta > 0) {
         p = p.copyWith(roundLimitBonus: p.roundLimitBonus + delta);
@@ -1656,6 +1690,60 @@ class BlessingEffects {
     return (players: all, card: card);
   }
 
+  /// Shared eligibility predicate for 「7的僭越」 draw-time transgression.
+  /// Unaffected by point-limit changes (e.g. 「忌惮」).
+  static bool canTriggerSevenTransgression({
+    required PlayerState player,
+    required PlayingCard card,
+    required List<PlayingCard> previousHand,
+    required int preDrawPoints,
+  }) {
+    return player.hasBlessing(BlessingId.qiDeJianYue) &&
+        player.sevenTransgressionCount < 2 &&
+        card.isSeven &&
+        previousHand.length >= 3 &&
+        previousHand.every((c) => c.isSeven) &&
+        preDrawPoints == 21;
+  }
+
+  /// Applies 「7的僭越」 after card entry & 「换血」, before [_evaluateBustHooks].
+  static PlayerState _applySevenTransgressionIfEligible({
+    required PlayerState player,
+    required PlayingCard drawnCard,
+    required List<PlayingCard> previousHand,
+    required int preDrawPoints,
+    required BlessingRuntime rt,
+  }) {
+    if (!canTriggerSevenTransgression(
+      player: player,
+      card: drawnCard,
+      previousHand: previousHand,
+      preDrawPoints: preDrawPoints,
+    )) {
+      return player;
+    }
+
+    final nextCount = player.sevenTransgressionCount + 1;
+    final label = nextCount == 1 ? '四七也是二十一！点数锁定 21' : '五七还是二十一！点数锁定 21';
+    var cur = player.copyWith(sevenTransgressionCount: nextCount);
+    cur = _appendLog(cur, '7的僭越：$label');
+    _emitPlayerEvent(
+      rt: rt,
+      player: cur,
+      timing: TriggerTiming.drawEffect,
+      sourceName: '7的僭越',
+      sourceSubtitle: '附加祝福效果触发',
+      blessingId: BlessingId.qiDeJianYue,
+      effects: [
+        TriggerEffectItem(icon: TriggerEffectIcon.scoreSet, label: label),
+      ],
+      scoreBadgeText: '→21',
+      overrideScore: 21,
+      overrideBusted: false,
+    );
+    return cur;
+  }
+
   /// Sub-stage 4 of [onCardEnteredHand]: 3-tier bust evaluation with an irreversible
   /// bust lock at Tier 3 (so later limit buffs like 「忌惮」 never un-bust locked seats):
   /// - Tier 1 (数值修正层): adjusts limit/stats and re-evaluates score; specific before general (暴君 -> 复生).
@@ -1668,6 +1756,7 @@ class BlessingEffects {
       hand: cur.hand,
       pointLimit: limit,
       pointAdjustment: cur.roundPointAdjustment,
+      sevenTransgressionCount: cur.sevenTransgressionCount,
     );
 
     if (!score.isBusted) return cur;
@@ -1688,6 +1777,7 @@ class BlessingEffects {
         hand: cur.hand,
         pointLimit: limit,
         pointAdjustment: cur.roundPointAdjustment,
+        sevenTransgressionCount: cur.sevenTransgressionCount,
       );
       _emitPlayerEvent(
         rt: rt,
@@ -1725,6 +1815,7 @@ class BlessingEffects {
         hand: cur.hand,
         pointLimit: limit,
         pointAdjustment: cur.roundPointAdjustment,
+        sevenTransgressionCount: cur.sevenTransgressionCount,
       );
       _emitPlayerEvent(
         rt: rt,
@@ -1773,10 +1864,10 @@ class BlessingEffects {
         mutateHand: false,
       );
       cur = transformRes.player;
-      final transformLabel = transformRes.before != null &&
-              transformRes.after != null
+      final transformLabel =
+          transformRes.before != null && transformRes.after != null
           ? '牌库 ${transformRes.before!.suit.symbol}${transformRes.before!.displayLabel} 变为 ${transformRes.after!.suit.symbol}7'
-              '${transformRes.deferredToNextRound ? '（下轮生效）' : ''}'
+                '${transformRes.deferredToNextRound ? '（下轮生效）' : ''}'
           : '牌库随机 1 张牌点数变为 7';
       final deltaText = delta >= 0 ? '+$delta' : '$delta';
       cur = _appendLog(
@@ -1871,6 +1962,7 @@ class BlessingEffects {
     required int defaultPointLimit,
     required int pointAdjustment,
     int extraLimitDelta = 0,
+    int sevenTransgressionCount = 0,
     bool includeBustHooks = true,
   }) {
     var rawLimit =
@@ -1883,6 +1975,7 @@ class BlessingEffects {
       hand: hand,
       pointLimit: limit,
       pointAdjustment: pointAdjustment,
+      sevenTransgressionCount: sevenTransgressionCount,
     );
 
     if (!score.isBusted) {
@@ -1911,6 +2004,7 @@ class BlessingEffects {
         hand: hand,
         pointLimit: limit,
         pointAdjustment: pointAdjustment,
+        sevenTransgressionCount: sevenTransgressionCount,
       );
       if (!score.isBusted) {
         return DrawPreviewResult(
@@ -1932,6 +2026,7 @@ class BlessingEffects {
         hand: hand,
         pointLimit: limit,
         pointAdjustment: pointAdjustment,
+        sevenTransgressionCount: sevenTransgressionCount,
       );
       if (!score.isBusted) {
         return DrawPreviewResult(
@@ -1979,28 +2074,41 @@ class BlessingEffects {
   /// Pure, side-effect-free simulation of drawing [card] into [player]'s hand:
   /// applies deterministic draw-time limit/point modifiers (`裁军`, `王国`, `换血`,
   /// `忌惮`, `双生子`, `歌利亚`, `虚张声势`, `夺城`, `列王`, `壮大`, `绯色之形`,
-  /// `黑色幽默`) and then evaluates [previewBustOutcome].
+  /// `黑色幽默`), then simulates `7的僭越` and evaluates [previewBustOutcome].
+  ///
+  /// Set [cardAlreadyRevealed] to `true` when previewing a 「附术·回溯」 keep
+  /// decision whose on-draw blessings (including 「换血」) already ran during
+  /// [onCardRevealed], so those modifiers are not applied twice.
   static DrawPreviewResult previewDrawOutcome({
     required PlayerState player,
     required PlayingCard card,
     required int defaultPointLimit,
     bool includeBustHooks = true,
+    bool cardAlreadyRevealed = false,
   }) {
     final previousHand = player.hand;
+    final preDrawPoints = ScoreCalculator.evaluate(
+      hand: previousHand,
+      pointLimit: player.pointLimit(defaultPointLimit),
+      pointAdjustment: player.roundPointAdjustment,
+      sevenTransgressionCount: player.sevenTransgressionCount,
+    ).currentPoints;
     var simCard = card;
     int extraLimitDelta = 0;
     int extraPointAdj = 0;
 
-    // 附术·王国：本轮上限 +3
-    if (simCard.enchantment == CardEnchantment.kingdom) {
-      extraLimitDelta += 3;
-    }
+    if (!cardAlreadyRevealed) {
+      // 附术·王国：本轮上限 +3
+      if (simCard.enchantment == CardEnchantment.kingdom) {
+        extraLimitDelta += 3;
+      }
 
-    // 换血：≥5 的数字牌点数 -1（早于夺城判定与最终点数计算）
-    if (player.hasBlessing(BlessingId.huanXue) &&
-        simCard.isNumberCard &&
-        simCard.effectiveValue >= 5) {
-      simCard = simCard.shiftNumberValue(-1);
+      // 换血：≥5 的数字牌点数 -1（早于夺城、7的僭越判定与最终点数计算）
+      if (player.hasBlessing(BlessingId.huanXue) &&
+          simCard.isNumberCard &&
+          simCard.effectiveValue >= 5) {
+        simCard = simCard.shiftNumberValue(-1);
+      }
     }
 
     // 入牌 + 裁军（手牌上限 3，超 3 丢弃第 1 张）
@@ -2009,68 +2117,89 @@ class BlessingEffects {
       simHand = simHand.sublist(1);
     }
 
-    // 忌惮：本轮上限 +2
-    if (player.hasBlessing(BlessingId.jiDan)) {
-      extraLimitDelta += 2;
+    if (!cardAlreadyRevealed) {
+      // 忌惮：本轮上限 +2
+      if (player.hasBlessing(BlessingId.jiDan)) {
+        extraLimitDelta += 2;
+      }
+
+      // 双生子：未抽到已有相同点数 -> 本轮上限 +1
+      if (player.hasBlessing(BlessingId.shuangShengZi) &&
+          !previousHand.any((c) => c.rank == simCard.rank)) {
+        extraLimitDelta += 1;
+      }
+
+      // 歌利亚：数字牌点数 +10
+      if (player.hasBlessing(BlessingId.geLiYa) && simCard.isNumberCard) {
+        extraPointAdj += 10;
+      }
+
+      // 虚张声势：抽牌时本轮上限 -5
+      if (player.hasBlessing(BlessingId.xuZhangShengShi)) {
+        extraLimitDelta -= 5;
+      }
+
+      // 夺城：数字牌且点数 ≥8 -> 本轮上限 +4
+      if (player.hasBlessing(BlessingId.duoCheng) &&
+          simCard.isNumberCard &&
+          simCard.effectiveValue >= 8) {
+        extraLimitDelta += 4;
+      }
+
+      // 列王：手牌只有肖像牌（每轮限 3 次）-> 本轮上限 +3
+      if (player.hasBlessing(BlessingId.lieWang) &&
+          player.lieWangTriggersThisRound < 3 &&
+          simHand.isNotEmpty &&
+          simHand.every((c) => c.isFaceCard)) {
+        extraLimitDelta += 3;
+      }
+
+      // “壮大”：抽到选定花色 -> 本轮上限 +1
+      final zhuangDa = player.getBlessing(BlessingId.zhuangDa);
+      if (zhuangDa?.chosenSuit != null &&
+          simCard.matchesSuit(zhuangDa!.chosenSuit!)) {
+        extraLimitDelta += 1;
+      }
+
+      // 绯色之形：红桃 +1；方片 +1（多彩 +2）
+      if (player.hasBlessing(BlessingId.feiSeZhiXing)) {
+        if (simCard.matchesSuit(CardSuit.heart)) extraLimitDelta += 1;
+        if (simCard.matchesSuit(CardSuit.diamond)) extraLimitDelta += 1;
+      }
+
+      // 黑色幽默：黑桃 +1；梅花 +1（多彩 +2）
+      if (player.hasBlessing(BlessingId.heiSeYouMo)) {
+        if (simCard.matchesSuit(CardSuit.spade)) extraLimitDelta += 1;
+        if (simCard.matchesSuit(CardSuit.club)) extraLimitDelta += 1;
+      }
     }
 
-    // 双生子：未抽到已有相同点数 -> 本轮上限 +1
-    if (player.hasBlessing(BlessingId.shuangShengZi) &&
-        !previousHand.any((c) => c.rank == simCard.rank)) {
-      extraLimitDelta += 1;
-    }
+    // 7的僭越（位于换血之后、爆牌判定之前）
+    final sevenTransgressionTriggered = canTriggerSevenTransgression(
+      player: player,
+      card: simCard,
+      previousHand: previousHand,
+      preDrawPoints: preDrawPoints,
+    );
+    final nextTransgressionCount =
+        player.sevenTransgressionCount + (sevenTransgressionTriggered ? 1 : 0);
 
-    // 歌利亚：数字牌点数 +10
-    if (player.hasBlessing(BlessingId.geLiYa) && simCard.isNumberCard) {
-      extraPointAdj += 10;
-    }
-
-    // 虚张声势：抽牌时本轮上限 -5
-    if (player.hasBlessing(BlessingId.xuZhangShengShi)) {
-      extraLimitDelta -= 5;
-    }
-
-    // 夺城：数字牌且点数 ≥8 -> 本轮上限 +4
-    if (player.hasBlessing(BlessingId.duoCheng) &&
-        simCard.isNumberCard &&
-        simCard.effectiveValue >= 8) {
-      extraLimitDelta += 4;
-    }
-
-    // 列王：手牌只有肖像牌（每轮限 3 次）-> 本轮上限 +3
-    if (player.hasBlessing(BlessingId.lieWang) &&
-        player.lieWangTriggersThisRound < 3 &&
-        simHand.isNotEmpty &&
-        simHand.every((c) => c.isFaceCard)) {
-      extraLimitDelta += 3;
-    }
-
-    // “壮大”：抽到选定花色 -> 本轮上限 +1
-    final zhuangDa = player.getBlessing(BlessingId.zhuangDa);
-    if (zhuangDa?.chosenSuit != null &&
-        simCard.matchesSuit(zhuangDa!.chosenSuit!)) {
-      extraLimitDelta += 1;
-    }
-
-    // 绯色之形：红桃 +1；方片 +1（多彩 +2）
-    if (player.hasBlessing(BlessingId.feiSeZhiXing)) {
-      if (simCard.matchesSuit(CardSuit.heart)) extraLimitDelta += 1;
-      if (simCard.matchesSuit(CardSuit.diamond)) extraLimitDelta += 1;
-    }
-
-    // 黑色幽默：黑桃 +1；梅花 +1（多彩 +2）
-    if (player.hasBlessing(BlessingId.heiSeYouMo)) {
-      if (simCard.matchesSuit(CardSuit.spade)) extraLimitDelta += 1;
-      if (simCard.matchesSuit(CardSuit.club)) extraLimitDelta += 1;
-    }
-
-    return previewBustOutcome(
+    final res = previewBustOutcome(
       player: player,
       hand: simHand,
       defaultPointLimit: defaultPointLimit,
       pointAdjustment: player.roundPointAdjustment + extraPointAdj,
       extraLimitDelta: extraLimitDelta,
+      sevenTransgressionCount: nextTransgressionCount,
       includeBustHooks: includeBustHooks,
+    );
+    if (!sevenTransgressionTriggered) return res;
+    return DrawPreviewResult(
+      points: res.points,
+      pointLimit: res.pointLimit,
+      outcome: res.outcome,
+      fuShengTriggered: res.fuShengTriggered,
+      sevenTransgressionTriggered: true,
     );
   }
 
@@ -2101,13 +2230,15 @@ class BlessingEffects {
     int extraPoints,
     int finalPoints,
     List<PlayingCard> settledHand,
-  }) onSettlePlayer(PlayerState p, BlessingRuntime rt) {
+  })
+  onSettlePlayer(PlayerState p, BlessingRuntime rt) {
     final initialHand = List<PlayingCard>.unmodifiable(p.hand);
     final limit = p.pointLimit(rt.config.defaultPointLimit);
     final score = ScoreCalculator.evaluate(
       hand: initialHand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     );
 
     final initialBasePoints = p.busted ? 0 : score.currentPoints;
@@ -2162,7 +2293,8 @@ class BlessingEffects {
     List<PlayingCard> settledHand,
     int basePoints,
     bool qiDePengZhangDeleted,
-  }) _applySettlementHandMutations({
+  })
+  _applySettlementHandMutations({
     required PlayerState player,
     required List<PlayingCard> initialHand,
     required int limit,
@@ -2179,8 +2311,10 @@ class BlessingEffects {
         activeHand.isNotEmpty &&
         !activeHand.every((c) => c.isSeven)) {
       qiDePengZhangDeleted = true;
-      final nonSevenList =
-          activeHand.where((c) => !c.isSeven).map((c) => c.id).toList();
+      final nonSevenList = activeHand
+          .where((c) => !c.isSeven)
+          .map((c) => c.id)
+          .toList();
       final nonSevenIds = nonSevenList.toSet();
       final remainingHand = List<PlayingCard>.unmodifiable(
         activeHand.where((c) => c.isSeven),
@@ -2198,6 +2332,7 @@ class BlessingEffects {
           hand: remainingHand,
           pointLimit: limit,
           pointAdjustment: cur.roundPointAdjustment,
+          sevenTransgressionCount: cur.sevenTransgressionCount,
         );
         resolvedBase = max(0, nextScore.currentPoints);
         final delta = resolvedBase - prevBase;
@@ -2280,10 +2415,7 @@ class BlessingEffects {
             icon: TriggerEffectIcon.scoreSet,
             label: '当前点数变为 66',
           ),
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.hp,
-            label: '恢复 2 萝卜点',
-          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.hp, label: '恢复 2 萝卜点'),
         ],
         scoreBadgeText: '→66',
         overrideScore: resolvedBase,
@@ -2317,6 +2449,62 @@ class BlessingEffects {
             ),
         ],
         scoreBadgeText: '×2',
+        overrideScore: resolvedBase,
+      );
+    }
+
+    // 1.2a 7的共鸣：手牌有 ≥ 3 张 7 -> 全部牌（手牌 + 抽牌堆 + 弃牌堆）每有 1 张 7，本轮额外点数 +2（排在 7的解放 后，不翻倍；爆牌跳过）
+    if (!cur.busted && cur.hasBlessing(BlessingId.qiDeGongMing)) {
+      final handSevens = initialHand.where((c) => c.isSeven).length;
+      if (handSevens >= 3) {
+        final totalSevens =
+            handSevens +
+            cur.drawPile.where((c) => c.isSeven).length +
+            cur.discardedThisRound.where((c) => c.isSeven).length;
+        final bonus = totalSevens * 2;
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        cur = _appendLog(cur, '7的共鸣：全部牌共 $totalSevens 张 7，本轮额外点数 +$bonus');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '7的共鸣',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDeGongMing,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '共 $totalSevens 张 7，本轮额外点数 +$bonus',
+            ),
+          ],
+          extraDelta: bonus,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.2b 7的僭越：未爆牌结算时，每次触发额外使本轮额外点数 +14（+14 / +28）
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.qiDeJianYue) &&
+        cur.sevenTransgressionCount > 0) {
+      final count = cur.sevenTransgressionCount;
+      final bonus = count * 14;
+      cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+      cur = _appendLog(cur, '7的僭越：不管三七二十一！本轮触发 $count 次，本轮额外点数 +$bonus');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '7的僭越',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.qiDeJianYue,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '不管三七二十一！本轮额外点数 +$bonus',
+          ),
+        ],
+        extraDelta: bonus,
         overrideScore: resolvedBase,
       );
     }
@@ -2395,11 +2583,7 @@ class BlessingEffects {
       if (!cur.busted) {
         cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 3);
       }
-      cur = addGold(
-        cur,
-        3,
-        reason: cur.busted ? '联姻' : '联姻：额外 +3 点',
-      );
+      cur = addGold(cur, 3, reason: cur.busted ? '联姻' : '联姻：额外 +3 点');
       final gainedGold = cur.gold - prevGold;
       final effects = <TriggerEffectItem>[
         if (!cur.busted)
@@ -2461,11 +2645,7 @@ class BlessingEffects {
       if (!cur.busted) {
         cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 6);
       }
-      cur = addGold(
-        cur,
-        4,
-        reason: cur.busted ? '集群' : '集群：同花手牌额外 +6 点',
-      );
+      cur = addGold(cur, 4, reason: cur.busted ? '集群' : '集群：同花手牌额外 +6 点');
       final gainedGold = cur.gold - prevGold;
       final effects = <TriggerEffectItem>[
         if (!cur.busted)
@@ -2644,8 +2824,7 @@ class BlessingEffects {
     // 2.5 联姻（<2 肖像分支）：随机将牌库 1 张牌变为随机肖像牌
     if (cur.hasBlessing(BlessingId.lianYin) &&
         initialHand.where((c) => c.isFaceCard).length < 2) {
-      final nonFaces =
-          cur.permanentDeck.where((c) => !c.isFaceCard).toList();
+      final nonFaces = cur.permanentDeck.where((c) => !c.isFaceCard).toList();
       final pool = nonFaces.isNotEmpty ? nonFaces : cur.permanentDeck;
       if (pool.isNotEmpty) {
         final picked = pool[rt.rng.nextInt(pool.length)];
@@ -2667,10 +2846,7 @@ class BlessingEffects {
           sourceSubtitle: '结算祝福效果触发',
           blessingId: BlessingId.lianYin,
           effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.card,
-              label: changeText,
-            ),
+            TriggerEffectItem(icon: TriggerEffectIcon.card, label: changeText),
           ],
           overrideScore: basePoints,
         );
@@ -2888,11 +3064,7 @@ class BlessingEffects {
       cur = _triggerShiFuZhe(cur, rt);
     }
     if (cur.hasBlessing(BlessingId.qiDeZhiZhuo)) {
-      final res = _transformRandomDeckCardToSeven(
-        cur,
-        rt,
-        mutateHand: false,
-      );
+      final res = _transformRandomDeckCardToSeven(cur, rt, mutateHand: false);
       cur = res.player;
       final detail = res.before != null && res.after != null
           ? '${res.before!.suit.symbol}${res.before!.displayLabel} → ${res.after!.suit.symbol}7'
@@ -2922,8 +3094,9 @@ class BlessingEffects {
   static PlayerState onShopPurchase(PlayerState p, BlessingRuntime rt) {
     if (!p.hasBlessing(BlessingId.xiaoFeiZhuYi)) return p;
     if (rt.rng.nextBool()) {
-      final updated =
-          p.copyWith(permanentExtraPoints: p.permanentExtraPoints + 1);
+      final updated = p.copyWith(
+        permanentExtraPoints: p.permanentExtraPoints + 1,
+      );
       return _appendLog(updated, '消费主义触发：永久额外点数 +1');
     }
     return p;
@@ -2964,8 +3137,9 @@ class BlessingEffects {
     BlessingRuntime rt,
   ) {
     var cur = p.copyWith(permanentLimitBonus: p.permanentLimitBonus + 1);
-    final candidates =
-        cur.permanentDeck.where((c) => !c.matchesSuit(suit)).toList();
+    final candidates = cur.permanentDeck
+        .where((c) => !c.matchesSuit(suit))
+        .toList();
     final pool = candidates.isNotEmpty ? candidates : cur.permanentDeck;
     if (pool.isNotEmpty) {
       final target = pool[rt.rng.nextInt(pool.length)];
@@ -2983,7 +3157,8 @@ class BlessingEffects {
     PlayingCard? before,
     PlayingCard? after,
     bool deferredToNextRound,
-  }) _transformRandomDeckCardToSeven(
+  })
+  _transformRandomDeckCardToSeven(
     PlayerState p,
     BlessingRuntime rt, {
     bool excludeHandFirst = false,
@@ -3024,12 +3199,7 @@ class BlessingEffects {
       pool = nonSevens.isNotEmpty ? nonSevens : p.permanentDeck;
     }
     if (pool.isEmpty) {
-      return (
-        player: p,
-        before: null,
-        after: null,
-        deferredToNextRound: false,
-      );
+      return (player: p, before: null, after: null, deferredToNextRound: false);
     }
     final picked = pool[rt.rng.nextInt(pool.length)];
     final transformed = picked.copyWith(
@@ -3057,8 +3227,9 @@ class BlessingEffects {
     BlessingRuntime rt,
     String sourceName,
   ) {
-    final unenchanted =
-        p.permanentDeck.where((c) => c.enchantment != ench).toList();
+    final unenchanted = p.permanentDeck
+        .where((c) => c.enchantment != ench)
+        .toList();
     final pool = unenchanted.isNotEmpty ? unenchanted : p.permanentDeck;
     if (pool.isEmpty) return p;
     final picked = pool[rt.rng.nextInt(pool.length)];

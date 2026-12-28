@@ -7,6 +7,7 @@ import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../../engine/models/shop_model.dart';
+import '../../engine/rules/blessing_effects.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
@@ -53,10 +54,7 @@ class InteractionOverlay extends StatelessWidget {
       alignment: Alignment.center,
       padding: EdgeInsets.symmetric(horizontal: 18 * s, vertical: 12 * s),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: maxW,
-          maxHeight: maxH,
-        ),
+        constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
         child: Container(
           decoration: const BoxDecoration(
             color: EndfieldColors.bgPanelLight,
@@ -146,21 +144,26 @@ class InteractionOverlay extends StatelessWidget {
         final limit = player.pointLimit(gameState.config.defaultPointLimit);
         final caiJunDrop =
             player.hasBlessing(BlessingId.caiJun) && player.hand.length >= 3
-                ? player.hand.first
-                : null;
-        final keepHand = caiJunDrop != null
-            ? [...player.hand.sublist(1), card]
-            : [...player.hand, card];
-        final sim = ScoreCalculator.evaluate(
-          hand: keepHand,
-          pointLimit: limit,
-          pointAdjustment: player.roundPointAdjustment,
+            ? player.hand.first
+            : null;
+        final keepPreview = BlessingEffects.previewDrawOutcome(
+          player: player,
+          card: card,
+          defaultPointLimit: gameState.config.defaultPointLimit,
+          includeBustHooks: false,
+          cardAlreadyRevealed: true,
         );
         final discardSim = ScoreCalculator.evaluate(
           hand: player.hand,
           pointLimit: limit,
           pointAdjustment: player.roundPointAdjustment,
+          sevenTransgressionCount: player.sevenTransgressionCount,
         );
+        final keepPreviewText = keepPreview.isBusted
+            ? '若保留：点数变为 ${keepPreview.points} / $limit（将触发爆牌！）'
+            : keepPreview.sevenTransgressionTriggered
+            ? '若保留：点数变为 ${keepPreview.points} / $limit（触发 7的僭越）'
+            : '若保留：点数变为 ${keepPreview.points} / $limit';
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -171,13 +174,11 @@ class InteractionOverlay extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  sim.isBusted
-                      ? '若保留：点数变为 ${sim.currentPoints} / $limit（将触发爆牌！）'
-                      : '若保留：点数变为 ${sim.currentPoints} / $limit',
+                  keepPreviewText,
                   style: TextStyle(
                     fontSize: 13 * s,
                     fontWeight: FontWeight.w900,
-                    color: sim.isBusted
+                    color: keepPreview.isBusted
                         ? EndfieldColors.magenta
                         : EndfieldColors.emerald,
                   ),
@@ -212,7 +213,8 @@ class InteractionOverlay extends StatelessWidget {
                       icon: Icons.check,
                       backgroundColor: EndfieldColors.yellow,
                       foregroundColor: EndfieldColors.ink,
-                      onPressed: () => controller.resolveRetrospect(discard: false),
+                      onPressed: () =>
+                          controller.resolveRetrospect(discard: false),
                     ),
                     SizedBox(width: 12 * s),
                     EndfieldButton(
@@ -220,7 +222,8 @@ class InteractionOverlay extends StatelessWidget {
                       icon: Icons.undo,
                       backgroundColor: EndfieldColors.dialDark,
                       foregroundColor: Colors.white,
-                      onPressed: () => controller.resolveRetrospect(discard: true),
+                      onPressed: () =>
+                          controller.resolveRetrospect(discard: true),
                     ),
                   ],
                 ),
@@ -386,7 +389,8 @@ class _SimultaneousChangeBody extends StatefulWidget {
   final double scale;
 
   @override
-  State<_SimultaneousChangeBody> createState() => _SimultaneousChangeBodyState();
+  State<_SimultaneousChangeBody> createState() =>
+      _SimultaneousChangeBodyState();
 }
 
 class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
@@ -416,8 +420,12 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
         s: widget.player.permanentDeck.where((c) => c.matchesSuit(s)).length,
     };
 
-    final selectedOption = options.where((o) => o.id == _selectedOptionId).firstOrNull;
-    final selectedCard = cards.where((c) => c.id == _selectedCardId).firstOrNull;
+    final selectedOption = options
+        .where((o) => o.id == _selectedOptionId)
+        .firstOrNull;
+    final selectedCard = cards
+        .where((c) => c.id == _selectedCardId)
+        .firstOrNull;
     final canConfirm = selectedOption != null && selectedCard != null;
 
     return Row(
@@ -441,7 +449,8 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
               Expanded(
                 child: ListView.separated(
                   itemCount: options.length,
-                  separatorBuilder: (_, _) => SizedBox(height: 6 * widget.scale),
+                  separatorBuilder: (_, _) =>
+                      SizedBox(height: 6 * widget.scale),
                   itemBuilder: (_, idx) {
                     final opt = options[idx];
                     final active = opt.id == _selectedOptionId;
@@ -456,8 +465,8 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                         decoration: BoxDecoration(
                           color: active
                               ? (isDelete
-                                  ? EndfieldColors.magenta
-                                  : EndfieldColors.yellow)
+                                    ? EndfieldColors.magenta
+                                    : EndfieldColors.yellow)
                               : Colors.white,
                           border: Border.all(
                             color: active
@@ -472,10 +481,12 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                               option: opt,
                               size: 20 * widget.scale,
                               color: active
-                                  ? (isDelete ? Colors.white : EndfieldColors.ink)
+                                  ? (isDelete
+                                        ? Colors.white
+                                        : EndfieldColors.ink)
                                   : (isDelete
-                                      ? EndfieldColors.magenta
-                                      : EndfieldColors.ink),
+                                        ? EndfieldColors.magenta
+                                        : EndfieldColors.ink),
                             ),
                             SizedBox(width: 8 * widget.scale),
                             Expanded(
@@ -486,8 +497,8 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                                   fontWeight: FontWeight.w900,
                                   color: active
                                       ? (isDelete
-                                          ? Colors.white
-                                          : EndfieldColors.ink)
+                                            ? Colors.white
+                                            : EndfieldColors.ink)
                                       : EndfieldColors.ink,
                                 ),
                               ),
@@ -544,7 +555,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w900,
-                        color: s.isRed ? EndfieldColors.magenta : EndfieldColors.ink,
+                        color: s.isRed
+                            ? EndfieldColors.magenta
+                            : EndfieldColors.ink,
                       ),
                     ),
                   ],
@@ -554,7 +567,10 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
               Expanded(
                 child: Container(
                   color: EndfieldColors.bgCanvas,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -563,7 +579,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                         children: [
                           for (final c in topRow)
                             Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 5),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                              ),
                               child: _selectableCard(c),
                             ),
                         ],
@@ -575,7 +593,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                           children: [
                             for (final c in bottomRow)
                               Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                ),
                                 child: _selectableCard(c),
                               ),
                           ],
@@ -594,9 +614,9 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
                     icon: Icons.check_box,
                     onPressed: canConfirm
                         ? () => widget.onConfirm(
-                              selectedCard.id,
-                              selectedOption.id,
-                            )
+                            selectedCard.id,
+                            selectedOption.id,
+                          )
                         : null,
                   ),
                 ],

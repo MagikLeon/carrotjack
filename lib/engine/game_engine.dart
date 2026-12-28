@@ -326,6 +326,7 @@ class GameEngine {
           hand: p.hand,
           pointLimit: limit,
           pointAdjustment: p.roundPointAdjustment,
+          sevenTransgressionCount: p.sevenTransgressionCount,
         );
         players[idx] = p.copyWith(
           stood: true,
@@ -1407,6 +1408,7 @@ class GameEngine {
       hand: p.hand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     );
     final statusSuffix = p.busted ? ' [爆牌]' : (p.stood ? ' [停牌]' : '');
     out.add(

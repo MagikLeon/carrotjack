@@ -145,6 +145,7 @@ class MatchEventQueue {
       hand: p.hand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
+      sevenTransgressionCount: p.sevenTransgressionCount,
     );
     return VisualSeatSnapshot(
       currentPoints: score.currentPoints,
@@ -171,9 +172,7 @@ class MatchEventQueue {
         ),
       );
     }
-    final initialSnaps = <String, VisualSeatSnapshot>{
-      ...?baselineSnapshots,
-    };
+    final initialSnaps = <String, VisualSeatSnapshot>{...?baselineSnapshots};
     for (final d in event.seatDeltas) {
       if (d.snapshot != null) {
         initialSnaps[d.playerId] = d.snapshot!;

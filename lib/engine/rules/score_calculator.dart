@@ -5,11 +5,13 @@ class ScoreCalculator {
   ScoreCalculator._();
 
   /// Calculates optimal hand points for [hand] under [pointLimit],
-  /// including [pointAdjustment] (from 歌利亚 +10, 7的挽歌 ->21, 命结 ->overflow).
+  /// including [pointAdjustment] (from 歌利亚 +10, 7的挽歌 ->21, 命结 ->overflow)
+  /// and [sevenTransgressionCount] (from 7的僭越, subtracting 7 per trigger).
   static HandScoreResult evaluate({
     required List<PlayingCard> hand,
     required int pointLimit,
     int pointAdjustment = 0,
+    int sevenTransgressionCount = 0,
   }) {
     int nonAceSum = 0;
     int aceCount = 0;
@@ -25,7 +27,8 @@ class ScoreCalculator {
     // Start with all Aces as 11, then downgrade to 1 one-by-one while > pointLimit.
     int acesAsEleven = aceCount;
     int rawCardsSum = nonAceSum + aceCount * 11;
-    int currentPoints = rawCardsSum + pointAdjustment;
+    int currentPoints =
+        rawCardsSum + pointAdjustment - sevenTransgressionCount * 7;
 
     while (currentPoints > pointLimit && acesAsEleven > 0) {
       acesAsEleven--;
@@ -84,11 +87,13 @@ class ScoreCalculator {
   /// Raw bust probability of drawing 1 card from [drawPile], strictly WITHOUT
   /// simulating future on-draw / on-bust blessings or enchantments.
   /// Returns 0% if [drawPile] is empty (empty drawPile auto-stands).
-  static ({int bustCount, int totalCount, int percent}) calculateRawBustProbability({
+  static ({int bustCount, int totalCount, int percent})
+  calculateRawBustProbability({
     required List<PlayingCard> hand,
     required List<PlayingCard> drawPile,
     required int pointLimit,
     int pointAdjustment = 0,
+    int sevenTransgressionCount = 0,
   }) {
     if (drawPile.isEmpty) {
       return (bustCount: 0, totalCount: 0, percent: 0);
@@ -100,6 +105,7 @@ class ScoreCalculator {
         hand: [...hand, c],
         pointLimit: pointLimit,
         pointAdjustment: pointAdjustment,
+        sevenTransgressionCount: sevenTransgressionCount,
       );
       if (res.isBusted) bustCount++;
     }

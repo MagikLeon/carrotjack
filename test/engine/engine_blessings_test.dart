@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:carrotjack/engine/ai/ai_strategy.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
 import 'package:carrotjack/engine/game_engine.dart';
@@ -8,6 +9,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
@@ -92,7 +94,11 @@ void main() {
       final cards = [
         const PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven),
         const PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
-        const PlayingCard(id: 'c3', suit: CardSuit.diamond, rank: CardRank.nine),
+        const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.diamond,
+          rank: CardRank.nine,
+        ),
       ];
 
       var players = [p];
@@ -189,25 +195,28 @@ void main() {
       expect(p.busted, isFalse); // 5 + 6 + 10 = 21!
     });
 
-    test('孤注一掷 blocks all gold gain while giving +6 limit and +6 extra points', () {
-      final rt = makeRt();
-      var p = const PlayerState(
-        id: 'p1',
-        name: 'AllIn',
-        seatIndex: 0,
-        seatType: SeatType.human,
-        hp: 10,
-        gold: 2,
-        permanentDeck: [],
-        blessings: [],
-      );
-      p = BlessingEffects.onObtainBlessing(p, BlessingId.guZhuYiZhi, rt);
-      expect(p.pointLimit(21), 27);
-      expect(p.totalExtraPoints, 6);
+    test(
+      '孤注一掷 blocks all gold gain while giving +6 limit and +6 extra points',
+      () {
+        final rt = makeRt();
+        var p = const PlayerState(
+          id: 'p1',
+          name: 'AllIn',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 2,
+          permanentDeck: [],
+          blessings: [],
+        );
+        p = BlessingEffects.onObtainBlessing(p, BlessingId.guZhuYiZhi, rt);
+        expect(p.pointLimit(21), 27);
+        expect(p.totalExtraPoints, 6);
 
-      p = BlessingEffects.addGold(p, 10);
-      expect(p.gold, 2);
-    });
+        p = BlessingEffects.addGold(p, 10);
+        expect(p.gold, 2);
+      },
+    );
 
     test('暴君 saves J+Q+K (30/21, overflow 9) and emits ordered [cardDraw, 暴君] events', () {
       final rt = makeRt();
@@ -311,9 +320,7 @@ void main() {
         hp: 10,
         gold: 0,
         permanentDeck: [],
-        hand: [
-          PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.ten),
-        ],
+        hand: [PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.ten)],
         blessings: [
           OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.diamond),
           OwnedBlessing(id: BlessingId.feiSeZhiXing),
@@ -347,57 +354,72 @@ void main() {
       expect(events[2].seatDeltas.first.snapshot?.pointLimit, 23);
     });
 
-    test('黄金/王国 emit subjectCardId for consume-flip & 7的膨胀 emits removedCardIds', () {
-      final rt = makeRt();
-      const goldCard = PlayingCard(
-        id: 'gc1',
-        suit: CardSuit.heart,
-        rank: CardRank.six,
-        enchantment: CardEnchantment.gold,
-      );
-      const pGold = PlayerState(
-        id: 'human',
-        name: '管理员',
-        seatIndex: 0,
-        seatType: SeatType.human,
-        hp: 10,
-        gold: 0,
-        permanentDeck: [goldCard],
-        blessings: [],
-      );
-      final afterGold = BlessingEffects.onCardEnteredHand(
-        players: const [pGold],
-        playerIndex: 0,
-        drawnCard: goldCard,
-        rt: rt,
-      ).first;
-      final goldEvents = rt.drainEvents();
-      expect(afterGold.gold, 5);
-      expect(afterGold.hand.first.enchantment, isNull);
-      expect(goldEvents[1].enchantment, CardEnchantment.gold);
-      expect(goldEvents[1].subjectCardId, 'gc1');
+    test(
+      '黄金/王国 emit subjectCardId for consume-flip & 7的膨胀 emits removedCardIds',
+      () {
+        final rt = makeRt();
+        const goldCard = PlayingCard(
+          id: 'gc1',
+          suit: CardSuit.heart,
+          rank: CardRank.six,
+          enchantment: CardEnchantment.gold,
+        );
+        const pGold = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [goldCard],
+          blessings: [],
+        );
+        final afterGold = BlessingEffects.onCardEnteredHand(
+          players: const [pGold],
+          playerIndex: 0,
+          drawnCard: goldCard,
+          rt: rt,
+        ).first;
+        final goldEvents = rt.drainEvents();
+        expect(afterGold.gold, 5);
+        expect(afterGold.hand.first.enchantment, isNull);
+        expect(goldEvents[1].enchantment, CardEnchantment.gold);
+        expect(goldEvents[1].subjectCardId, 'gc1');
 
-      // 7的膨胀 deleting 2 non-7 cards emits their IDs in order
-      const sevenCard = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
-      const badA = PlayingCard(id: 'b1', suit: CardSuit.spade, rank: CardRank.five);
-      const badB = PlayingCard(id: 'b2', suit: CardSuit.diamond, rank: CardRank.nine);
-      const pSeven = PlayerState(
-        id: 'human',
-        name: '管理员',
-        seatIndex: 0,
-        seatType: SeatType.human,
-        hp: 10,
-        gold: 0,
-        permanentDeck: [sevenCard, badA, badB],
-        hand: [sevenCard, badA, badB],
-        blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
-      );
-      final settled = BlessingEffects.onSettlePlayer(pSeven, rt);
-      final sevenEvents = rt.drainEvents();
-      expect(settled.player.permanentDeck.map((c) => c.id).toList(), ['s7']);
-      expect(sevenEvents.single.sourceName, '7的膨胀');
-      expect(sevenEvents.single.removedCardIds, ['b1', 'b2']);
-    });
+        // 7的膨胀 deleting 2 non-7 cards emits their IDs in order
+        const sevenCard = PlayingCard(
+          id: 's7',
+          suit: CardSuit.club,
+          rank: CardRank.seven,
+        );
+        const badA = PlayingCard(
+          id: 'b1',
+          suit: CardSuit.spade,
+          rank: CardRank.five,
+        );
+        const badB = PlayingCard(
+          id: 'b2',
+          suit: CardSuit.diamond,
+          rank: CardRank.nine,
+        );
+        const pSeven = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [sevenCard, badA, badB],
+          hand: [sevenCard, badA, badB],
+          blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+        );
+        final settled = BlessingEffects.onSettlePlayer(pSeven, rt);
+        final sevenEvents = rt.drainEvents();
+        expect(settled.player.permanentDeck.map((c) => c.id).toList(), ['s7']);
+        expect(sevenEvents.single.sourceName, '7的膨胀');
+        expect(sevenEvents.single.removedCardIds, ['b1', 'b2']);
+      },
+    );
 
     test('换血 / 传承 / 众魂 / 7的赠物 emit ordered before->after cardMutations', () {
       final rt = makeRt();
@@ -426,14 +448,24 @@ void main() {
       ).first;
       final hxEvents = rt.drainEvents();
       expect(afterHx.hand.single.rank, CardRank.seven);
-      final hxEv = hxEvents.firstWhere((e) => e.blessingId == BlessingId.huanXue);
+      final hxEv = hxEvents.firstWhere(
+        (e) => e.blessingId == BlessingId.huanXue,
+      );
       expect(hxEv.cardMutations.length, 1);
       expect(hxEv.cardMutations.single.before.rank, CardRank.eight);
       expect(hxEv.cardMutations.single.after.rank, CardRank.seven);
 
       // 2. 传承 on consecutive face card without enchantment emits null -> gold
-      const firstFace = PlayingCard(id: 'cc_j', suit: CardSuit.spade, rank: CardRank.jack);
-      const secondFace = PlayingCard(id: 'cc_k', suit: CardSuit.heart, rank: CardRank.king);
+      const firstFace = PlayingCard(
+        id: 'cc_j',
+        suit: CardSuit.spade,
+        rank: CardRank.jack,
+      );
+      const secondFace = PlayingCard(
+        id: 'cc_k',
+        suit: CardSuit.heart,
+        rank: CardRank.king,
+      );
       const pChuanCheng = PlayerState(
         id: 'human',
         name: '管理员',
@@ -453,16 +485,34 @@ void main() {
       ).first;
       final ccEvents = rt.drainEvents();
       expect(afterCc.hand.last.enchantment, CardEnchantment.gold);
-      final ccEv = ccEvents.firstWhere((e) => e.blessingId == BlessingId.chuanCheng);
+      final ccEv = ccEvents.firstWhere(
+        (e) => e.blessingId == BlessingId.chuanCheng,
+      );
       expect(ccEv.cardMutations.length, 1);
       expect(ccEv.cardMutations.single.before.enchantment, isNull);
       expect(ccEv.cardMutations.single.after.enchantment, CardEnchantment.gold);
 
       // 3. 众魂 + 7的赠物 in settlement chain before -> mid -> after cleanly
-      const c7a = PlayingCard(id: 's_7a', suit: CardSuit.heart, rank: CardRank.seven);
-      const c7b = PlayingCard(id: 's_7b', suit: CardSuit.club, rank: CardRank.seven);
-      const c2 = PlayingCard(id: 's_2', suit: CardSuit.spade, rank: CardRank.two);
-      const c3 = PlayingCard(id: 's_3', suit: CardSuit.diamond, rank: CardRank.three);
+      const c7a = PlayingCard(
+        id: 's_7a',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const c7b = PlayingCard(
+        id: 's_7b',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
+      const c2 = PlayingCard(
+        id: 's_2',
+        suit: CardSuit.spade,
+        rank: CardRank.two,
+      );
+      const c3 = PlayingCard(
+        id: 's_3',
+        suit: CardSuit.diamond,
+        rank: CardRank.three,
+      );
       const pSettle = PlayerState(
         id: 'human',
         name: '管理员',
@@ -479,8 +529,9 @@ void main() {
       );
       final settled = BlessingEffects.onSettlePlayer(pSettle, rt);
       final settleEvents = rt.drainEvents();
-      final zhongHunEv =
-          settleEvents.firstWhere((e) => e.blessingId == BlessingId.zhongHun);
+      final zhongHunEv = settleEvents.firstWhere(
+        (e) => e.blessingId == BlessingId.zhongHun,
+      );
       expect(zhongHunEv.cardMutations.length, 4);
       expect(
         zhongHunEv.cardMutations.every(
@@ -488,8 +539,9 @@ void main() {
         ),
         isTrue,
       );
-      final giftEv =
-          settleEvents.firstWhere((e) => e.blessingId == BlessingId.qiDeZengWu);
+      final giftEv = settleEvents.firstWhere(
+        (e) => e.blessingId == BlessingId.qiDeZengWu,
+      );
       final zhongHunAfterById = {
         for (final m in zhongHunEv.cardMutations) m.cardId: m.after,
       };
@@ -498,9 +550,9 @@ void main() {
         expect(m.after.enchantment, CardEnchantment.gold);
       }
       expect(
-        settled.player.hand.where((c) => c.isSeven).every(
-              (c) => c.enchantment == CardEnchantment.gold,
-            ),
+        settled.player.hand
+            .where((c) => c.isSeven)
+            .every((c) => c.enchantment == CardEnchantment.gold),
         isTrue,
       );
     });
@@ -570,7 +622,9 @@ void main() {
         const ResolveRetrospectAction(playerId: 'human', discard: true),
       );
       expect(afterDiscard.humanPlayer.hand, isEmpty);
-      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), ['rc1']);
+      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), [
+        'rc1',
+      ]);
       expect(afterDiscard.lastDispatchEvents.length, 1);
       final discardEv = afterDiscard.lastDispatchEvents.first;
       expect(discardEv.sourceName, '附术·回溯');
@@ -580,10 +634,26 @@ void main() {
 
       // 裁军 dropping 1st card emits discardedCard + discardedHandIndex == 0
       final rt = makeRt();
-      const c1 = PlayingCard(id: 'cj1', suit: CardSuit.spade, rank: CardRank.nine);
-      const c2 = PlayingCard(id: 'cj2', suit: CardSuit.heart, rank: CardRank.five);
-      const c3 = PlayingCard(id: 'cj3', suit: CardSuit.club, rank: CardRank.six);
-      const c4 = PlayingCard(id: 'cj4', suit: CardSuit.diamond, rank: CardRank.ten);
+      const c1 = PlayingCard(
+        id: 'cj1',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+      );
+      const c2 = PlayingCard(
+        id: 'cj2',
+        suit: CardSuit.heart,
+        rank: CardRank.five,
+      );
+      const c3 = PlayingCard(
+        id: 'cj3',
+        suit: CardSuit.club,
+        rank: CardRank.six,
+      );
+      const c4 = PlayingCard(
+        id: 'cj4',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+      );
       const pCaiJun = PlayerState(
         id: 'human',
         name: '管理员',
@@ -743,7 +813,11 @@ void main() {
 
     test('Bust tier order: Tier 1 (复生) falls through to Tier 2 (7的挽歌) when still busted', () {
       final rt = makeRt();
-      const deckCard = PlayingCard(id: 'd1', suit: CardSuit.club, rank: CardRank.four);
+      const deckCard = PlayingCard(
+        id: 'd1',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+      );
       const p0 = PlayerState(
         id: 'human',
         name: '管理员',
@@ -912,15 +986,27 @@ void main() {
 
     test('回溯 triggers all on-draw blessings before decision, defers 裁军/scoring/bust to keep, and never double-triggers', () {
       const h1 = PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.two);
-      const h2 = PlayingCard(id: 'h2', suit: CardSuit.spade, rank: CardRank.three);
-      const h3 = PlayingCard(id: 'h3', suit: CardSuit.diamond, rank: CardRank.four);
+      const h2 = PlayingCard(
+        id: 'h2',
+        suit: CardSuit.spade,
+        rank: CardRank.three,
+      );
+      const h3 = PlayingCard(
+        id: 'h3',
+        suit: CardSuit.diamond,
+        rank: CardRank.four,
+      );
       const retroHeartSix = PlayingCard(
         id: 'rc_h6',
         suit: CardSuit.heart,
         rank: CardRank.six,
         enchantment: CardEnchantment.retrospect,
       );
-      const filler = PlayingCard(id: 'f1', suit: CardSuit.club, rank: CardRank.two);
+      const filler = PlayingCard(
+        id: 'f1',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+      );
 
       GameState makeRetroState({required List<OwnedBlessing> blessings}) =>
           GameState(
@@ -975,11 +1061,19 @@ void main() {
       final pAfterDraw = afterDraw.humanPlayer;
       // Card is still unseated (not in hand) and 裁军 has NOT dropped h1 yet
       expect(pAfterDraw.hand.map((c) => c.id), ['h1', 'h2', 'h3']);
-      expect(pAfterDraw.currentInteraction?.kind, PendingInteractionKind.retrospectDiscard);
-      // 换血 mutated ♥6 -> ♥5 in permanentDeck AND in pending interaction candidate
-      expect(pAfterDraw.currentInteraction?.cardCandidates.first.effectiveValue, 5);
       expect(
-        pAfterDraw.permanentDeck.firstWhere((c) => c.id == 'rc_h6').effectiveValue,
+        pAfterDraw.currentInteraction?.kind,
+        PendingInteractionKind.retrospectDiscard,
+      );
+      // 换血 mutated ♥6 -> ♥5 in permanentDeck AND in pending interaction candidate
+      expect(
+        pAfterDraw.currentInteraction?.cardCandidates.first.effectiveValue,
+        5,
+      );
+      expect(
+        pAfterDraw.permanentDeck
+            .firstWhere((c) => c.id == 'rc_h6')
+            .effectiveValue,
         5,
       );
       // 忌惮 (+2 all) + 绯色之形 (+1 heart) already applied before modal!
@@ -987,8 +1081,9 @@ void main() {
       expect(afterDraw.players[1].roundLimitBonus, 2);
       // Events order: cardDraw preview first, then 换血 (with mutation & 0 scoreDelta), 忌惮, 绯色之形
       expect(afterDraw.lastDispatchEvents.first.timing, TriggerTiming.cardDraw);
-      final hxEv = afterDraw.lastDispatchEvents
-          .firstWhere((e) => e.blessingId == BlessingId.huanXue);
+      final hxEv = afterDraw.lastDispatchEvents.firstWhere(
+        (e) => e.blessingId == BlessingId.huanXue,
+      );
       expect(hxEv.cardMutations.length, 1);
       expect(hxEv.cardMutations.first.before.effectiveValue, 6);
       expect(hxEv.cardMutations.first.after.effectiveValue, 5);
@@ -998,8 +1093,14 @@ void main() {
         const ResolveRetrospectAction(playerId: 'human', discard: true),
       );
       // Discarding preserves 3-card hand untouched (裁军 did NOT fire) & preserves all draw blessings
-      expect(afterDiscard.humanPlayer.hand.map((c) => c.id), ['h1', 'h2', 'h3']);
-      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), ['rc_h6']);
+      expect(afterDiscard.humanPlayer.hand.map((c) => c.id), [
+        'h1',
+        'h2',
+        'h3',
+      ]);
+      expect(afterDiscard.humanPlayer.discardedThisRound.map((c) => c.id), [
+        'rc_h6',
+      ]);
       expect(afterDiscard.humanPlayer.roundLimitBonus, 3);
       expect(afterDiscard.humanPlayer.busted, isFalse);
 
@@ -1019,33 +1120,57 @@ void main() {
       final afterKeep = engineKeep.dispatch(
         const ResolveRetrospectAction(playerId: 'human', discard: false),
       );
-      expect(afterKeep.humanPlayer.hand.map((c) => c.id), ['h2', 'h3', 'rc_h6']);
+      expect(afterKeep.humanPlayer.hand.map((c) => c.id), [
+        'h2',
+        'h3',
+        'rc_h6',
+      ]);
       expect(afterKeep.humanPlayer.hand.last.effectiveValue, 5);
       expect(afterKeep.humanPlayer.discardedThisRound.map((c) => c.id), ['h1']);
       // No double trigger: limit bonus stays +3 (not +6), ♥5 stays 5 (not 4)
       expect(afterKeep.humanPlayer.roundLimitBonus, 3);
       expect(afterKeep.players[1].roundLimitBonus, 2);
       expect(
-        afterKeep.lastDispatchEvents.any((e) => e.blessingId == BlessingId.caiJun),
+        afterKeep.lastDispatchEvents.any(
+          (e) => e.blessingId == BlessingId.caiJun,
+        ),
         isTrue,
       );
       expect(
-        afterKeep.lastDispatchEvents.any((e) => e.blessingId == BlessingId.huanXue),
+        afterKeep.lastDispatchEvents.any(
+          (e) => e.blessingId == BlessingId.huanXue,
+        ),
         isFalse,
       );
     });
 
     test('回溯 triggers 列王 when unseated and evaluates bust after discard if 虚张声势 lowers limit below hand', () {
-      const faceK = PlayingCard(id: 'fk', suit: CardSuit.spade, rank: CardRank.king);
+      const faceK = PlayingCard(
+        id: 'fk',
+        suit: CardSuit.spade,
+        rank: CardRank.king,
+      );
       const retroQ = PlayingCard(
         id: 'rq',
         suit: CardSuit.heart,
         rank: CardRank.queen,
         enchantment: CardEnchantment.retrospect,
       );
-      const nineA = PlayingCard(id: 'n9a', suit: CardSuit.spade, rank: CardRank.nine);
-      const nineB = PlayingCard(id: 'n9b', suit: CardSuit.club, rank: CardRank.nine);
-      const filler = PlayingCard(id: 'f2', suit: CardSuit.diamond, rank: CardRank.two);
+      const nineA = PlayingCard(
+        id: 'n9a',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+      );
+      const nineB = PlayingCard(
+        id: 'n9b',
+        suit: CardSuit.club,
+        rank: CardRank.nine,
+      );
+      const filler = PlayingCard(
+        id: 'f2',
+        suit: CardSuit.diamond,
+        rank: CardRank.two,
+      );
 
       // 1. 列王 triggers on unseated face-card 回溯 draw even if player discards it
       final lieWangEngine = GameEngine.fromState(
@@ -1160,8 +1285,16 @@ void main() {
 
       // Case B: 联姻(<2 faces) in Stage 3 never contaminates 众王之礼 or 7的赠物
       final rtB = makeRt(3);
-      const cSeven = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
-      const cJack = PlayingCard(id: 'fj', suit: CardSuit.heart, rank: CardRank.jack);
+      const cSeven = PlayingCard(
+        id: 's7',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
+      const cJack = PlayingCard(
+        id: 'fj',
+        suit: CardSuit.heart,
+        rank: CardRank.jack,
+      );
       const pLianYin = PlayerState(
         id: 'human',
         name: '管理员',
@@ -1179,13 +1312,19 @@ void main() {
       );
       final settledLianYin = BlessingEffects.onSettlePlayer(pLianYin, rtB);
       final lianYinEvents = rtB.drainEvents();
-      expect(settledLianYin.player.gold, 4); // 众王之礼 (+2 for 1 face) + 7的赠物 (+2 for initial 7)
+      expect(
+        settledLianYin.player.gold,
+        4,
+      ); // 众王之礼 (+2 for 1 face) + 7的赠物 (+2 for initial 7)
       expect(lianYinEvents.map((e) => e.sourceName).toList(), [
         '众王之礼',
         '联姻',
         '7的赠物',
       ]);
-      expect(settledLianYin.player.permanentDeck.every((c) => c.isFaceCard), isTrue);
+      expect(
+        settledLianYin.player.permanentDeck.every((c) => c.isFaceCard),
+        isTrue,
+      );
 
       // Case C: Stage 1 7的膨胀 deletes non-7 cards & recalculates basePoints BEFORE Stage 2/3,
       // and never double-triggers its own pure-7 branch in Stage 3
@@ -1210,21 +1349,38 @@ void main() {
       expect(settledCombo.basePoints, 7);
       expect(settledCombo.finalPoints, 7);
       expect(settledCombo.settledHand.map((c) => c.id).toList(), ['s7']);
-      expect(settledCombo.player.gold, 0); // cJack deleted in Stage 1 -> 众王之礼 sees 0 faces
+      expect(
+        settledCombo.player.gold,
+        0,
+      ); // cJack deleted in Stage 1 -> 众王之礼 sees 0 faces
       expect(comboEvents.map((e) => e.sourceName).toList(), ['7的膨胀', '联姻']);
       expect(comboEvents.first.seatDeltas.single.scoreDelta, -10);
       expect(comboEvents.first.seatDeltas.single.snapshot?.currentPoints, 7);
       // 7的膨胀 removed cJack, did not add 2 sevens, and 联姻 converted the remaining s7 in deck
-      expect(settledCombo.player.permanentDeck.map((c) => c.id).toList(), ['s7']);
+      expect(settledCombo.player.permanentDeck.map((c) => c.id).toList(), [
+        's7',
+      ]);
       expect(settledCombo.player.permanentDeck.single.isFaceCard, isTrue);
     });
 
     test('7的膨胀 Stage 1 deletion recalculates points for 7的解放 & updates roundSettlement handSnapshot', () {
       // Subcase 1: [7, 6, 8] = 21 -> deletes 6 & 8 -> drops to 7 (does NOT trigger 7的解放)
       final rt1 = makeRt(11);
-      const s7 = PlayingCard(id: 's7', suit: CardSuit.club, rank: CardRank.seven);
-      const n6 = PlayingCard(id: 'n6', suit: CardSuit.heart, rank: CardRank.six);
-      const n8 = PlayingCard(id: 'n8', suit: CardSuit.spade, rank: CardRank.eight);
+      const s7 = PlayingCard(
+        id: 's7',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
+      const n6 = PlayingCard(
+        id: 'n6',
+        suit: CardSuit.heart,
+        rank: CardRank.six,
+      );
+      const n8 = PlayingCard(
+        id: 'n8',
+        suit: CardSuit.spade,
+        rank: CardRank.eight,
+      );
       const pDrop = PlayerState(
         id: 'human',
         name: '管理员',
@@ -1244,7 +1400,10 @@ void main() {
       expect(resDrop.basePoints, 7);
       expect(resDrop.finalPoints, 7);
       expect(resDrop.settledHand.map((c) => c.id).toList(), ['s7']);
-      expect(resDrop.player.hand.length, 3); // preserved for tabletop destroy animation
+      expect(
+        resDrop.player.hand.length,
+        3,
+      ); // preserved for tabletop destroy animation
       expect(evDrop.map((e) => e.sourceName).toList(), ['7的膨胀']);
       expect(evDrop.single.removedCardIds, ['n6', 'n8']);
       expect(evDrop.single.seatDeltas.single.scoreDelta, -14);
@@ -1252,10 +1411,26 @@ void main() {
 
       // Subcase 2: [7, 7, 7, 5] = 26 (limit 26, not busted) -> deletes 5 -> drops to 21 -> triggers 7的解放 (42)!
       final rt2 = makeRt(12);
-      const s7a = PlayingCard(id: 'a7', suit: CardSuit.club, rank: CardRank.seven);
-      const s7b = PlayingCard(id: 'b7', suit: CardSuit.heart, rank: CardRank.seven);
-      const s7c = PlayingCard(id: 'c7', suit: CardSuit.diamond, rank: CardRank.seven);
-      const n5 = PlayingCard(id: 'n5', suit: CardSuit.spade, rank: CardRank.five);
+      const s7a = PlayingCard(
+        id: 'a7',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
+      const s7b = PlayingCard(
+        id: 'b7',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const s7c = PlayingCard(
+        id: 'c7',
+        suit: CardSuit.diamond,
+        rank: CardRank.seven,
+      );
+      const n5 = PlayingCard(
+        id: 'n5',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
       const pUnlock21 = PlayerState(
         id: 'human',
         name: '管理员',
@@ -1276,7 +1451,10 @@ void main() {
       expect(resUnlock.basePoints, 42);
       expect(resUnlock.finalPoints, 42);
       expect(resUnlock.player.gold, 3);
-      expect(resUnlock.player.permanentDeck.length, 3); // no double-trigger pure-7 gift
+      expect(
+        resUnlock.player.permanentDeck.length,
+        3,
+      ); // no double-trigger pure-7 gift
       expect(evUnlock.map((e) => e.sourceName).toList(), ['7的膨胀', '7的解放']);
       expect(evUnlock[0].seatDeltas.single.scoreDelta, -5);
       expect(evUnlock[0].seatDeltas.single.snapshot?.currentPoints, 21);
@@ -1320,12 +1498,17 @@ void main() {
         ],
       );
       final engine = GameEngine.fromState(state, seed: 1);
-      engine.dispatch(const AdvanceSettlementStepAction()); // human settles -> 7 pts
-      engine.dispatch(const AdvanceSettlementStepAction()); // ai_1 settles -> 8 pts
+      engine.dispatch(
+        const AdvanceSettlementStepAction(),
+      ); // human settles -> 7 pts
+      engine.dispatch(
+        const AdvanceSettlementStepAction(),
+      ); // ai_1 settles -> 8 pts
       engine.dispatch(const AdvanceSettlementStepAction()); // finalize
       expect(engine.state.phase, GamePhase.roundSettlement);
-      final humanRes = engine.state.lastSettlement!.results
-          .firstWhere((r) => r.playerId == 'human');
+      final humanRes = engine.state.lastSettlement!.results.firstWhere(
+        (r) => r.playerId == 'human',
+      );
       expect(humanRes.basePoints, 7);
       expect(humanRes.finalPoints, 7);
       expect(humanRes.handSnapshot.map((c) => c.id).toList(), ['s7']);
@@ -1375,11 +1558,7 @@ void main() {
       // 簇拥 (+2 gold) + 集群 (+4 gold) + 金块增殖 (+3 gold) = 9
       expect(settled.player.gold, 9);
       // Pure extra-point blessings (消耗战, 花车游行) are skipped cleanly when busted
-      expect(events.map((e) => e.sourceName).toList(), [
-        '簇拥',
-        '“集群”',
-        '金块增殖',
-      ]);
+      expect(events.map((e) => e.sourceName).toList(), ['簇拥', '“集群”', '金块增殖']);
       // Hybrid events emit gold only, with no misleading extraDelta or extraUp item
       for (final ev in events.take(2)) {
         expect(ev.seatDeltas.single.extraDelta, isNull);
@@ -1398,17 +1577,29 @@ void main() {
           OwnedBlessing(id: BlessingId.jinKuaiZengZhi),
         ],
       );
-      final settledBustedSeven = BlessingEffects.onSettlePlayer(bustedWithSeven, rt2);
+      final settledBustedSeven = BlessingEffects.onSettlePlayer(
+        bustedWithSeven,
+        rt2,
+      );
       final bustedSevenEvents = rt2.drainEvents();
       expect(settledBustedSeven.player.busted, isTrue);
       expect(settledBustedSeven.basePoints, 0);
       expect(settledBustedSeven.finalPoints, 0);
       expect(settledBustedSeven.player.gold, 3);
-      expect(settledBustedSeven.player.permanentDeck.length, 4); // h1 + 3 reserve
+      expect(
+        settledBustedSeven.player.permanentDeck.length,
+        4,
+      ); // h1 + 3 reserve
       expect(settledBustedSeven.settledHand.map((c) => c.id).toList(), ['h1']);
-      expect(bustedSevenEvents.map((e) => e.sourceName).toList(), ['7的膨胀', '金块增殖']);
+      expect(bustedSevenEvents.map((e) => e.sourceName).toList(), [
+        '7的膨胀',
+        '金块增殖',
+      ]);
       expect(bustedSevenEvents.first.seatDeltas.single.scoreDelta, isNull);
-      expect(bustedSevenEvents.first.seatDeltas.single.snapshot?.busted, isTrue);
+      expect(
+        bustedSevenEvents.first.seatDeltas.single.snapshot?.busted,
+        isTrue,
+      );
     });
 
     test('Settlement gainCard synergies (7的膨胀 & 昭示奔放) emit settlement events without resetting score snapshot', () {
@@ -1475,7 +1666,10 @@ void main() {
       final clubEvents = rt.drainEvents();
       expect(settledClub.player.permanentDeck.length, 5); // 3 + 1 + 1 copy
       expect(clubEvents.map((e) => e.sourceName).toList(), ['昭示奔放', '扩军']);
-      expect(clubEvents.every((e) => e.timing == TriggerTiming.settlement), isTrue);
+      expect(
+        clubEvents.every((e) => e.timing == TriggerTiming.settlement),
+        isTrue,
+      );
     });
   });
 
@@ -1493,7 +1687,11 @@ void main() {
 
     test('7的挽歌 never mutates live hand into 7 or drifts score from 21 to 18 when drawn card is only non-7', () {
       final rt = makeTestRt(7);
-      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven);
+      const c1 = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
       const c2 = PlayingCard(
         id: 'c2',
         suit: CardSuit.heart,
@@ -1501,7 +1699,11 @@ void main() {
         enchantment: CardEnchantment.retrospect,
       );
       const c3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.ten);
-      const c4 = PlayingCard(id: 'c4', suit: CardSuit.diamond, rank: CardRank.seven);
+      const c4 = PlayingCard(
+        id: 'c4',
+        suit: CardSuit.diamond,
+        rank: CardRank.seven,
+      );
 
       const initial = PlayerState(
         id: 'human',
@@ -1557,56 +1759,87 @@ void main() {
       expect(settled.player.gold, 4);
     });
 
-    test('7的挽歌 prioritizes undrawn drawPile non-7 card over hand non-7 card', () {
-      final rt = makeTestRt(19);
-      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.seven);
-      const c2 = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven);
-      const c3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.ten);
-      const dNon7 = PlayingCard(id: 'd1', suit: CardSuit.spade, rank: CardRank.four);
+    test(
+      '7的挽歌 prioritizes undrawn drawPile non-7 card over hand non-7 card',
+      () {
+        final rt = makeTestRt(19);
+        const c1 = PlayingCard(
+          id: 'c1',
+          suit: CardSuit.club,
+          rank: CardRank.seven,
+        );
+        const c2 = PlayingCard(
+          id: 'c2',
+          suit: CardSuit.heart,
+          rank: CardRank.seven,
+        );
+        const c3 = PlayingCard(
+          id: 'c3',
+          suit: CardSuit.club,
+          rank: CardRank.ten,
+        );
+        const dNon7 = PlayingCard(
+          id: 'd1',
+          suit: CardSuit.spade,
+          rank: CardRank.four,
+        );
 
-      const initial = PlayerState(
-        id: 'human',
-        name: '管理员',
-        seatIndex: 0,
-        seatType: SeatType.human,
-        hp: 10,
-        gold: 0,
-        permanentDeck: [c1, c2, c3, dNon7],
-        drawPile: [dNon7],
-        hand: [c1, c2],
-        blessings: [OwnedBlessing(id: BlessingId.qiDeWanGe)],
-      );
+        const initial = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [c1, c2, c3, dNon7],
+          drawPile: [dNon7],
+          hand: [c1, c2],
+          blessings: [OwnedBlessing(id: BlessingId.qiDeWanGe)],
+        );
 
-      final after = BlessingEffects.onCardEnteredHand(
-        players: const [initial],
-        playerIndex: 0,
-        drawnCard: c3,
-        rt: rt,
-      ).single;
+        final after = BlessingEffects.onCardEnteredHand(
+          players: const [initial],
+          playerIndex: 0,
+          drawnCard: c3,
+          rt: rt,
+        ).single;
 
-      expect(after.hand.last.rank, CardRank.ten);
-      expect(after.drawPile.single.rank, CardRank.seven);
-      expect(
-        after.permanentDeck.firstWhere((c) => c.id == 'd1').rank,
-        CardRank.seven,
-      );
-      expect(
-        after.permanentDeck.firstWhere((c) => c.id == 'c3').rank,
-        CardRank.ten,
-      );
-      final liveScore = ScoreCalculator.evaluate(
-        hand: after.hand,
-        pointLimit: after.pointLimit(21),
-        pointAdjustment: after.roundPointAdjustment,
-      );
-      expect(liveScore.currentPoints, 21);
-    });
+        expect(after.hand.last.rank, CardRank.ten);
+        expect(after.drawPile.single.rank, CardRank.seven);
+        expect(
+          after.permanentDeck.firstWhere((c) => c.id == 'd1').rank,
+          CardRank.seven,
+        );
+        expect(
+          after.permanentDeck.firstWhere((c) => c.id == 'c3').rank,
+          CardRank.ten,
+        );
+        final liveScore = ScoreCalculator.evaluate(
+          hand: after.hand,
+          pointLimit: after.pointLimit(21),
+          pointAdjustment: after.roundPointAdjustment,
+        );
+        expect(liveScore.currentPoints, 21);
+      },
+    );
 
     test('Settlement 联姻 and 昭示哀悼 mutate permanentDeck without altering settledHand display', () {
       final rt = makeTestRt(23);
-      const s4 = PlayingCard(id: 's4', suit: CardSuit.spade, rank: CardRank.four);
-      const s5 = PlayingCard(id: 's5', suit: CardSuit.spade, rank: CardRank.five);
-      const s6 = PlayingCard(id: 's6', suit: CardSuit.spade, rank: CardRank.six);
+      const s4 = PlayingCard(
+        id: 's4',
+        suit: CardSuit.spade,
+        rank: CardRank.four,
+      );
+      const s5 = PlayingCard(
+        id: 's5',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
+      const s6 = PlayingCard(
+        id: 's6',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+      );
       const p = PlayerState(
         id: 'human',
         name: '管理员',
@@ -1641,63 +1874,806 @@ void main() {
       expect(remainingNumbers.every((v) => v <= 5), isTrue);
     });
 
+    test('绯色之形 and 黑色幽默 grant +1 on plain matching suit and +2 each on multicolor (+8 with 夺城 on multicolor 8)', () {
+      final rt = makeTestRt(31);
+      const basePlayer = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        hand: [],
+        blessings: [
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+          OwnedBlessing(id: BlessingId.heiSeYouMo),
+          OwnedBlessing(id: BlessingId.duoCheng),
+        ],
+      );
+
+      // Plain heart 5 -> only 绯色之形 (+1)
+      final afterPlain = BlessingEffects.onCardEnteredHand(
+        players: const [basePlayer],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'plain_h5',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+        ),
+        rt: rt,
+      );
+      expect(afterPlain[0].roundLimitBonus, 1);
+      rt.drainEvents();
+
+      // Multicolor 8 -> 夺城 (+4) + 绯色之形 (+2) + 黑色幽默 (+2) = +8
+      final afterMulti8 = BlessingEffects.onCardEnteredHand(
+        players: const [basePlayer],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'multi_s8',
+          suit: CardSuit.spade,
+          rank: CardRank.eight,
+          enchantment: CardEnchantment.multicolor,
+        ),
+        rt: rt,
+      );
+      expect(afterMulti8[0].roundLimitBonus, 8);
+      final events = rt.drainEvents();
+      final feiSe = events.firstWhere(
+        (e) => e.blessingId == BlessingId.feiSeZhiXing,
+      );
+      final heiSe = events.firstWhere(
+        (e) => e.blessingId == BlessingId.heiSeYouMo,
+      );
+      expect(feiSe.seatDeltas.first.limitDelta, 2);
+      expect(heiSe.seatDeltas.first.limitDelta, 2);
+    });
+  });
+
+  group('Reverie Seven Blessings (7的共鸣 & 7的僭越)', () {
+    BlessingRuntime makeReverieRt([int seed = 77]) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        rng: Random(seed),
+        nextCardId: () => 'rc_${++cId}',
+        nextInteractionId: () => 'ri_${++iId}',
+      );
+    }
+
+    PlayingCard seven(
+      String id, {
+      CardSuit suit = CardSuit.spade,
+      CardEnchantment? enchantment,
+    }) => PlayingCard(
+      id: id,
+      suit: suit,
+      rank: CardRank.seven,
+      enchantment: enchantment,
+    );
+
+    test('7的共鸣 counts all 7s across settledHand + drawPile + discardedThisRound and runs after 7的解放 without doubling', () {
+      final rt = makeReverieRt();
+      final h1 = seven('h1', suit: CardSuit.spade);
+      final h2 = seven('h2', suit: CardSuit.heart);
+      final h3 = seven('h3', suit: CardSuit.diamond);
+      final d1 = seven('d1', suit: CardSuit.club);
+      final d2 = seven('d2', suit: CardSuit.spade);
+      const dNon = PlayingCard(
+        id: 'd_non',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+      );
+      final disc1 = seven('disc1', suit: CardSuit.diamond);
+      const discNon = PlayingCard(
+        id: 'disc_non',
+        suit: CardSuit.club,
+        rank: CardRank.nine,
+      );
+
+      final p = PlayerState(
+        id: 'p1',
+        name: 'Resonance',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [h1, h2, h3, d1, d2, dNon, disc1, discNon],
+        hand: [h1, h2, h3],
+        drawPile: [d1, d2, dNon],
+        discardedThisRound: [disc1, discNon],
+        stood: true,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeGongMing),
+        ],
+      );
+
+      final settled = BlessingEffects.onSettlePlayer(p, rt);
+      final events = rt.drainEvents();
+
+      // 7的解放 doubles 21 -> 42; 7的共鸣 counts 3 + 2 + 1 = 6 sevens -> +12 extra (not doubled)
+      expect(settled.basePoints, 42);
+      expect(settled.extraPoints, 12);
+      expect(settled.finalPoints, 54);
+      expect(settled.player.gold, 3);
+      expect(events.map((e) => e.blessingId).toList(), [
+        BlessingId.qiDeJieFang,
+        BlessingId.qiDeGongMing,
+      ]);
+      final gongMingEv = events.last;
+      expect(gongMingEv.timing, TriggerTiming.settlement);
+      expect(gongMingEv.seatDeltas.single.extraDelta, 12);
+      expect(gongMingEv.seatDeltas.single.snapshot?.currentPoints, 42);
+    });
+
+    test('7的共鸣 does not trigger with < 3 sevens in hand or when busted', () {
+      final rt = makeReverieRt();
+      final pTwoSevens = PlayerState(
+        id: 'p1',
+        name: 'TwoSevens',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [seven('h1'), seven('h2'), seven('d1'), seven('d2')],
+        hand: [
+          seven('h1'),
+          seven('h2'),
+          const PlayingCard(id: 'f1', suit: CardSuit.club, rank: CardRank.five),
+        ],
+        drawPile: [seven('d1'), seven('d2')],
+        stood: true,
+        blessings: const [OwnedBlessing(id: BlessingId.qiDeGongMing)],
+      );
+
+      final resTwo = BlessingEffects.onSettlePlayer(pTwoSevens, rt);
+      expect(resTwo.extraPoints, 0);
+      expect(resTwo.finalPoints, 19);
+      expect(rt.drainEvents(), isEmpty);
+
+      final pBusted = PlayerState(
+        id: 'p2',
+        name: 'BustedSevens',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [seven('h1'), seven('h2'), seven('h3'), seven('d1')],
+        hand: [
+          seven('h1'),
+          seven('h2'),
+          seven('h3'),
+          const PlayingCard(id: 'f2', suit: CardSuit.club, rank: CardRank.five),
+        ],
+        drawPile: [seven('d1')],
+        busted: true,
+        stood: true,
+        blessings: const [OwnedBlessing(id: BlessingId.qiDeGongMing)],
+      );
+
+      final resBusted = BlessingEffects.onSettlePlayer(pBusted, rt);
+      expect(resBusted.extraPoints, 0);
+      expect(resBusted.finalPoints, 0);
+      expect(rt.drainEvents(), isEmpty);
+    });
+
+    test('7的僭越 locks 4th and 5th 7 at 21, settles +14/+28 after 7的解放 and 7的共鸣, and busts on 6th 7', () {
+      final rt = makeReverieRt();
+      final s1 = seven('s1');
+      final s2 = seven('s2', suit: CardSuit.heart);
+      final s3 = seven('s3', suit: CardSuit.diamond);
+      final s4 = seven('s4', suit: CardSuit.club);
+      final s5 = seven('s5', suit: CardSuit.spade);
+      final s6 = seven('s6', suit: CardSuit.heart);
+
+      final basePlayer = PlayerState(
+        id: 'p1',
+        name: 'Transgressor',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [s1, s2, s3, s4, s5, s6],
+        hand: [s1, s2, s3],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeGongMing),
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+      );
+
+      // 4th 7 -> 1st transgression
+      final after4 = BlessingEffects.onCardEnteredHand(
+        players: [basePlayer],
+        playerIndex: 0,
+        drawnCard: s4,
+        rt: rt,
+      ).single;
+      final events4 = rt.drainEvents();
+      expect(after4.busted, isFalse);
+      expect(after4.sevenTransgressionCount, 1);
+      final score4 = ScoreCalculator.evaluate(
+        hand: after4.hand,
+        pointLimit: after4.pointLimit(21),
+        pointAdjustment: after4.roundPointAdjustment,
+        sevenTransgressionCount: after4.sevenTransgressionCount,
+      );
+      expect(score4.currentPoints, 21);
+      final jianYue4 = events4.firstWhere(
+        (e) => e.blessingId == BlessingId.qiDeJianYue,
+      );
+      expect(jianYue4.timing, TriggerTiming.drawEffect);
+      expect(jianYue4.effects.single.label, '四七也是二十一！点数锁定 21');
+      expect(jianYue4.seatDeltas.single.scoreBadgeText, '→21');
+      expect(jianYue4.seatDeltas.single.snapshot?.currentPoints, 21);
+      expect(jianYue4.seatDeltas.single.snapshot?.busted, isFalse);
+
+      // Raw bust probability respects sevenTransgressionCount
+      final rawProb = ScoreCalculator.calculateRawBustProbability(
+        hand: after4.hand,
+        drawPile: const [
+          PlayingCard(id: 'p2', suit: CardSuit.spade, rank: CardRank.two),
+          PlayingCard(id: 'p5', suit: CardSuit.heart, rank: CardRank.five),
+        ],
+        pointLimit: 24,
+        sevenTransgressionCount: after4.sevenTransgressionCount,
+      );
+      expect(rawProb.bustCount, 1);
+      expect(rawProb.percent, 50);
+
+      // Settlement at 4 sevens: 7的解放(42) -> 7的共鸣(+8) -> 7的僭越(+14) = 64
+      final settled4 = BlessingEffects.onSettlePlayer(after4, rt);
+      final settleEvents4 = rt.drainEvents();
+      expect(settled4.basePoints, 42);
+      expect(settled4.extraPoints, 22);
+      expect(settled4.finalPoints, 64);
+      expect(settleEvents4.map((e) => e.blessingId).toList(), [
+        BlessingId.qiDeJieFang,
+        BlessingId.qiDeGongMing,
+        BlessingId.qiDeJianYue,
+      ]);
+      expect(
+        settleEvents4.last.effects.single.label,
+        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +14')),
+      );
+      expect(settleEvents4.last.seatDeltas.single.extraDelta, 14);
+      expect(settleEvents4.last.seatDeltas.single.snapshot?.currentPoints, 42);
+
+      // 5th 7 -> 2nd transgression
+      final after5 = BlessingEffects.onCardEnteredHand(
+        players: [after4],
+        playerIndex: 0,
+        drawnCard: s5,
+        rt: rt,
+      ).single;
+      final events5 = rt.drainEvents();
+      expect(after5.busted, isFalse);
+      expect(after5.sevenTransgressionCount, 2);
+      final score5 = ScoreCalculator.evaluate(
+        hand: after5.hand,
+        pointLimit: after5.pointLimit(21),
+        pointAdjustment: after5.roundPointAdjustment,
+        sevenTransgressionCount: after5.sevenTransgressionCount,
+      );
+      expect(score5.currentPoints, 21);
+      final jianYue5 = events5.firstWhere(
+        (e) => e.blessingId == BlessingId.qiDeJianYue,
+      );
+      expect(jianYue5.effects.single.label, '五七还是二十一！点数锁定 21');
+      expect(jianYue5.seatDeltas.single.scoreBadgeText, '→21');
+
+      // Settlement at 5 sevens: 7的解放(42) -> 7的共鸣(+10) -> 7的僭越(+28) = 80
+      final settled5 = BlessingEffects.onSettlePlayer(after5, rt);
+      final settleEvents5 = rt.drainEvents();
+      expect(settled5.basePoints, 42);
+      expect(settled5.extraPoints, 38);
+      expect(settled5.finalPoints, 80);
+      expect(settleEvents5.map((e) => e.blessingId).toList(), [
+        BlessingId.qiDeJieFang,
+        BlessingId.qiDeGongMing,
+        BlessingId.qiDeJianYue,
+      ]);
+      expect(
+        settleEvents5.last.effects.single.label,
+        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +28')),
+      );
+      expect(settleEvents5.last.seatDeltas.single.extraDelta, 28);
+
+      // 6th 7 -> exceeds 2-trigger cap and busts (42 - 14 = 28 > 21)
+      final after6 = BlessingEffects.onCardEnteredHand(
+        players: [after5],
+        playerIndex: 0,
+        drawnCard: s6,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(after6.sevenTransgressionCount, 2);
+      expect(after6.busted, isTrue);
+
+      final settled6 = BlessingEffects.onSettlePlayer(after6, rt);
+      final settleEvents6 = rt.drainEvents();
+      expect(settled6.finalPoints, 0);
+      expect(
+        settleEvents6.where((e) => e.blessingId == BlessingId.qiDeJianYue),
+        isEmpty,
+      );
+    });
+
+    test('7的僭越 still triggers when pointLimit is shifted by 忌惮', () {
+      final rt = makeReverieRt();
+      final p = PlayerState(
+        id: 'p1',
+        name: 'JiDanSeven',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [seven('s1'), seven('s2'), seven('s3'), seven('s4')],
+        hand: [seven('s1'), seven('s2'), seven('s3')],
+        permanentLimitBonus: -5,
+        roundLimitBonus: 10, // pointLimit = 26 != 21, while preDrawPoints == 21
+        blessings: const [
+          OwnedBlessing(id: BlessingId.jiDan),
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: seven('s4'),
+        rt: rt,
+      ).single;
+
+      expect(after.busted, isFalse);
+      expect(after.sevenTransgressionCount, 1);
+      expect(after.pointLimit(21), 28); // 26 + 2 from 忌惮
+      final score = ScoreCalculator.evaluate(
+        hand: after.hand,
+        pointLimit: after.pointLimit(21),
+        pointAdjustment: after.roundPointAdjustment,
+        sevenTransgressionCount: after.sevenTransgressionCount,
+      );
+      expect(score.currentPoints, 21);
+    });
+
     test(
-      '绯色之形 and 黑色幽默 grant +1 on plain matching suit and +2 each on multicolor (+8 with 夺城 on multicolor 8)',
+      '7的僭越 triggers after 换血 shifts drawn 8 into 7 (both engine and preview)',
       () {
-        final rt = makeTestRt(31);
-        const basePlayer = PlayerState(
-          id: 'human',
-          name: '管理员',
+        final rt = makeReverieRt();
+        const card8 = PlayingCard(
+          id: 'c8',
+          suit: CardSuit.club,
+          rank: CardRank.eight,
+        );
+        final p = PlayerState(
+          id: 'p1',
+          name: 'BloodSeven',
           seatIndex: 0,
           seatType: SeatType.human,
           hp: 10,
           gold: 0,
-          permanentDeck: [],
-          hand: [],
-          blessings: [
-            OwnedBlessing(id: BlessingId.feiSeZhiXing),
-            OwnedBlessing(id: BlessingId.heiSeYouMo),
-            OwnedBlessing(id: BlessingId.duoCheng),
+          permanentDeck: [seven('s1'), seven('s2'), seven('s3'), card8],
+          hand: [seven('s1'), seven('s2'), seven('s3')],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.huanXue),
+            OwnedBlessing(id: BlessingId.qiDeJianYue),
           ],
         );
 
-        // Plain heart 5 -> only 绯色之形 (+1)
-        final afterPlain = BlessingEffects.onCardEnteredHand(
-          players: const [basePlayer],
+        final preview = BlessingEffects.previewDrawOutcome(
+          player: p,
+          card: card8,
+          defaultPointLimit: 21,
+        );
+        expect(preview.sevenTransgressionTriggered, isTrue);
+        expect(preview.points, 21);
+        expect(preview.isBusted, isFalse);
+
+        final after = BlessingEffects.onCardEnteredHand(
+          players: [p],
           playerIndex: 0,
-          drawnCard: const PlayingCard(
-            id: 'plain_h5',
+          drawnCard: card8,
+          rt: rt,
+        ).single;
+        final events = rt.drainEvents();
+
+        expect(after.busted, isFalse);
+        expect(after.sevenTransgressionCount, 1);
+        expect(after.hand.last.isSeven, isTrue);
+        expect(events.map((e) => e.sourceName).toList(), [
+          '抽牌 ♣8',
+          '换血',
+          '7的僭越',
+        ]);
+      },
+    );
+
+    test('7的僭越 retrospect keep vs discard and cardAlreadyRevealed preview skips duplicate 换血', () {
+      final rt = makeReverieRt();
+      const retro8 = PlayingCard(
+        id: 'r8',
+        suit: CardSuit.heart,
+        rank: CardRank.eight,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final p = PlayerState(
+        id: 'p1',
+        name: 'RetroSeven',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [seven('s1'), seven('s2'), seven('s3'), retro8],
+        hand: [seven('s1'), seven('s2'), seven('s3')],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+      );
+
+      // Reveal runs 换血 (8 -> 7) and intercepts with retrospect interaction
+      final revealed = BlessingEffects.onCardRevealed(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: retro8,
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(revealed.intercepted, isTrue);
+      expect(revealed.card.isSeven, isTrue);
+      final pendingPlayer = revealed.players.single;
+      expect(pendingPlayer.sevenTransgressionCount, 0);
+
+      // Preview with cardAlreadyRevealed: true must NOT apply 换血 a second time (7 must not become 6)
+      final overlayPreview = BlessingEffects.previewDrawOutcome(
+        player: pendingPlayer,
+        card: revealed.card,
+        defaultPointLimit: 21,
+        includeBustHooks: false,
+        cardAlreadyRevealed: true,
+      );
+      expect(overlayPreview.sevenTransgressionTriggered, isTrue);
+      expect(overlayPreview.points, 21);
+      expect(overlayPreview.isBusted, isFalse);
+
+      // Discard path: does NOT trigger 7的僭越
+      final discarded = BlessingEffects.completeRetrospectDiscard(
+        players: [pendingPlayer],
+        playerIndex: 0,
+        discardedCard: revealed.card,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(discarded.sevenTransgressionCount, 0);
+      expect(discarded.busted, isFalse);
+      expect(discarded.hand.length, 3);
+      expect(discarded.discardedThisRound.single.id, 'r8');
+
+      // Keep path: triggers 7的僭越 and locks score at 21
+      final kept = BlessingEffects.completeRetrospectKeep(
+        players: [pendingPlayer],
+        playerIndex: 0,
+        drawnCard: revealed.card,
+        rt: rt,
+      ).single;
+      final keepEvents = rt.drainEvents();
+      expect(kept.sevenTransgressionCount, 1);
+      expect(kept.busted, isFalse);
+      expect(kept.hand.length, 4);
+      final keptScore = ScoreCalculator.evaluate(
+        hand: kept.hand,
+        pointLimit: kept.pointLimit(21),
+        pointAdjustment: kept.roundPointAdjustment,
+        sevenTransgressionCount: kept.sevenTransgressionCount,
+      );
+      expect(keptScore.currentPoints, 21);
+      expect(
+        keepEvents.any(
+          (e) =>
+              e.blessingId == BlessingId.qiDeJianYue &&
+              e.effects.single.label == '四七也是二十一！点数锁定 21',
+        ),
+        isTrue,
+      );
+    });
+
+    test('5th card drawing a 2 after 1st 7的僭越 smoothly chains into 7的挽歌 rescue to 21', () {
+      final rt = makeReverieRt();
+      const card2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.diamond,
+        rank: CardRank.two,
+      );
+      const deckCard = PlayingCard(
+        id: 'd_other',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+      );
+      final p = PlayerState(
+        id: 'p1',
+        name: 'ElegyChain',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [
+          seven('s1'),
+          seven('s2'),
+          seven('s3'),
+          seven('s4'),
+          card2,
+          deckCard,
+        ],
+        drawPile: [deckCard],
+        hand: [seven('s1'), seven('s2'), seven('s3'), seven('s4')],
+        sevenTransgressionCount: 1,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+        ],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: card2,
+        rt: rt,
+      ).single;
+
+      // 30 - 7 = 23 <= 24 -> 7的挽歌 rescues back to 21
+      expect(after.busted, isFalse);
+      expect(after.qiDeWanGeUsedThisRound, isTrue);
+      expect(after.sevenTransgressionCount, 1);
+      final score = ScoreCalculator.evaluate(
+        hand: after.hand,
+        pointLimit: after.pointLimit(21),
+        pointAdjustment: after.roundPointAdjustment,
+        sevenTransgressionCount: after.sevenTransgressionCount,
+      );
+      expect(score.currentPoints, 21);
+
+      final settled = BlessingEffects.onSettlePlayer(after, rt);
+      expect(settled.basePoints, 42);
+      expect(settled.extraPoints, 14);
+      expect(settled.finalPoints, 56);
+    });
+
+    test('AiStrategy greedily draws with 7的僭越, keeps retrospect 7, and values 7的共鸣/7的僭越 in shop', () {
+      const config = GameBalanceConfig(cardPoolMode: CardPoolMode.reverie);
+      final rng = Random(11);
+
+      GameState makeState(
+        PlayerState ai, {
+        GamePhase phase = GamePhase.stepDecision,
+      }) {
+        return GameState(
+          config: config,
+          aiDifficulty: AiDifficulty.hard,
+          roundNumber: 3,
+          stepNumber: 4,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: phase,
+          players: [ai],
+        );
+      }
+
+      // 1. Greedy draw: >= 75% sevens overrides 7的解放 21pt hard stop
+      final greedyAi = PlayerState(
+        id: 'ai_1',
+        name: 'AI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 10,
+        permanentDeck: [
+          seven('h1'),
+          seven('h2'),
+          seven('h3'),
+          seven('d1'),
+          seven('d2'),
+          seven('d3'),
+          const PlayingCard(id: 'n1', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        hand: [seven('h1'), seven('h2'), seven('h3')],
+        drawPile: [
+          seven('d1'),
+          seven('d2'),
+          seven('d3'),
+          const PlayingCard(id: 'n1', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: makeState(greedyAi),
+          ai: greedyAi,
+          rng: rng,
+        ),
+        isA<DrawCardAction>(),
+      );
+
+      // 2. Conservative stand when 7 ratio < 75% and nonSevenCount > 1
+      final cautiousAi = greedyAi.copyWith(
+        drawPile: [
+          seven('d1'),
+          const PlayingCard(id: 'n1', suit: CardSuit.club, rank: CardRank.two),
+          const PlayingCard(
+            id: 'n2',
             suit: CardSuit.heart,
             rank: CardRank.five,
           ),
-          rt: rt,
-        );
-        expect(afterPlain[0].roundLimitBonus, 1);
-        rt.drainEvents();
-
-        // Multicolor 8 -> 夺城 (+4) + 绯色之形 (+2) + 黑色幽默 (+2) = +8
-        final afterMulti8 = BlessingEffects.onCardEnteredHand(
-          players: const [basePlayer],
-          playerIndex: 0,
-          drawnCard: const PlayingCard(
-            id: 'multi_s8',
+          const PlayingCard(
+            id: 'n3',
             suit: CardSuit.spade,
-            rank: CardRank.eight,
-            enchantment: CardEnchantment.multicolor,
+            rank: CardRank.nine,
           ),
-          rt: rt,
-        );
-        expect(afterMulti8[0].roundLimitBonus, 8);
-        final events = rt.drainEvents();
-        final feiSe = events.firstWhere(
-          (e) => e.blessingId == BlessingId.feiSeZhiXing,
-        );
-        final heiSe = events.firstWhere(
-          (e) => e.blessingId == BlessingId.heiSeYouMo,
-        );
-        expect(feiSe.seatDeltas.first.limitDelta, 2);
-        expect(heiSe.seatDeltas.first.limitDelta, 2);
-      },
-    );
+        ],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: makeState(cautiousAi),
+          ai: cautiousAi,
+          rng: rng,
+        ),
+        isA<StandAction>(),
+      );
+
+      // 3. Hard stop after 2 transgressions reached
+      final cappedAi = greedyAi.copyWith(
+        hand: [seven('h1'), seven('h2'), seven('h3'), seven('h4'), seven('h5')],
+        drawPile: [seven('d1'), seven('d2')],
+        sevenTransgressionCount: 2,
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: makeState(cappedAi),
+          ai: cappedAi,
+          rng: rng,
+        ),
+        isA<StandAction>(),
+      );
+
+      // 4. Retrospect decision keeps 7 (even with 换血 already applied) and discards 6th 7
+      final retroCard = seven('r7', enchantment: CardEnchantment.retrospect);
+      final retroKeepAi = greedyAi.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+        pendingInteractions: [
+          PendingInteraction(
+            id: 'i1',
+            kind: PendingInteractionKind.retrospectDiscard,
+            title: '附术·回溯',
+            subtitle: '保留或丢弃',
+            cardCandidates: [retroCard],
+          ),
+        ],
+      );
+      final keepAct = AiStrategy.resolvePendingInteraction(
+        state: makeState(retroKeepAi, phase: GamePhase.resolvingStep),
+        ai: retroKeepAi,
+        rng: rng,
+      );
+      expect(keepAct, isA<ResolveRetrospectAction>());
+      expect((keepAct as ResolveRetrospectAction).discard, isFalse);
+
+      final retroDiscardAi = cappedAi.copyWith(
+        pendingInteractions: [
+          PendingInteraction(
+            id: 'i2',
+            kind: PendingInteractionKind.retrospectDiscard,
+            title: '附术·回溯',
+            subtitle: '保留或丢弃',
+            cardCandidates: [retroCard],
+          ),
+        ],
+      );
+      final discardAct = AiStrategy.resolvePendingInteraction(
+        state: makeState(retroDiscardAi, phase: GamePhase.resolvingStep),
+        ai: retroDiscardAi,
+        rng: rng,
+      );
+      expect(discardAct, isA<ResolveRetrospectAction>());
+      expect((discardAct as ResolveRetrospectAction).discard, isTrue);
+
+      // 5. Shop scoring actively buys 7的共鸣 and 7的僭越 in a 7-archetype build
+      final shopAiForGongMing = PlayerState(
+        id: 'ai_shop1',
+        name: 'AI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 10,
+        permanentDeck: [seven('a1'), seven('a2'), seven('a3'), seven('a4')],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeYinLi),
+        ],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              blessingId: BlessingId.qiDeGongMing,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              blessingId: BlessingId.shuangShengZi,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final buyGongMing = AiStrategy.decideShopAction(
+        state: makeState(shopAiForGongMing, phase: GamePhase.shop),
+        ai: shopAiForGongMing,
+        rng: rng,
+      );
+      expect(buyGongMing, isA<ShopBuySlotAction>());
+      expect((buyGongMing as ShopBuySlotAction).slotIndex, 0);
+
+      final shopAiForJianYue = PlayerState(
+        id: 'ai_shop2',
+        name: 'AI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 12,
+        permanentDeck: [seven('a1'), seven('a2'), seven('a3'), seven('a4')],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeGongMing),
+          OwnedBlessing(id: BlessingId.qiDeYinLi),
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+        ],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 9,
+              purchased: false,
+              blessingId: BlessingId.qiDeJianYue,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 2,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final buyJianYue = AiStrategy.decideShopAction(
+        state: makeState(shopAiForJianYue, phase: GamePhase.shop),
+        ai: shopAiForJianYue,
+        rng: rng,
+      );
+      expect(buyJianYue, isA<ShopBuySlotAction>());
+      expect((buyJianYue as ShopBuySlotAction).slotIndex, 0);
+    });
   });
 }
