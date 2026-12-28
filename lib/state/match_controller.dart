@@ -40,6 +40,7 @@ class AppSettings {
   AnimationSpeed get animationSpeed => matchRules.animationSpeed;
   ArchetypeBoostPreset get archetypeBoostPreset =>
       matchRules.archetypeBoostPreset;
+  CardPoolMode get cardPoolMode => matchRules.cardPoolMode;
 
   AppSettings copyWith({
     MatchRulesConfig? matchRules,
@@ -93,6 +94,12 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   void setArchetypeBoostPreset(ArchetypeBoostPreset preset) {
     state = state.copyWith(
       matchRules: state.matchRules.copyWith(archetypeBoostPreset: preset),
+    );
+  }
+
+  void setCardPoolMode(CardPoolMode mode) {
+    state = state.copyWith(
+      matchRules: state.matchRules.copyWith(cardPoolMode: mode),
     );
   }
 
@@ -423,10 +430,7 @@ class MatchController extends Notifier<GameState?> {
     if (!MatchAnimationTimings.isUltimateEvent(ev)) return;
     final isSelfEvent = ev.playerId == localPlayerId;
     _hapticLight();
-    _playSfx(
-      GameSfx.blessingTrigger,
-      volumeScale: isSelfEvent ? 0.72 : 0.48,
-    );
+    _playSfx(GameSfx.blessingTrigger, volumeScale: isSelfEvent ? 0.72 : 0.48);
   }
 
   void _playSfx(GameSfx sfx, {double volumeScale = 1.0}) {

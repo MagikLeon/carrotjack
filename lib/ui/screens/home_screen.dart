@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../audio/sound_service.dart';
 import '../../config/app_info.dart';
+import '../../engine/catalog/blessing_catalog.dart';
+import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/player_model.dart';
 import '../../state/match_controller.dart';
@@ -30,7 +32,8 @@ class HomeScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 740 || constraints.maxHeight < 350;
+                final isCompact =
+                    constraints.maxWidth < 740 || constraints.maxHeight < 350;
 
                 return Row(
                   children: [
@@ -111,7 +114,7 @@ class HomeScreen extends ConsumerWidget {
                               ),
                               color: EndfieldColors.bgSubtle,
                               child: Text(
-                                'CARROTJACK ${AppInfo.versionTag} · 55 祝福 · 11 卡包变化 · 4 附术',
+                                'CARROTJACK ${AppInfo.versionTag} · ${BlessingCatalog.officialBlessings.length}+${BlessingCatalog.expandedBlessings.length} 祝福 · 11 卡包变化 · 4 附术',
                                 style: const TextStyle(
                                   fontSize: 10.5,
                                   color: EndfieldColors.textBody,
@@ -122,78 +125,126 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             SizedBox(height: isCompact ? 12 : 18),
 
-                            // Difficulty Selector Tabs
-                            const Text(
-                              'AI 对手强度 // STATION DIFFICULTY',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                color: EndfieldColors.textMuted,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
+                            // Difficulty & Card Pool Dual-Zone Selector Row
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                for (int i = 0; i < AiDifficulty.values.length; i++) ...[
-                                  Builder(
-                                    builder: (_) {
-                                      final d = AiDifficulty.values[i];
-                                      final active = settings.aiDifficulty == d;
-                                      return Padding(
-                                        padding: const EdgeInsets.only(right: 7),
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            SoundService.instance.play(
-                                              GameSfx.uiClick,
-                                              enabled: settings.sfxEnabled,
-                                            );
-                                            settingsNotifier.setDifficulty(d);
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 5.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: active
-                                                  ? EndfieldColors.ink
-                                                  : Colors.white,
-                                              border: Border.all(
-                                                color: active
-                                                    ? EndfieldColors.ink
-                                                    : EndfieldColors.borderBright,
+                                Expanded(
+                                  flex: 58,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'AI 难度 // DIFFICULTY',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          color: EndfieldColors.textMuted,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Row(
+                                        children: [
+                                          for (
+                                            int i = 0;
+                                            i < AiDifficulty.values.length;
+                                            i++
+                                          ) ...[
+                                            if (i > 0) const SizedBox(width: 4),
+                                            Expanded(
+                                              child: _HomeOptionChip(
+                                                key: Key(
+                                                  'home_difficulty_${AiDifficulty.values[i].name}',
+                                                ),
+                                                label: AiDifficulty
+                                                    .values[i]
+                                                    .label,
+                                                active:
+                                                    settings.aiDifficulty ==
+                                                    AiDifficulty.values[i],
+                                                onTap: () {
+                                                  SoundService.instance.play(
+                                                    GameSfx.uiClick,
+                                                    enabled:
+                                                        settings.sfxEnabled,
+                                                  );
+                                                  settingsNotifier
+                                                      .setDifficulty(
+                                                        AiDifficulty.values[i],
+                                                      );
+                                                },
                                               ),
                                             ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (active) ...[
-                                                  Container(
-                                                    width: 5.5,
-                                                    height: 5.5,
-                                                    color: EndfieldColors.yellow,
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                ],
-                                                Text(
-                                                  '0${i + 1} ${d.label}',
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: active
-                                                        ? EndfieldColors.yellow
-                                                        : EndfieldColors.ink,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
+                                          ],
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 42,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        '卡池模式 // POOL',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          color: EndfieldColors.textMuted,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Row(
+                                        children: [
+                                          for (
+                                            int i = 0;
+                                            i < CardPoolMode.values.length;
+                                            i++
+                                          ) ...[
+                                            if (i > 0) const SizedBox(width: 4),
+                                            Expanded(
+                                              child: _HomeOptionChip(
+                                                key: Key(
+                                                  'home_card_pool_${CardPoolMode.values[i].name}',
+                                                ),
+                                                label: CardPoolMode
+                                                    .values[i]
+                                                    .label,
+                                                active:
+                                                    settings.cardPoolMode ==
+                                                    CardPoolMode.values[i],
+                                                highlightReverie:
+                                                    CardPoolMode.values[i] ==
+                                                    CardPoolMode.reverie,
+                                                onTap: () {
+                                                  SoundService.instance.play(
+                                                    GameSfx.uiClick,
+                                                    enabled:
+                                                        settings.sfxEnabled,
+                                                  );
+                                                  settingsNotifier
+                                                      .setCardPoolMode(
+                                                        CardPoolMode.values[i],
+                                                      );
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
                             SizedBox(height: isCompact ? 12 : 18),
@@ -205,7 +256,11 @@ class HomeScreen extends ConsumerWidget {
                                   flex: 58,
                                   child: EndfieldButton(
                                     label: '开始 4 人对局',
-                                    sublabel: '单机模拟 · 3 位策略 AI',
+                                    sublabel:
+                                        settings.cardPoolMode ==
+                                            CardPoolMode.reverie
+                                        ? '单机模拟 · 狂想卡池 · 3 AI'
+                                        : '单机模拟 · 3 位策略 AI',
                                     icon: Icons.play_arrow_rounded,
                                     onPressed: () {
                                       ref
@@ -257,7 +312,8 @@ class HomeScreen extends ConsumerWidget {
                                   child: _CompactNavTile(
                                     code: '01 // CODEX',
                                     title: '图鉴百科',
-                                    subtitle: '55 祝福 · 卡包 · 附术',
+                                    subtitle:
+                                        '${BlessingCatalog.officialBlessings.length}+${BlessingCatalog.expandedBlessings.length} 祝福 · 卡包 · 附术',
                                     accent: EndfieldColors.cyan,
                                     icon: Icons.menu_book,
                                     onTap: () {
@@ -288,7 +344,8 @@ class HomeScreen extends ConsumerWidget {
                                       );
                                       Navigator.of(context).push(
                                         MaterialPageRoute<void>(
-                                          builder: (_) => const RulesSettingsScreen(),
+                                          builder: (_) =>
+                                              const RulesSettingsScreen(),
                                         ),
                                       );
                                     },
@@ -305,9 +362,7 @@ class HomeScreen extends ConsumerWidget {
                     // Right Live Hero Card Showcase Stage
                     Expanded(
                       flex: 48,
-                      child: _HeroCardStage(
-                        sfxEnabled: settings.sfxEnabled,
-                      ),
+                      child: _HeroCardStage(sfxEnabled: settings.sfxEnabled),
                     ),
                   ],
                 );
@@ -390,7 +445,8 @@ class _HeroCardStageState extends State<_HeroCardStage> {
 
   final math.Random _rng = math.Random();
   int _selected = 2; // Golden King Rabbit sits center by default
-  bool _centerFlipped = false; // Flips card-back easter egg OR enchanted back preview
+  bool _centerFlipped =
+      false; // Flips card-back easter egg OR enchanted back preview
   PlayingCard? _revealedCard;
   int _revealSerial = 0;
   double _dragDx = 0;
@@ -486,12 +542,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
       final title = '${c.suit.label}${c.rank.label}$rankTag';
       final ench = c.enchantment;
       if (ench == null) {
-        return (
-          tag: '普通牌',
-          title: title,
-          body: '没有附术的普通牌。',
-          hint: '点击盖回',
-        );
+        return (tag: '普通牌', title: title, body: '没有附术的普通牌。', hint: '点击盖回');
       }
       return (
         tag: '附术·${ench.label}',
@@ -578,7 +629,11 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(width: 5, height: 5, color: EndfieldColors.yellow),
+                    Container(
+                      width: 5,
+                      height: 5,
+                      color: EndfieldColors.yellow,
+                    ),
                     const SizedBox(width: 5),
                     const Text(
                       'SPECIMEN // 滑动或点击切换',
@@ -609,12 +664,14 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                   key: ValueKey('hero_pos_${_slots[i].id}'),
                   duration: const Duration(milliseconds: 320),
                   curve: Curves.easeOutCubic,
-                  left: cx -
+                  left:
+                      cx -
                       cardW / 2 +
                       _offsetOf(i).sign.toDouble() *
                           _spreadX[_offsetOf(i).abs().clamp(0, 2)] *
                           cardW,
-                  top: cy -
+                  top:
+                      cy -
                       cardH / 2 +
                       _dropY[_offsetOf(i).abs().clamp(0, 2)] * cardH,
                   width: cardW,
@@ -656,7 +713,8 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                                     height: cardH,
                                   )
                                 : _FlipRevealCard(
-                                    showFace: !(i == _selected && _centerFlipped),
+                                    showFace:
+                                        !(i == _selected && _centerFlipped),
                                     card: _slots[i].card,
                                     backEnchantment:
                                         _slots[i].card?.enchantment,
@@ -717,7 +775,9 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 180),
                           child: Column(
-                            key: ValueKey('${info.tag}|${info.title}|${info.body}'),
+                            key: ValueKey(
+                              '${info.tag}|${info.title}|${info.body}',
+                            ),
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -902,8 +962,8 @@ class _HeroBackdropPainter extends CustomPainter {
         center + Offset(math.cos(a), math.sin(a)) * r2,
         isMajor
             ? (Paint()
-              ..color = EndfieldColors.yellow
-              ..strokeWidth = 1.8)
+                ..color = EndfieldColors.yellow
+                ..strokeWidth = 1.8)
             : tickPaint,
       );
     }
@@ -1022,7 +1082,80 @@ class _CompactNavTile extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.arrow_forward, size: 14, color: EndfieldColors.ink),
+            const Icon(
+              Icons.arrow_forward,
+              size: 14,
+              color: EndfieldColors.ink,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeOptionChip extends StatelessWidget {
+  const _HomeOptionChip({
+    super.key,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.highlightReverie = false,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final bool highlightReverie;
+
+  @override
+  Widget build(BuildContext context) {
+    final isReverieActive = active && highlightReverie;
+    final bgColor = isReverieActive
+        ? EndfieldColors.cyanInk
+        : (active ? EndfieldColors.ink : Colors.white);
+    final borderColor = isReverieActive
+        ? EndfieldColors.ink
+        : (active ? EndfieldColors.ink : EndfieldColors.borderBright);
+    final dotColor = isReverieActive
+        ? EndfieldColors.cyan
+        : EndfieldColors.yellow;
+    final textColor = isReverieActive
+        ? Colors.white
+        : (active ? EndfieldColors.yellow : EndfieldColors.ink);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5.5),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border.all(
+            color: borderColor,
+            width: isReverieActive ? 1.2 : 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (active) ...[
+              Container(width: 5, height: 5, color: dotColor),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: textColor,
+                ),
+              ),
+            ),
           ],
         ),
       ),

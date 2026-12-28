@@ -14,6 +14,7 @@ import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/state/match_controller.dart';
 import 'package:carrotjack/state/match_view_state.dart';
+import 'package:carrotjack/ui/screens/codex_screen.dart';
 import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
 import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
@@ -79,13 +80,17 @@ List<PlayingCard> _makeSampleHand(String prefix, int count) {
 GameState _buildStressState({
   required int handCount,
   GamePhase phase = GamePhase.stepDecision,
+  GameBalanceConfig config = GameBalanceConfig.standard,
   List<PendingInteraction> humanInteractions = const [],
 }) {
-  final hands = List.generate(4, (seat) => _makeSampleHand('p$seat', handCount));
+  final hands = List.generate(
+    4,
+    (seat) => _makeSampleHand('p$seat', handCount),
+  );
   final extraPile = _makeSampleHand('deck', 4);
 
   return GameState(
-    config: GameBalanceConfig.standard,
+    config: config,
     aiDifficulty: AiDifficulty.normal,
     roundNumber: 5,
     stepNumber: handCount,
@@ -198,7 +203,9 @@ Future<void> _renderAndCapture(
 
     final container = ProviderContainer(
       overrides: [
-        matchControllerProvider.overrideWith(() => _FixedMatchController(state)),
+        matchControllerProvider.overrideWith(
+          () => _FixedMatchController(state),
+        ),
         if (uiMeta != null)
           matchUiMetaProvider.overrideWith(() => _FixedUiMetaNotifier(uiMeta)),
       ],
@@ -245,24 +252,23 @@ Future<void> _renderAndCapture(
 
 void main() {
   group('Core Layout Stress & README Screenshots', () {
-    testWidgets(
-      'Phone 15-card max stress on 915x412 and compact 800x360',
-      (tester) async {
-        final fullHandState = _buildStressState(handCount: 15);
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: fullHandState,
-          outputFileName: 'stress_15cards_915x412.png',
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(800, 360),
-          state: fullHandState,
-          outputFileName: 'stress_15cards_800x360.png',
-        );
-      },
-    );
+    testWidgets('Phone 15-card max stress on 915x412 and compact 800x360', (
+      tester,
+    ) async {
+      final fullHandState = _buildStressState(handCount: 15);
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: fullHandState,
+        outputFileName: 'stress_15cards_915x412.png',
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: fullHandState,
+        outputFileName: 'stress_15cards_800x360.png',
+      );
+    });
 
     testWidgets(
       'Phone 8-card single-row max table on 915x412 (README match_table)',
@@ -335,543 +341,523 @@ void main() {
       },
     );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (三位魔王 → 66) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_sanweimowang',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.settlement,
-          sourceName: '三位魔王',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.sanWeiMoWang,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreSet,
-              label: '当前点数变为 66',
-            ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.hp,
-              label: '恢复 2 萝卜点',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              scoreBadgeText: '→66',
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 66,
-                pointLimit: 30,
-                extraPoints: 6,
-                busted: false,
-              ),
-            ),
-          ],
-        );
-
-        final base = _buildStressState(
-          handCount: 3,
-          phase: GamePhase.settlingEffects,
-        );
-        final jqkHand = const [
-          PlayingCard(id: 'ult_j', suit: CardSuit.spade, rank: CardRank.jack),
-          PlayingCard(id: 'ult_q', suit: CardSuit.heart, rank: CardRank.queen),
-          PlayingCard(id: 'ult_k', suit: CardSuit.diamond, rank: CardRank.king),
-        ];
-        final players = [...base.players];
-        players[0] = players[0].copyWith(hand: jqkHand, hp: 10);
-        final state = base.copyWith(
-          players: players,
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
+    testWidgets('Ultimate Cut-in Banner (三位魔王 → 66) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_sanweimowang',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.settlement,
+        sourceName: '三位魔王',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.sanWeiMoWang,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '当前点数变为 66',
+          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.hp, label: '恢复 2 萝卜点'),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            scoreBadgeText: '→66',
+            snapshot: VisualSeatSnapshot(
               currentPoints: 66,
               pointLimit: 30,
               extraPoints: 6,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_sanweimowang_915x412.png',
-          settleDelay: const Duration(milliseconds: 900),
-        );
-      },
-    );
-
-    testWidgets(
-      'Ultimate Cut-in Banner (7的解放 21×2 → 42) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_qidejiefang',
-          seatIndex: 2,
-          playerId: 'ai_2',
-          playerName: '卡兹戴尔巫师',
-          timing: TriggerTiming.settlement,
-          sourceName: '7的解放',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.qiDeJieFang,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreSet,
-              label: '点数翻倍（21 → 42）',
-            ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +3',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 2,
-              playerId: 'ai_2',
-              scoreBadgeText: '×2',
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 42,
-                pointLimit: 21,
-                extraPoints: 3,
-                busted: false,
-              ),
-            ),
-          ],
-        );
-
-        final base = _buildStressState(
-          handCount: 3,
-          phase: GamePhase.settlingEffects,
-        );
-        final sevensHand = const [
-          PlayingCard(id: 'ult_7a', suit: CardSuit.heart, rank: CardRank.seven),
-          PlayingCard(
-            id: 'ult_7b',
-            suit: CardSuit.spade,
-            rank: CardRank.seven,
-            enchantment: CardEnchantment.gold,
           ),
-          PlayingCard(id: 'ult_7c', suit: CardSuit.club, rank: CardRank.seven),
-        ];
-        final players = [...base.players];
-        players[2] = players[2].copyWith(hand: sevensHand);
-        final state = base.copyWith(
-          players: players,
-          activePointerSeatIndex: 2,
-          activePlaybackEvent: ev,
-          playbackSeatSnapshots: const {
-            'ai_2': VisualSeatSnapshot(
+        ],
+      );
+
+      final base = _buildStressState(
+        handCount: 3,
+        phase: GamePhase.settlingEffects,
+      );
+      final jqkHand = const [
+        PlayingCard(id: 'ult_j', suit: CardSuit.spade, rank: CardRank.jack),
+        PlayingCard(id: 'ult_q', suit: CardSuit.heart, rank: CardRank.queen),
+        PlayingCard(id: 'ult_k', suit: CardSuit.diamond, rank: CardRank.king),
+      ];
+      final players = [...base.players];
+      players[0] = players[0].copyWith(hand: jqkHand, hp: 10);
+      final state = base.copyWith(
+        players: players,
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 66,
+            pointLimit: 30,
+            extraPoints: 6,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_sanweimowang_915x412.png',
+        settleDelay: const Duration(milliseconds: 900),
+      );
+    });
+
+    testWidgets('Ultimate Cut-in Banner (7的解放 21×2 → 42) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_qidejiefang',
+        seatIndex: 2,
+        playerId: 'ai_2',
+        playerName: '卡兹戴尔巫师',
+        timing: TriggerTiming.settlement,
+        sourceName: '7的解放',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.qiDeJieFang,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '点数翻倍（21 → 42）',
+          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +3'),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 2,
+            playerId: 'ai_2',
+            scoreBadgeText: '×2',
+            snapshot: VisualSeatSnapshot(
               currentPoints: 42,
               pointLimit: 21,
               extraPoints: 3,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_qidejiefang_915x412.png',
-          settleDelay: const Duration(milliseconds: 900),
-        );
-      },
-    );
+          ),
+        ],
+      );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (末位之金 15/15 → +10) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_moweizhijin',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.settlement,
-          sourceName: '末位之金',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.moWeiZhiJin,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +10',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              extraDelta: 10,
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 34,
-                pointLimit: 36,
-                extraPoints: 16,
-                busted: false,
-              ),
-            ),
-          ],
-        );
+      final base = _buildStressState(
+        handCount: 3,
+        phase: GamePhase.settlingEffects,
+      );
+      final sevensHand = const [
+        PlayingCard(id: 'ult_7a', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(
+          id: 'ult_7b',
+          suit: CardSuit.spade,
+          rank: CardRank.seven,
+          enchantment: CardEnchantment.gold,
+        ),
+        PlayingCard(id: 'ult_7c', suit: CardSuit.club, rank: CardRank.seven),
+      ];
+      final players = [...base.players];
+      players[2] = players[2].copyWith(hand: sevensHand);
+      final state = base.copyWith(
+        players: players,
+        activePointerSeatIndex: 2,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'ai_2': VisualSeatSnapshot(
+            currentPoints: 42,
+            pointLimit: 21,
+            extraPoints: 3,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_qidejiefang_915x412.png',
+        settleDelay: const Duration(milliseconds: 900),
+      );
+    });
 
-        final base = _buildStressState(
-          handCount: 15,
-          phase: GamePhase.settlingEffects,
-        );
-        final state = base.copyWith(
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
+    testWidgets('Ultimate Cut-in Banner (末位之金 15/15 → +10) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_moweizhijin',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.settlement,
+        sourceName: '末位之金',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.moWeiZhiJin,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +10',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            extraDelta: 10,
+            snapshot: VisualSeatSnapshot(
               currentPoints: 34,
               pointLimit: 36,
               extraPoints: 16,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_moweizhijin_915x412.png',
-          settleDelay: const Duration(milliseconds: 900),
-        );
-      },
-    );
-
-    testWidgets(
-      'Ultimate Cut-in Banner (“集群” ♥ 同花 → +6/+4金) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_jiqun',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.settlement,
-          sourceName: '“集群”',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.jiQun,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +6',
-            ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +4',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              extraDelta: 6,
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 20,
-                pointLimit: 24,
-                extraPoints: 12,
-                busted: false,
-              ),
-            ),
-          ],
-        );
-
-        final base = _buildStressState(
-          handCount: 4,
-          phase: GamePhase.settlingEffects,
-        );
-        final heartsHand = const [
-          PlayingCard(id: 'ult_h1', suit: CardSuit.heart, rank: CardRank.four),
-          PlayingCard(id: 'ult_h2', suit: CardSuit.heart, rank: CardRank.five),
-          PlayingCard(id: 'ult_h3', suit: CardSuit.heart, rank: CardRank.five),
-          PlayingCard(
-            id: 'ult_h4',
-            suit: CardSuit.spade,
-            rank: CardRank.six,
-            enchantment: CardEnchantment.multicolor,
           ),
-        ];
-        final players = [...base.players];
-        players[0] = players[0].copyWith(hand: heartsHand);
-        final state = base.copyWith(
-          players: players,
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
+        ],
+      );
+
+      final base = _buildStressState(
+        handCount: 15,
+        phase: GamePhase.settlingEffects,
+      );
+      final state = base.copyWith(
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 34,
+            pointLimit: 36,
+            extraPoints: 16,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_moweizhijin_915x412.png',
+        settleDelay: const Duration(milliseconds: 900),
+      );
+    });
+
+    testWidgets('Ultimate Cut-in Banner (“集群” ♥ 同花 → +6/+4金) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_jiqun',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.settlement,
+        sourceName: '“集群”',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.jiQun,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +6',
+          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +4'),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            extraDelta: 6,
+            snapshot: VisualSeatSnapshot(
               currentPoints: 20,
               pointLimit: 24,
               extraPoints: 12,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_jiqun_915x412.png',
-          settleDelay: const Duration(milliseconds: 720),
-        );
-      },
-    );
+          ),
+        ],
+      );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (“同化” ♠ 全牌库纯色 → +8) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_tonghua',
-          seatIndex: 1,
-          playerId: 'ai_1',
-          playerName: '塞什卡信使',
-          timing: TriggerTiming.roundStart,
-          sourceName: '“同化”',
-          sourceSubtitle: '轮次开始祝福触发',
-          blessingId: BlessingId.tongHua,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.extraUp,
-              label: '本轮额外点数 +8',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 1,
-              playerId: 'ai_1',
-              extraDelta: 8,
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 0,
-                pointLimit: 25,
-                extraPoints: 8,
-                busted: false,
-              ),
-            ),
-          ],
-        );
+      final base = _buildStressState(
+        handCount: 4,
+        phase: GamePhase.settlingEffects,
+      );
+      final heartsHand = const [
+        PlayingCard(id: 'ult_h1', suit: CardSuit.heart, rank: CardRank.four),
+        PlayingCard(id: 'ult_h2', suit: CardSuit.heart, rank: CardRank.five),
+        PlayingCard(id: 'ult_h3', suit: CardSuit.heart, rank: CardRank.five),
+        PlayingCard(
+          id: 'ult_h4',
+          suit: CardSuit.spade,
+          rank: CardRank.six,
+          enchantment: CardEnchantment.multicolor,
+        ),
+      ];
+      final players = [...base.players];
+      players[0] = players[0].copyWith(hand: heartsHand);
+      final state = base.copyWith(
+        players: players,
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 20,
+            pointLimit: 24,
+            extraPoints: 12,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_jiqun_915x412.png',
+        settleDelay: const Duration(milliseconds: 720),
+      );
+    });
 
-        final base = _buildStressState(
-          handCount: 0,
-          phase: GamePhase.resolvingStep,
-        );
-        final spadesDeck = const [
-          PlayingCard(id: 'ult_s1', suit: CardSuit.spade, rank: CardRank.ace),
-          PlayingCard(id: 'ult_s2', suit: CardSuit.spade, rank: CardRank.five),
-          PlayingCard(id: 'ult_s3', suit: CardSuit.spade, rank: CardRank.seven),
-          PlayingCard(id: 'ult_s4', suit: CardSuit.spade, rank: CardRank.ten),
-        ];
-        final players = [...base.players];
-        players[1] = players[1].copyWith(
-          permanentDeck: spadesDeck,
-          drawPile: spadesDeck,
-        );
-        final state = base.copyWith(
-          players: players,
-          activePointerSeatIndex: 1,
-          activePlaybackEvent: ev,
-          playbackSeatSnapshots: const {
-            'ai_1': VisualSeatSnapshot(
+    testWidgets('Ultimate Cut-in Banner (“同化” ♠ 全牌库纯色 → +8) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_tonghua',
+        seatIndex: 1,
+        playerId: 'ai_1',
+        playerName: '塞什卡信使',
+        timing: TriggerTiming.roundStart,
+        sourceName: '“同化”',
+        sourceSubtitle: '轮次开始祝福触发',
+        blessingId: BlessingId.tongHua,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +8',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'ai_1',
+            extraDelta: 8,
+            snapshot: VisualSeatSnapshot(
               currentPoints: 0,
               pointLimit: 25,
               extraPoints: 8,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_tonghua_915x412.png',
-          settleDelay: const Duration(milliseconds: 720),
-        );
-      },
-    );
+          ),
+        ],
+      );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (暴君 破限反压 +10) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_ult_baojun',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.bustPrevention,
-          sourceName: '暴君',
-          sourceSubtitle: '巫术祝福效果触发',
-          blessingId: BlessingId.baoJun,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.limitUp,
-              label: '本轮点数上限 +10',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              limitDelta: 10,
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 30,
-                pointLimit: 31,
-                extraPoints: 6,
-                busted: false,
-              ),
-            ),
-          ],
-        );
+      final base = _buildStressState(
+        handCount: 0,
+        phase: GamePhase.resolvingStep,
+      );
+      final spadesDeck = const [
+        PlayingCard(id: 'ult_s1', suit: CardSuit.spade, rank: CardRank.ace),
+        PlayingCard(id: 'ult_s2', suit: CardSuit.spade, rank: CardRank.five),
+        PlayingCard(id: 'ult_s3', suit: CardSuit.spade, rank: CardRank.seven),
+        PlayingCard(id: 'ult_s4', suit: CardSuit.spade, rank: CardRank.ten),
+      ];
+      final players = [...base.players];
+      players[1] = players[1].copyWith(
+        permanentDeck: spadesDeck,
+        drawPile: spadesDeck,
+      );
+      final state = base.copyWith(
+        players: players,
+        activePointerSeatIndex: 1,
+        activePlaybackEvent: ev,
+        playbackSeatSnapshots: const {
+          'ai_1': VisualSeatSnapshot(
+            currentPoints: 0,
+            pointLimit: 25,
+            extraPoints: 8,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_tonghua_915x412.png',
+        settleDelay: const Duration(milliseconds: 720),
+      );
+    });
 
-        final base = _buildStressState(
-          handCount: 3,
-          phase: GamePhase.resolvingStep,
-        );
-        final state = base.copyWith(
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackEffectApplied: false,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
+    testWidgets('Ultimate Cut-in Banner (暴君 破限反压 +10) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_ult_baojun',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.bustPrevention,
+        sourceName: '暴君',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.baoJun,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '本轮点数上限 +10',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            limitDelta: 10,
+            snapshot: VisualSeatSnapshot(
               currentPoints: 30,
-              pointLimit: 21,
+              pointLimit: 31,
               extraPoints: 6,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_baojun_915x412.png',
-          settleDelay: const Duration(milliseconds: 560),
-        );
-      },
-    );
+          ),
+        ],
+      );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (7的挽歌 绝境拉回 →21) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_ult_qidewange',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.bustPrevention,
-          sourceName: '7的挽歌',
-          sourceSubtitle: '巫术祝福效果触发',
-          blessingId: BlessingId.qiDeWanGe,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreSet,
-              label: '阻止爆牌，点数设为 21',
-            ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.card,
-              label: '牌库 ♠9 变为 ♠7',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              scoreBadgeText: '→21',
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 21,
-                pointLimit: 21,
-                extraPoints: 0,
-                busted: false,
-              ),
-            ),
-          ],
-        );
+      final base = _buildStressState(
+        handCount: 3,
+        phase: GamePhase.resolvingStep,
+      );
+      final state = base.copyWith(
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackEffectApplied: false,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 30,
+            pointLimit: 21,
+            extraPoints: 6,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_baojun_915x412.png',
+        settleDelay: const Duration(milliseconds: 560),
+      );
+    });
 
-        final base = _buildStressState(
-          handCount: 3,
-          phase: GamePhase.resolvingStep,
-        );
-        final state = base.copyWith(
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackEffectApplied: false,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
-              currentPoints: 23,
+    testWidgets('Ultimate Cut-in Banner (7的挽歌 绝境拉回 →21) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_ult_qidewange',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.bustPrevention,
+        sourceName: '7的挽歌',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.qiDeWanGe,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '阻止爆牌，点数设为 21',
+          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.card, label: '牌库 ♠9 变为 ♠7'),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            scoreBadgeText: '→21',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 21,
               pointLimit: 21,
               extraPoints: 0,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_qidewange_915x412.png',
-          settleDelay: const Duration(milliseconds: 560),
-        );
-      },
-    );
+          ),
+        ],
+      );
 
-    testWidgets(
-      'Ultimate Cut-in Banner (命结 溢出折返 →4) on 915x412',
-      (tester) async {
-        const ev = TriggerEvent(
-          id: 'ev_preview_ult_mingjie',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.bustPrevention,
-          sourceName: '命结',
-          sourceSubtitle: '附加祝福效果触发',
-          blessingId: BlessingId.mingJie,
-          effects: [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreSet,
-              label: '阻止爆牌，当前点数转为 4',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: 'human',
-              scoreBadgeText: '→4',
-              snapshot: VisualSeatSnapshot(
-                currentPoints: 4,
-                pointLimit: 24,
-                extraPoints: 0,
-                busted: false,
-              ),
-            ),
-          ],
-        );
+      final base = _buildStressState(
+        handCount: 3,
+        phase: GamePhase.resolvingStep,
+      );
+      final state = base.copyWith(
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackEffectApplied: false,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 23,
+            pointLimit: 21,
+            extraPoints: 0,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_qidewange_915x412.png',
+        settleDelay: const Duration(milliseconds: 560),
+      );
+    });
 
-        final base = _buildStressState(
-          handCount: 3,
-          phase: GamePhase.resolvingStep,
-        );
-        final state = base.copyWith(
-          activePointerSeatIndex: 0,
-          activePlaybackEvent: ev,
-          playbackEffectApplied: false,
-          playbackSeatSnapshots: const {
-            'human': VisualSeatSnapshot(
-              currentPoints: 28,
+    testWidgets('Ultimate Cut-in Banner (命结 溢出折返 →4) on 915x412', (
+      tester,
+    ) async {
+      const ev = TriggerEvent(
+        id: 'ev_preview_ult_mingjie',
+        seatIndex: 0,
+        playerId: 'human',
+        playerName: '管理员',
+        timing: TriggerTiming.bustPrevention,
+        sourceName: '命结',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.mingJie,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '阻止爆牌，当前点数转为 4',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'human',
+            scoreBadgeText: '→4',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 4,
               pointLimit: 24,
               extraPoints: 0,
               busted: false,
             ),
-          },
-        );
-        await _renderAndCapture(
-          tester,
-          size: const Size(915, 412),
-          state: state,
-          outputFileName: 'preview_ultimate_mingjie_915x412.png',
-          settleDelay: const Duration(milliseconds: 560),
-        );
-      },
-    );
+          ),
+        ],
+      );
+
+      final base = _buildStressState(
+        handCount: 3,
+        phase: GamePhase.resolvingStep,
+      );
+      final state = base.copyWith(
+        activePointerSeatIndex: 0,
+        activePlaybackEvent: ev,
+        playbackEffectApplied: false,
+        playbackSeatSnapshots: const {
+          'human': VisualSeatSnapshot(
+            currentPoints: 28,
+            pointLimit: 24,
+            extraPoints: 0,
+            busted: false,
+          ),
+        },
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: state,
+        outputFileName: 'preview_ultimate_mingjie_915x412.png',
+        settleDelay: const Duration(milliseconds: 560),
+      );
+    });
 
     testWidgets(
       'Witch Shop with bundled blessing & pack icons on 915x412 (README shop_overlay)',
@@ -1046,7 +1032,11 @@ void main() {
                         Expanded(
                           child: Row(
                             children: [
-                              for (int i = 0; i < showcaseCards.length; i++) ...[
+                              for (
+                                int i = 0;
+                                i < showcaseCards.length;
+                                i++
+                              ) ...[
                                 if (i > 0) const SizedBox(width: 12),
                                 Expanded(
                                   child: Container(
@@ -1095,7 +1085,7 @@ void main() {
                                         EnchantmentClockScope(
                                           pinnedPhase:
                                               (showcaseCards[i].$4 + 0.25) %
-                                                  1.0,
+                                              1.0,
                                           child: Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
@@ -1164,54 +1154,92 @@ void main() {
     );
 
     testWidgets(
-      'Upgraded HomeScreen with live Endfield rabbit hero card fan on 915x412 (README home_screen)',
+      'Upgraded HomeScreen with live Endfield rabbit hero card fan on 915x412 and 800x360 (README home_screen)',
       (tester) async {
-        final boundaryKey = GlobalKey();
-        tester.view.physicalSize = const Size(915, 412);
-        tester.view.devicePixelRatio = 1.0;
-        try {
-          await tester.runAsync(loadPreviewFonts);
+        await tester.runAsync(loadPreviewFonts);
 
-          await tester.pumpWidget(
-            ProviderScope(
-              child: RepaintBoundary(
-                key: boundaryKey,
-                child: MaterialApp(
-                  debugShowCheckedModeBanner: false,
-                  theme: buildEndfieldTheme(),
-                  home: const EnchantmentClockScope(
-                    pinnedPhase: 0.08,
-                    child: HomeScreen(),
+        for (final entry in const [
+          (Size(915, 412), false, 'preview_home_screen_915x412.png'),
+          (Size(800, 360), true, 'preview_home_screen_800x360.png'),
+          (Size(915, 412), true, 'preview_home_reverie_915x412.png'),
+        ]) {
+          final size = entry.$1;
+          final selectReverie = entry.$2;
+          final outputFileName = entry.$3;
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer();
+            addTearDown(container.dispose);
+            if (selectReverie) {
+              container
+                  .read(appSettingsProvider.notifier)
+                  .setCardPoolMode(CardPoolMode.reverie);
+            }
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.08,
+                      child: HomeScreen(),
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-          await tester.pump(const Duration(milliseconds: 350));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 120)),
-          );
-          await tester.pump();
-          expect(tester.takeException(), isNull);
+            );
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Found FlutterError(s) on ${size.width.toInt()}x${size.height.toInt()} ($outputFileName): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
 
-          await captureBoundaryPng(
-            tester,
-            boundaryKey: boundaryKey,
-            outputFileName: 'preview_home_screen_915x412.png',
-          );
-        } finally {
-          tester.view.resetPhysicalSize();
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: outputFileName,
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
         }
       },
     );
 
     testWidgets(
-      'RulesSettingsScreen layout screenshots on 915x412 and 800x360',
+      'CodexScreen Reverie source filter & Witch Shop Reverie blessings screenshots',
       (tester) async {
         await tester.runAsync(loadPreviewFonts);
 
-        for (final size in const [Size(915, 412), Size(800, 360)]) {
+        // 1. CodexScreen filtered to Reverie (狂想) on 915x412 and 800x360
+        for (final entry in const [
+          (Size(915, 412), 'preview_codex_reverie_915x412.png'),
+          (Size(800, 360), 'preview_codex_reverie_800x360.png'),
+        ]) {
+          final size = entry.$1;
+          final outputFileName = entry.$2;
           final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1.0;
 
@@ -1223,74 +1251,207 @@ void main() {
                   child: MaterialApp(
                     debugShowCheckedModeBanner: false,
                     theme: buildEndfieldTheme(),
-                    home: const RulesSettingsScreen(),
+                    home: const CodexScreen(),
                   ),
                 ),
               ),
             );
             await tester.pump();
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_expanded')),
+            );
+            await tester.pump(const Duration(milliseconds: 200));
+            // Allow primary asset miss -> errorBuilder fallback (reverie/default.webp) to decode.
             await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 80)),
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
             );
             await tester.pump();
-            expect(tester.takeException(), isNull);
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
 
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Found FlutterError(s) on ${size.width.toInt()}x${size.height.toInt()} ($outputFileName): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
             await captureBoundaryPng(
               tester,
               boundaryKey: boundaryKey,
-              outputFileName:
-                  'preview_settings_${size.width.toInt()}x${size.height.toInt()}.png',
+              outputFileName: outputFileName,
             );
           } finally {
+            FlutterError.onError = prevHandler;
             tester.view.resetPhysicalSize();
           }
         }
-      },
-    );
 
-    testWidgets(
-      'MatchOver recap modal screenshots on 915x412 and 800x360',
-      (tester) async {
-        final base = _buildStressState(handCount: 4);
-        final overPlayers = [...base.players];
-        overPlayers[0] = overPlayers[0].copyWith(
-          hp: 6,
-          bestRoundPoints: 34,
-          blessings: const [
-            OwnedBlessing(id: BlessingId.sanWeiMoWang),
-            OwnedBlessing(id: BlessingId.lieWang),
-            OwnedBlessing(id: BlessingId.lianYin),
-            OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
-            OwnedBlessing(id: BlessingId.guZhuYiZhi),
+        // 2. Witch Shop displaying Reverie normal + awakening extra blessings on 915x412 & 800x360
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.shop,
+          config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        );
+        const reverieShop = ShopState(
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              locked: true,
+              blessingId: BlessingId.qiDeGongMing,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 10,
+              purchased: false,
+              blessingId: BlessingId.qiDeJianYue,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              blessingId: BlessingId.qiDeJieFang,
+            ),
+            ShopSlot(
+              slotIndex: 3,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 4,
+              kind: ShopItemKind.changePack,
+              basePrice: 2,
+              purchased: false,
+              changePackType: ChangePackType.random,
+            ),
           ],
         );
-        for (int i = 1; i < overPlayers.length; i++) {
-          overPlayers[i] = overPlayers[i].copyWith(
-            hp: 0,
-            eliminated: true,
-            eliminatedRound: 5 + i,
-          );
-        }
-        final matchOverState = base.copyWith(
-          roundNumber: 8,
-          phase: GamePhase.matchOver,
-          winnerId: 'human',
-          players: overPlayers,
+        final players = [...base.players];
+        players[0] = players[0].copyWith(
+          shopState: reverieShop,
+          hp: 9,
+          gold: 16,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.qiDePengZhang),
+            OwnedBlessing(id: BlessingId.qiDeYinLi),
+            OwnedBlessing(id: BlessingId.qiDeZhiZhuo),
+            OwnedBlessing(id: BlessingId.qiDeWanGe),
+          ],
         );
+        final reverieShopState = base.copyWith(players: players);
+
         await _renderAndCapture(
           tester,
           size: const Size(915, 412),
-          state: matchOverState,
-          outputFileName: 'preview_match_over_915x412.png',
+          state: reverieShopState,
+          outputFileName: 'preview_shop_reverie_915x412.png',
         );
         await _renderAndCapture(
           tester,
           size: const Size(800, 360),
-          state: matchOverState,
-          outputFileName: 'preview_match_over_800x360.png',
+          state: reverieShopState,
+          outputFileName: 'preview_shop_reverie_800x360.png',
         );
       },
     );
+
+    testWidgets('RulesSettingsScreen layout screenshots on 915x412 and 800x360', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPreviewFonts);
+
+      for (final size in const [Size(915, 412), Size(800, 360)]) {
+        final boundaryKey = GlobalKey();
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+
+        try {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: const RulesSettingsScreen(),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          await captureBoundaryPng(
+            tester,
+            boundaryKey: boundaryKey,
+            outputFileName:
+                'preview_settings_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
+        } finally {
+          tester.view.resetPhysicalSize();
+        }
+      }
+    });
+
+    testWidgets('MatchOver recap modal screenshots on 915x412 and 800x360', (
+      tester,
+    ) async {
+      final base = _buildStressState(handCount: 4);
+      final overPlayers = [...base.players];
+      overPlayers[0] = overPlayers[0].copyWith(
+        hp: 6,
+        bestRoundPoints: 34,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.lianYin),
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
+          OwnedBlessing(id: BlessingId.guZhuYiZhi),
+        ],
+      );
+      for (int i = 1; i < overPlayers.length; i++) {
+        overPlayers[i] = overPlayers[i].copyWith(
+          hp: 0,
+          eliminated: true,
+          eliminatedRound: 5 + i,
+        );
+      }
+      final matchOverState = base.copyWith(
+        roundNumber: 8,
+        phase: GamePhase.matchOver,
+        winnerId: 'human',
+        players: overPlayers,
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(915, 412),
+        state: matchOverState,
+        outputFileName: 'preview_match_over_915x412.png',
+      );
+      await _renderAndCapture(
+        tester,
+        size: const Size(800, 360),
+        state: matchOverState,
+        outputFileName: 'preview_match_over_800x360.png',
+      );
+    });
 
     testWidgets(
       'Tablet landscape adaptation (1280x800 16:10 & 1024x768 4:3, 1-card / 15-card / shop)',
@@ -1335,10 +1496,7 @@ void main() {
           outputFileName: 'tablet_15cards_1024x768.png',
         );
 
-        final shopBase = _buildStressState(
-          handCount: 4,
-          phase: GamePhase.shop,
-        );
+        final shopBase = _buildStressState(handCount: 4, phase: GamePhase.shop);
         final shopPlayers = [...shopBase.players];
         shopPlayers[0] = shopPlayers[0].copyWith(
           shopState: const ShopState(
@@ -1399,9 +1557,7 @@ void main() {
         players[0] = players[0].copyWith(
           stepDecision: StepDecision.lockedHidden,
         );
-        players[2] = players[2].copyWith(
-          stepDecision: StepDecision.none,
-        );
+        players[2] = players[2].copyWith(stepDecision: StepDecision.none);
         final rotatedState = base.copyWith(
           roundNumber: 2,
           stepNumber: 3,
@@ -1418,9 +1574,7 @@ void main() {
           uiMeta: MatchUiMeta(
             localPlayerId: players[2].id,
             phaseDeadline: DateTime.now().add(const Duration(seconds: 15)),
-            seatPresence: {
-              players[3].id: SeatPresence.offline,
-            },
+            seatPresence: {players[3].id: SeatPresence.offline},
           ),
         );
 

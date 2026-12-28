@@ -23,6 +23,7 @@ import 'package:carrotjack/state/match_controller.dart';
 import 'package:carrotjack/state/match_view_state.dart';
 import 'package:carrotjack/state/multiplayer_controller.dart';
 import 'package:carrotjack/state/player_profile_provider.dart';
+import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
 import 'package:carrotjack/ui/screens/multiplayer_entry_screen.dart';
 import 'package:carrotjack/ui/screens/room_lobby_screen.dart';
@@ -38,6 +39,7 @@ import '../helpers/screenshot_helper.dart';
 class _StubMultiplayerController extends MultiplayerController {
   _StubMultiplayerController(this._initial);
   final MultiplayerSessionState _initial;
+  final List<RoomConfig> updatedConfigs = [];
 
   @override
   MultiplayerSessionState build() => _initial;
@@ -47,6 +49,24 @@ class _StubMultiplayerController extends MultiplayerController {
 
   @override
   Future<void> stopLanScan() async {}
+
+  @override
+  void updateRoomConfig(RoomConfig config) {
+    updatedConfigs.add(config);
+    final room = state.room;
+    if (room != null) {
+      state = state.copyWith(
+        room: RoomSnapshot(
+          roomCode: room.roomCode,
+          phase: room.phase,
+          hostPlayerId: room.hostPlayerId,
+          config: config,
+          seats: room.seats,
+          matchSeq: room.matchSeq,
+        ),
+      );
+    }
+  }
 
   @override
   Future<void> leaveAndDisconnect() async {
@@ -184,6 +204,74 @@ void main() {
       await client.disconnect();
       expect(client.status, ConnectionStatus.disconnected);
     });
+
+    test(
+      'Host updating CardPoolMode broadcasts to guest and starts reverie match',
+      () async {
+        final server = WsRoomServer(timing: RoomTimingConfig.fastTest);
+        final port = await server.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+        );
+        addTearDown(server.stop);
+
+        final host = MpClient(enableAutoReconnect: false);
+        final guest = MpClient(enableAutoReconnect: false);
+        addTearDown(host.dispose);
+        addTearDown(guest.dispose);
+
+        final uri = Uri.parse('ws://127.0.0.1:$port/ws');
+        await host.connect(uri: uri, deviceToken: 'pool_h', nickname: '房主');
+        await guest.connect(uri: uri, deviceToken: 'pool_g', nickname: '队友');
+
+        final hostCreated = host.messages.firstWhere(
+          (m) => m is RoomSnapshotServerMessage,
+        );
+        host.send(const CreateRoomClientMessage());
+        final roomCode =
+            ((await hostCreated) as RoomSnapshotServerMessage).room.roomCode;
+
+        final guestJoined = guest.messages.firstWhere(
+          (m) => m is RoomSnapshotServerMessage && m.room.roomCode == roomCode,
+        );
+        guest.send(JoinRoomClientMessage(roomCode: roomCode));
+        final initialGuestSnap =
+            (await guestJoined) as RoomSnapshotServerMessage;
+        expect(initialGuestSnap.room.config.cardPoolMode, CardPoolMode.classic);
+
+        final hostUpdated = host.messages.firstWhere(
+          (m) =>
+              m is RoomSnapshotServerMessage &&
+              m.room.config.cardPoolMode == CardPoolMode.reverie,
+        );
+        final guestUpdated = guest.messages.firstWhere(
+          (m) =>
+              m is RoomSnapshotServerMessage &&
+              m.room.config.cardPoolMode == CardPoolMode.reverie,
+        );
+        host.send(
+          const UpdateRoomConfigClientMessage(
+            config: RoomConfig(cardPoolMode: CardPoolMode.reverie),
+          ),
+        );
+        final hostSnap = (await hostUpdated) as RoomSnapshotServerMessage;
+        final guestSnap = (await guestUpdated) as RoomSnapshotServerMessage;
+        expect(hostSnap.room.config.cardPoolMode, CardPoolMode.reverie);
+        expect(guestSnap.room.config.cardPoolMode, CardPoolMode.reverie);
+
+        final guestReadySnap = host.messages.firstWhere(
+          (m) => m is RoomSnapshotServerMessage && m.room.allNonHostHumansReady,
+        );
+        guest.send(const SetReadyClientMessage(ready: true));
+        await guestReadySnap;
+
+        final guestMatchUpdate = guest.messages.firstWhere(
+          (m) => m is MatchUpdateServerMessage,
+        );
+        host.send(const StartMatchClientMessage());
+        final matchMsg = (await guestMatchUpdate) as MatchUpdateServerMessage;
+        expect(matchMsg.state.config.cardPoolMode, CardPoolMode.reverie);
+      },
+    );
   });
 
   group('Multiplayer UI Screens & ConnectionOverlay', () {
@@ -288,6 +376,7 @@ void main() {
           config: RoomConfig(
             aiDifficulty: AiDifficulty.normal,
             timerPreset: TurnTimerPreset.standard,
+            cardPoolMode: CardPoolMode.reverie,
           ),
           seats: [
             RoomSeat(
@@ -530,7 +619,8 @@ void main() {
         expect(find.text('准备中'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // 4. RulesSettingsScreen clearly labels AI difficulty, fastAi, and animation speed as host-managed
+        // 4. RulesSettingsScreen clearly labels AI difficulty, fastAi, card pool mode,
+        //    archetype boost, and animation speed as host-managed
         await tester.pumpWidget(
           ProviderScope(
             key: const ValueKey('mp_settings_scope'),
@@ -542,6 +632,7 @@ void main() {
                       aiDifficulty: AiDifficulty.hard,
                       animationSpeed: AnimationSpeed.fast,
                       archetypeBoostPreset: ArchetypeBoostPreset.strong,
+                      cardPoolMode: CardPoolMode.reverie,
                     ),
                   ),
                 ),
@@ -555,10 +646,192 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('仅单机生效'), findsOneWidget);
-        expect(find.text('房主统一控制'), findsNWidgets(2));
+        expect(find.text('房主统一控制'), findsNWidgets(3));
+        expect(find.text('卡池模式'), findsOneWidget);
+        expect(find.textContaining('当前 狂想'), findsOneWidget);
         expect(find.text('商店体系偏好'), findsOneWidget);
         expect(find.textContaining('当前 强定向'), findsOneWidget);
         expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'RoomLobbyScreen lets host switch CardPoolMode while keeping guest read-only',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const baseRoom = RoomSnapshot(
+          roomCode: 'RV21MP',
+          phase: RoomPhase.lobby,
+          hostPlayerId: 'p_1',
+          config: RoomConfig(),
+          seats: [
+            RoomSeat(
+              seatIndex: 0,
+              seatType: SeatType.human,
+              name: '房主',
+              playerId: 'p_1',
+              ready: true,
+              isHost: true,
+            ),
+            RoomSeat(
+              seatIndex: 1,
+              seatType: SeatType.human,
+              name: '队友',
+              playerId: 'p_2',
+              ready: false,
+            ),
+            RoomSeat(
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              name: '卡兹戴尔巫师',
+              ready: true,
+            ),
+            RoomSeat(
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              name: '佩丽卡助手',
+              ready: true,
+            ),
+          ],
+        );
+
+        final hostCtrl = _StubMultiplayerController(
+          const MultiplayerSessionState(
+            mode: MultiplayerMode.cloud,
+            connectionStatus: ConnectionStatus.connected,
+            localPlayerId: 'p_1',
+            room: baseRoom,
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              multiplayerControllerProvider.overrideWith(() => hostCtrl),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const RoomLobbyScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('卡池模式'), findsOneWidget);
+        expect(find.text(CardPoolMode.classic.description), findsOneWidget);
+
+        await tester.tap(find.text('狂想'));
+        await tester.pump();
+        expect(hostCtrl.updatedConfigs, hasLength(1));
+        expect(
+          hostCtrl.updatedConfigs.single.cardPoolMode,
+          CardPoolMode.reverie,
+        );
+        expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
+
+        // Non-host guest sees synced Reverie mode and cannot mutate it
+        final guestCtrl = _StubMultiplayerController(
+          MultiplayerSessionState(
+            mode: MultiplayerMode.cloud,
+            connectionStatus: ConnectionStatus.connected,
+            localPlayerId: 'p_2',
+            room: RoomSnapshot(
+              roomCode: baseRoom.roomCode,
+              phase: baseRoom.phase,
+              hostPlayerId: baseRoom.hostPlayerId,
+              config: baseRoom.config.copyWith(
+                cardPoolMode: CardPoolMode.reverie,
+              ),
+              seats: baseRoom.seats,
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('guest_lobby_scope'),
+            overrides: [
+              multiplayerControllerProvider.overrideWith(() => guestCtrl),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const RoomLobbyScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
+        await tester.tap(find.text('经典'));
+        await tester.pump();
+        expect(guestCtrl.updatedConfigs, isEmpty);
+        expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'HomeScreen and RulesSettingsScreen keep CardPoolMode synchronized in single-player',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 360));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.08,
+                child: HomeScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          container.read(appSettingsProvider).cardPoolMode,
+          CardPoolMode.classic,
+        );
+        expect(find.text('简单'), findsOneWidget);
+        expect(find.text('普通'), findsOneWidget);
+        expect(find.text('困难'), findsOneWidget);
+        expect(find.text('经典'), findsOneWidget);
+        expect(find.text('狂想'), findsOneWidget);
+
+        // Toggle to Reverie on HomeScreen -> propagates to AppSettings & RulesSettingsScreen
+        await tester.tap(find.byKey(const Key('home_card_pool_reverie')));
+        await tester.pump();
+        expect(
+          container.read(appSettingsProvider).cardPoolMode,
+          CardPoolMode.reverie,
+        );
+        expect(find.text('单机模拟 · 狂想卡池 · 3 AI'), findsOneWidget);
+
+        await tester.tap(find.text('规则与设置'));
+        await tester.pumpAndSettle();
+        expect(find.text('卡池模式'), findsOneWidget);
+        expect(
+          find.text('${CardPoolMode.reverie.description} · 单机修改于下局生效'),
+          findsOneWidget,
+        );
+
+        // Toggle back to Classic inside RulesSettingsScreen -> reflects on HomeScreen
+        await tester.tap(find.text('经典'));
+        await tester.pump();
+        expect(
+          container.read(appSettingsProvider).cardPoolMode,
+          CardPoolMode.classic,
+        );
+
+        await tester.tap(find.text('返回'));
+        await tester.pumpAndSettle();
+        expect(find.text('单机模拟 · 3 位策略 AI'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -960,9 +1233,7 @@ void main() {
                 () => _FixedMatchCtrl(spectateState),
               ),
               matchUiMetaProvider.overrideWith(
-                () => _FixedUiMeta(
-                  const MatchUiMeta(localPlayerId: 'p1'),
-                ),
+                () => _FixedUiMeta(const MatchUiMeta(localPlayerId: 'p1')),
               ),
             ],
             child: MaterialApp(

@@ -443,7 +443,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                   color: EndfieldColors.dialDark,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
-                                    vertical: 8,
+                                    vertical: 6,
                                   ),
                                   child: Row(
                                     children: [
@@ -470,12 +470,33 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                   child: SingleChildScrollView(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 11,
-                                      vertical: 5,
+                                      vertical: 4,
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        PresetOptionRow<CardPoolMode>(
+                                          title: '卡池模式',
+                                          values: CardPoolMode.values,
+                                          selected: room.config.cardPoolMode,
+                                          labelOf: (mode) => mode.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description: room
+                                              .config
+                                              .cardPoolMode
+                                              .description,
+                                          onSelected: (mode) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                cardPoolMode: mode,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
                                         PresetOptionRow<AiDifficulty>(
                                           title: 'AI 补位难度',
                                           values: AiDifficulty.values,
@@ -492,7 +513,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
-                                        const SizedBox(height: 5),
+                                        const SizedBox(height: 4),
                                         PresetOptionRow<TurnTimerPreset>(
                                           title: '回合倒计时档位',
                                           values: TurnTimerPreset.values,
@@ -513,7 +534,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
-                                        const SizedBox(height: 5),
+                                        const SizedBox(height: 4),
                                         PresetOptionRow<AnimationSpeed>(
                                           title: '对局动画速率',
                                           values: AnimationSpeed.values,
@@ -532,7 +553,7 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                             );
                                           },
                                         ),
-                                        const SizedBox(height: 5),
+                                        const SizedBox(height: 4),
                                         PresetOptionRow<ArchetypeBoostPreset>(
                                           title: '商店体系偏好',
                                           values: ArchetypeBoostPreset.values,
@@ -558,10 +579,17 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                     ),
                                   ),
                                 ),
-                                Padding(
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: EndfieldColors.border,
+                                      ),
+                                    ),
+                                  ),
                                   padding: const EdgeInsets.fromLTRB(
                                     11,
-                                    4,
+                                    6,
                                     11,
                                     7,
                                   ),

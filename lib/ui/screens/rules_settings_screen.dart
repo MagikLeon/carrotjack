@@ -108,6 +108,20 @@ class RulesSettingsScreen extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                PresetOptionRow<CardPoolMode>(
+                                  title: '卡池模式',
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
+                                  values: CardPoolMode.values,
+                                  selected: effectiveRules.cardPoolMode,
+                                  labelOf: (mode) => mode.label,
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setCardPoolMode,
+                                  description: isHostManaged
+                                      ? '联机卡池模式由房主在大厅统一设定（当前 ${effectiveRules.cardPoolMode.label}）'
+                                      : '${settings.cardPoolMode.description} · 单机修改于下局生效',
+                                ),
+                                const Divider(height: 14),
                                 PresetOptionRow<AiDifficulty>(
                                   title: 'AI 对手难度',
                                   badgeText: isHostManaged ? '仅单机生效' : null,
@@ -182,7 +196,8 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 const SizedBox(height: 4),
                                 _switchRow(
                                   title: '表盘数字血量徽章',
-                                  subtitle: '在中心表盘各扇区左上角显示精确 ♥ 数值（关闭时保留 10 格弧形血槽）',
+                                  subtitle:
+                                      '在中心表盘各扇区左上角显示精确 ♥ 数值（关闭时保留 10 格弧形血槽）',
                                   value: settings.showDialHpBadge,
                                   onChanged: notifier.setShowDialHpBadge,
                                 ),
@@ -455,10 +470,7 @@ class _AboutProjectCard extends StatelessWidget {
         const SizedBox(height: 4),
         const Text(
           '非商业粉丝二创 · 作者 ${AppInfo.author}',
-          style: TextStyle(
-            fontSize: 10,
-            color: EndfieldColors.textMuted,
-          ),
+          style: TextStyle(fontSize: 10, color: EndfieldColors.textMuted),
         ),
       ],
     );
