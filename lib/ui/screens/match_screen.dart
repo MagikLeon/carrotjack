@@ -434,41 +434,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                       ),
                                     ),
 
-                                    // Lower-Right: Bust Probability -> HIT -> STAND (shown only while actionable so playback cards get full vertical space)
+                                    // Lower-Right: STAND (isolated lock) -> bulkhead gap -> coupled [Bust% + HIT]
+                                    // Shown only while actionable so playback cards get full vertical space.
                                     if (canAct) ...[
-                                      _BustProbabilityBanner(
-                                        percent: rawBust.percent,
+                                      _DecisionControlCluster(
+                                        bustPercent: rawBust.percent,
                                         scale: uiScale,
-                                      ),
-                                      SizedBox(height: 6 * uiScale),
-                                      SizedBox(
-                                        height: isTablet
-                                            ? (38.0 * uiScale).clamp(42.0, 50.0)
-                                            : null,
-                                        child: EndfieldButton(
-                                          label: '抽牌  HIT',
-                                          icon: Icons.style,
-                                          backgroundColor:
-                                              EndfieldColors.yellow,
-                                          foregroundColor: EndfieldColors.ink,
-                                          borderColor: EndfieldColors.ink,
-                                          onPressed: controller.draw,
-                                        ),
-                                      ),
-                                      SizedBox(height: 7 * uiScale),
-                                      SizedBox(
-                                        height: isTablet
-                                            ? (38.0 * uiScale).clamp(42.0, 50.0)
-                                            : null,
-                                        child: EndfieldButton(
-                                          label: '停牌 STAND',
-                                          icon: Icons.pan_tool_alt,
-                                          backgroundColor:
-                                              EndfieldColors.dialDark,
-                                          foregroundColor: Colors.white,
-                                          borderColor: EndfieldColors.ink,
-                                          onPressed: controller.stand,
-                                        ),
+                                        isTablet: isTablet,
+                                        onDraw: controller.draw,
+                                        onStand: controller.stand,
                                       ),
                                     ] else if (viewState.isSpectating) ...[
                                       _SpectatorNoticeCard(
@@ -1024,25 +998,220 @@ class _RosterRow extends StatelessWidget {
   }
 }
 
-/// Bust probability telemetry badge directly above the HIT button.
+/// Decision action cluster in the lower-right rail:
+/// 1. Compact `停牌 STAND` isolated at the top (highlighted when bust == 100%).
+/// 2. Clear hairline bulkhead separator.
+/// 3. Coupled `[爆牌概率 + 抽牌 HIT]` module at the bottom thumb zone, with
+///    YHMX diagonal hazard stripes on `HIT` when raw bust risk >= 80%.
+class _DecisionControlCluster extends StatelessWidget {
+  const _DecisionControlCluster({
+    required this.bustPercent,
+    required this.scale,
+    required this.isTablet,
+    required this.onDraw,
+    required this.onStand,
+  });
+
+  final int bustPercent;
+  final double scale;
+  final bool isTablet;
+  final VoidCallback onDraw;
+  final VoidCallback onStand;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final extremeRisk = bustPercent >= 80;
+    final certainBust = bustPercent >= 100;
+    final standHeight = isTablet ? (32.0 * s).clamp(34.0, 42.0) : 30.0;
+    final hitHeight = isTablet ? (42.0 * s).clamp(44.0, 54.0) : 40.0;
+    final hitBorderColor = extremeRisk
+        ? EndfieldColors.magenta
+        : EndfieldColors.ink;
+    final hitBorderWidth = certainBust ? 1.8 : (extremeRisk ? 1.5 : 1.2);
+    final stripeColor = certainBust
+        ? EndfieldColors.magenta
+        : EndfieldColors.ink;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Isolated compact STAND lock button
+        GestureDetector(
+          key: const ValueKey('match_stand_button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onStand,
+          child: SizedBox(
+            height: standHeight,
+            child: ChamferPanel(
+              cut: 7 * s,
+              color: EndfieldColors.dialDark,
+              borderColor: certainBust
+                  ? EndfieldColors.yellow
+                  : EndfieldColors.ink,
+              borderWidth: certainBust ? 1.8 : 1.2,
+              accentStripeColor: certainBust ? EndfieldColors.yellow : null,
+              padding: EdgeInsets.symmetric(horizontal: 10 * s),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.pan_tool_alt,
+                    size: 13.5 * s,
+                    color: certainBust ? EndfieldColors.yellow : Colors.white,
+                  ),
+                  SizedBox(width: 6 * s),
+                  Flexible(
+                    child: Text(
+                      '停牌 STAND',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12 * s,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // 2. Industrial bulkhead separator creating physical distance
+        SizedBox(
+          height: 12 * s,
+          child: Row(
+            children: [
+              Container(
+                width: 4 * s,
+                height: 1.5,
+                color: EndfieldColors.ink.withValues(alpha: 0.45),
+              ),
+              SizedBox(width: 4 * s),
+              const Expanded(
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: EndfieldColors.borderBright,
+                ),
+              ),
+              SizedBox(width: 4 * s),
+              Container(
+                width: 4 * s,
+                height: 1.5,
+                color: EndfieldColors.ink.withValues(alpha: 0.45),
+              ),
+            ],
+          ),
+        ),
+
+        // 3. Coupled [Bust Probability Telemetry + Primary HIT Trigger]
+        _BustProbabilityBanner(
+          key: const ValueKey('match_bust_banner'),
+          percent: bustPercent,
+          scale: s,
+          coupledToHit: true,
+        ),
+        GestureDetector(
+          key: const ValueKey('match_hit_button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onDraw,
+          child: SizedBox(
+            height: hitHeight,
+            child: ChamferPanel(
+              cut: 10 * s,
+              color: EndfieldColors.yellow,
+              borderColor: hitBorderColor,
+              borderWidth: hitBorderWidth,
+              accentStripeColor: certainBust ? EndfieldColors.magenta : null,
+              padding: EdgeInsets.symmetric(horizontal: 10 * s),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (extremeRisk) ...[
+                    YhDiagonalStripes(
+                      width: 13 * s,
+                      height: 11 * s,
+                      color: stripeColor,
+                    ),
+                    SizedBox(width: 6 * s),
+                  ],
+                  Icon(
+                    Icons.style,
+                    size: 16.5 * s,
+                    color: certainBust
+                        ? EndfieldColors.magenta
+                        : EndfieldColors.ink,
+                  ),
+                  SizedBox(width: 6 * s),
+                  Flexible(
+                    child: Text(
+                      '抽牌  HIT',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: EndfieldColors.ink,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13.5 * s,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                  if (extremeRisk) ...[
+                    SizedBox(width: 6 * s),
+                    YhDiagonalStripes(
+                      width: 13 * s,
+                      height: 11 * s,
+                      color: stripeColor,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Bust probability telemetry badge coupled directly above the HIT button.
 class _BustProbabilityBanner extends StatelessWidget {
-  const _BustProbabilityBanner({required this.percent, this.scale = 1.0});
+  const _BustProbabilityBanner({
+    super.key,
+    required this.percent,
+    this.scale = 1.0,
+    this.coupledToHit = false,
+  });
   final int percent;
   final double scale;
+  final bool coupledToHit;
 
   @override
   Widget build(BuildContext context) {
     final s = scale;
     final highRisk = percent >= 50;
+    final certainBust = percent >= 100;
     final bg = highRisk ? EndfieldColors.dialDark : Colors.white;
     final border = highRisk ? EndfieldColors.magenta : EndfieldColors.ink;
+    final borderW = certainBust ? 1.6 : 1.3;
     final accent = highRisk ? EndfieldColors.magenta : EndfieldColors.yellow;
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 8 * s, vertical: 5 * s),
       decoration: BoxDecoration(
         color: bg,
-        border: Border.all(color: border, width: 1.3),
+        border: coupledToHit
+            ? Border(
+                top: BorderSide(color: border, width: borderW),
+                left: BorderSide(color: border, width: borderW),
+                right: BorderSide(color: border, width: borderW),
+              )
+            : Border.all(color: border, width: borderW),
       ),
       child: Row(
         children: [

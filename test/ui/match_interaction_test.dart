@@ -31,6 +31,26 @@ class _FixedMatchController extends MatchController {
   GameState? build() => _fixedState;
 }
 
+class _DecisionSpyController extends MatchController {
+  _DecisionSpyController(this._fixedState);
+  final GameState _fixedState;
+  int drawCalls = 0;
+  int standCalls = 0;
+
+  @override
+  GameState? build() => _fixedState;
+
+  @override
+  void draw() {
+    drawCalls++;
+  }
+
+  @override
+  void stand() {
+    standCalls++;
+  }
+}
+
 class _ShopAnimTestController extends MatchController {
   _ShopAnimTestController(this._initial);
   final GameState _initial;
@@ -2906,6 +2926,144 @@ void main() {
         // Grayscaled underlay keeps original purchased card visible behind the stamp.
         expect(find.text('众魂'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Decision rail separation & high-risk visual cues', () {
+    GameState buildDecisionState({
+      required List<PlayingCard> hand,
+      required List<PlayingCard> drawPile,
+    }) {
+      return GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 6,
+        stepNumber: 4,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 9,
+            gold: 1,
+            permanentDeck: [...hand, ...drawPile],
+            drawPile: drawPile,
+            hand: hand,
+            blessings: const [],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 5,
+            gold: 2,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 5,
+            gold: 2,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 5,
+            gold: 2,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'Places STAND above coupled [Bust% + HIT] with clear separation and keeps 100% HIT single-tap',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const hand21 = [
+          PlayingCard(id: 'h1', suit: CardSuit.spade, rank: CardRank.seven),
+          PlayingCard(id: 'h2', suit: CardSuit.club, rank: CardRank.seven),
+          PlayingCard(id: 'h3', suit: CardSuit.diamond, rank: CardRank.seven),
+        ];
+        const drawPile = [
+          PlayingCard(id: 'd1', suit: CardSuit.heart, rank: CardRank.seven),
+          PlayingCard(id: 'd2', suit: CardSuit.spade, rank: CardRank.five),
+        ];
+
+        final spy = _DecisionSpyController(
+          buildDecisionState(hand: hand21, drawPile: drawPile),
+        );
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => spy)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const MatchScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final standFinder = find.byKey(const ValueKey('match_stand_button'));
+        final bustFinder = find.byKey(const ValueKey('match_bust_banner'));
+        final hitFinder = find.byKey(const ValueKey('match_hit_button'));
+        expect(standFinder, findsOneWidget);
+        expect(bustFinder, findsOneWidget);
+        expect(hitFinder, findsOneWidget);
+        expect(find.text('100%'), findsOneWidget);
+
+        final standRect = tester.getRect(standFinder);
+        final bustRect = tester.getRect(bustFinder);
+        final hitRect = tester.getRect(hitFinder);
+
+        // STAND sits cleanly above bust banner; bust banner couples directly onto HIT.
+        expect(standRect.bottom, lessThan(bustRect.top));
+        expect((hitRect.top - bustRect.bottom).abs(), lessThanOrEqualTo(0.5));
+        // Physical distance between STAND and HIT is separated by gap + bust banner.
+        expect(hitRect.top - standRect.bottom, greaterThanOrEqualTo(40.0));
+        // Primary HIT button has taller body weight than compact STAND lock.
+        expect(hitRect.height, greaterThan(standRect.height));
+
+        // 100% bust risk renders flanking hazard stripes inside HIT button without overlap.
+        expect(
+          find.descendant(
+            of: hitFinder,
+            matching: find.byType(YhDiagonalStripes),
+          ),
+          findsNWidgets(2),
+        );
+
+        // Option A: single tap triggers draw/stand immediately even at 100% bust risk.
+        await tester.tap(hitFinder);
+        await tester.pump();
+        expect(spy.drawCalls, 1);
+
+        await tester.tap(standFinder);
+        await tester.pump();
+        expect(spy.standCalls, 1);
       },
     );
   });
