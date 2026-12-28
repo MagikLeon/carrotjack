@@ -673,6 +673,475 @@ void main() {
       expect(defaultRules.cardPoolMode, CardPoolMode.classic);
     });
 
+    test('Classic mode shop has zero expanded leaks across normal, extra, and locked slots', () {
+      const classicConfig = GameBalanceConfig.standard;
+      final rng = Random(2027);
+
+      const basePlayer = PlayerState(
+        id: 'human',
+        name: 'Classic',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [],
+      );
+
+      // Normal pool rolls (including owned seven blessings) never leak expanded blessings
+      final sevenNormalOwner = basePlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeYinLi),
+        ],
+      );
+      for (int trial = 0; trial < 300; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: sevenNormalOwner,
+          roundNumber: trial == 0 ? 1 : 2,
+          config: classicConfig,
+          rng: rng,
+        );
+        for (final slot in shop.slots) {
+          if (slot.kind == ShopItemKind.blessing) {
+            expect(
+              BlessingCatalog.byId(slot.blessingId!).source,
+              BlessingSource.official,
+            );
+          }
+        }
+      }
+
+      // 4/4 full cap with >= 2 seven blessings still never leaks expanded extra blessings
+      final fullSevenClassic = basePlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeYinLi),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+        ],
+      );
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: fullSevenClassic,
+          roundNumber: 4,
+          config: classicConfig,
+          rng: rng,
+        );
+        for (final slot in shop.slots) {
+          if (slot.kind == ShopItemKind.blessing) {
+            expect(
+              BlessingCatalog.byId(slot.blessingId!).source,
+              BlessingSource.official,
+            );
+          }
+        }
+      }
+
+      // Locked expanded slots are automatically discarded in classic mode
+      const invalidLockedNormal = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.blessing,
+        basePrice: 6,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.qiDeGongMing,
+      );
+      const invalidLockedExtra = ShopSlot(
+        slotIndex: 1,
+        kind: ShopItemKind.blessing,
+        basePrice: 10,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.qiDeJianYue,
+        isExtraBlessing: true,
+      );
+      final cleanedClassic = ShopGenerator.generateShop(
+        player: fullSevenClassic,
+        roundNumber: 4,
+        config: classicConfig,
+        rng: rng,
+        lockedSlots: const [invalidLockedNormal, invalidLockedExtra],
+      );
+      expect(cleanedClassic.slots.any((s) => s.locked), isFalse);
+      expect(
+        cleanedClassic.slots
+            .where((s) => s.kind == ShopItemKind.blessing)
+            .every(
+              (s) =>
+                  BlessingCatalog.byId(s.blessingId!).source ==
+                  BlessingSource.official,
+            ),
+        isTrue,
+      );
+    });
+
+    test('Reverie mode rolls 7的共鸣 in normal pool, gates 7的僭越 behind 4/4 + >=2 seven normals, and weights awakening ~2.0x', () {
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      final rng = Random(2028);
+
+      // 1. Normal pool in reverie mode can roll 7的共鸣
+      const emptyPlayer = PlayerState(
+        id: 'human',
+        name: 'Reverie',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [],
+      );
+      int gongMingHits = 0;
+      for (int trial = 0; trial < 300; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: emptyPlayer,
+          roundNumber: 1,
+          config: reverieConfig,
+          rng: rng,
+        );
+        if (shop.slots.any((s) => s.blessingId == BlessingId.qiDeGongMing)) {
+          gongMingHits++;
+        }
+      }
+      expect(gongMingHits, greaterThan(0));
+
+      // 2. 4/4 normal cap with < 2 seven normal blessings NEVER rolls 7的僭越
+      final oneSevenPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.duoCheng),
+        ],
+      );
+      for (int trial = 0; trial < 300; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: oneSevenPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shop.slots.any((s) => s.blessingId == BlessingId.qiDeJianYue),
+          isFalse,
+        );
+      }
+
+      // 3. 4/4 normal cap with >= 2 seven normal blessings rolls 7的僭越 at ~2.0x vs generic extras
+      // Pool: 4 generic extras (weight 1.0 each) + 7的僭越 (weight 2.0) => total 6.0
+      // Expected: 7的僭越 = 2/6 (33.3%), each generic = 1/6 (16.7%), ratio ≈ 2.0x
+      final twoSevenPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeGongMing),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+        ],
+      );
+      final counts = <BlessingId, int>{};
+      const trials = 6000;
+      for (int trial = 0; trial < trials; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: twoSevenPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        final extras = shop.slots
+            .where((s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing)
+            .toList();
+        expect(extras.length, 1);
+        final id = extras.first.blessingId!;
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+      final awakeningCount = counts[BlessingId.qiDeJianYue] ?? 0;
+      final genericTotal =
+          (counts[BlessingId.caiJun] ?? 0) +
+          (counts[BlessingId.mingJie] ?? 0) +
+          (counts[BlessingId.guZhuYiZhi] ?? 0) +
+          (counts[BlessingId.xiaoFeiZhuYi] ?? 0);
+      final avgGenericCount = genericTotal / 4.0;
+      expect(awakeningCount / trials, closeTo(2.0 / 6.0, 0.025));
+      expect(awakeningCount / avgGenericCount, closeTo(2.0, 0.2));
+    });
+
+    test('Bidirectional mutual exclusion guards shop rolling, cross-round locks, and _handleShopBuy', () {
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.qiDeJianYue, const [
+          BlessingId.caiJun,
+        ]),
+        isTrue,
+      );
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.caiJun, const [
+          BlessingId.qiDeJianYue,
+        ]),
+        isTrue,
+      );
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.qiDeJianYue, const [
+          BlessingId.mingJie,
+          BlessingId.qiDeJieFang,
+        ]),
+        isFalse,
+      );
+
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      final rng = Random(2029);
+
+      const baseFourWithSevens = [
+        OwnedBlessing(id: BlessingId.qiDeJieFang),
+        OwnedBlessing(id: BlessingId.qiDeYinLi),
+        OwnedBlessing(id: BlessingId.shiFuZhe),
+        OwnedBlessing(id: BlessingId.zhongHun),
+      ];
+
+      // 1. Owning 裁军 never rolls 7的僭越
+      const playerWithCaiJun = PlayerState(
+        id: 'human',
+        name: 'CaiJunOwner',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          ...baseFourWithSevens,
+          OwnedBlessing(id: BlessingId.caiJun),
+        ],
+      );
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: playerWithCaiJun,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shop.slots.any((s) => s.blessingId == BlessingId.qiDeJianYue),
+          isFalse,
+        );
+      }
+
+      // 2. Owning 7的僭越 never rolls 裁军
+      const playerWithJianYue = PlayerState(
+        id: 'human',
+        name: 'JianYueOwner',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          ...baseFourWithSevens,
+          OwnedBlessing(id: BlessingId.qiDeJianYue),
+        ],
+      );
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: playerWithJianYue,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shop.slots.any((s) => s.blessingId == BlessingId.caiJun),
+          isFalse,
+        );
+      }
+
+      // 3. Cross-round locked mutually-exclusive extra slot is discarded automatically
+      const lockedJianYue = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.blessing,
+        basePrice: 10,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.qiDeJianYue,
+        isExtraBlessing: true,
+      );
+      const lockedCaiJun = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.blessing,
+        basePrice: 10,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.caiJun,
+        isExtraBlessing: true,
+      );
+      final shopDroppingJianYue = ShopGenerator.generateShop(
+        player: playerWithCaiJun,
+        roundNumber: 5,
+        config: reverieConfig,
+        rng: rng,
+        lockedSlots: const [lockedJianYue],
+      );
+      expect(
+        shopDroppingJianYue.slots.any(
+          (s) => s.blessingId == BlessingId.qiDeJianYue,
+        ),
+        isFalse,
+      );
+      expect(shopDroppingJianYue.slots.any((s) => s.locked), isFalse);
+
+      final shopDroppingCaiJun = ShopGenerator.generateShop(
+        player: playerWithJianYue,
+        roundNumber: 5,
+        config: reverieConfig,
+        rng: rng,
+        lockedSlots: const [lockedCaiJun],
+      );
+      expect(
+        shopDroppingCaiJun.slots.any((s) => s.blessingId == BlessingId.caiJun),
+        isFalse,
+      );
+      expect(shopDroppingCaiJun.slots.any((s) => s.locked), isFalse);
+
+      // 4. Two mutually-exclusive locked slots: second is discarded
+      const secondLockedCaiJun = ShopSlot(
+        slotIndex: 1,
+        kind: ShopItemKind.blessing,
+        basePrice: 10,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.caiJun,
+        isExtraBlessing: true,
+      );
+      const cleanFourPlayer = PlayerState(
+        id: 'human',
+        name: 'CleanFour',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: baseFourWithSevens,
+      );
+      final conflictLocksShop = ShopGenerator.generateShop(
+        player: cleanFourPlayer,
+        roundNumber: 5,
+        config: reverieConfig,
+        rng: rng,
+        lockedSlots: const [lockedJianYue, secondLockedCaiJun],
+      );
+      expect(conflictLocksShop.slots[0].locked, isTrue);
+      expect(conflictLocksShop.slots[0].blessingId, BlessingId.qiDeJianYue);
+      expect(conflictLocksShop.slots[1].locked, isFalse);
+      expect(
+        conflictLocksShop.slots.any((s) => s.blessingId == BlessingId.caiJun),
+        isFalse,
+      );
+
+      // 5. _handleShopBuy blocks mutually-exclusive extra purchase in both directions
+      // without deducting gold or consuming the first-purchase discount.
+      GameState buildShopState({
+        required PlayerState human,
+        required ShopSlot slot0,
+      }) {
+        return GameState(
+          config: reverieConfig,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 4,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.shop,
+          players: [
+            human.copyWith(
+              shopState: ShopState(
+                slots: [slot0],
+                blessingDiscountActive: true,
+                refreshesDone: 0,
+                ready: false,
+              ),
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: 'AI1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: 'AI2',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: 'AI3',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+      }
+
+      // Direction A: owns 裁军, attempts to buy 7的僭越
+      final engineA = GameEngine.fromState(
+        buildShopState(
+          human: playerWithCaiJun.copyWith(gold: 20),
+          slot0: const ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.qiDeJianYue,
+            isExtraBlessing: true,
+          ),
+        ),
+        seed: 1,
+      );
+      final afterA = engineA.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      final humanA = afterA.playerById('human');
+      expect(humanA.gold, 20);
+      expect(humanA.hasBlessing(BlessingId.qiDeJianYue), isFalse);
+      expect(humanA.shopState!.blessingDiscountActive, isTrue);
+      expect(humanA.shopState!.slots[0].purchased, isFalse);
+
+      // Direction B: owns 7的僭越, attempts to buy 裁军
+      final engineB = GameEngine.fromState(
+        buildShopState(
+          human: playerWithJianYue.copyWith(gold: 20),
+          slot0: const ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.caiJun,
+            isExtraBlessing: true,
+          ),
+        ),
+        seed: 2,
+      );
+      final afterB = engineB.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      final humanB = afterB.playerById('human');
+      expect(humanB.gold, 20);
+      expect(humanB.hasBlessing(BlessingId.caiJun), isFalse);
+      expect(humanB.shopState!.blessingDiscountActive, isTrue);
+      expect(humanB.shopState!.slots[0].purchased, isFalse);
+    });
+
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {
       const hand = [
         PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.three),

@@ -1007,6 +1007,16 @@ class GameEngine {
       return;
     }
 
+    // Block purchasing blessings mutually exclusive with any owned blessing
+    // before deducting gold or consuming the first-purchase discount.
+    if (slot.kind == ShopItemKind.blessing) {
+      final bId = slot.blessingId;
+      if (bId == null ||
+          ShopGenerator.hasMutualExclusion(bId, p.blessings.map((b) => b.id))) {
+        return;
+      }
+    }
+
     final price = slot.effectivePrice(
       blessingDiscountActive: shop.blessingDiscountActive,
       normalDiscount: config.normalBlessingDiscountPrice,
