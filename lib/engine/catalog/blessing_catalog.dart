@@ -435,7 +435,7 @@ class BlessingCatalog {
       name: '7的僭越',
       archetype: BlessingArchetype.extra,
       source: BlessingSource.expanded,
-      description: '附加祝福，不占用槽位（与「裁军」互斥）。当你的手牌只有 7 且点数为 21 时，再抽到 7 仍将点数锁定为 21（每轮最多 2 次）；未爆牌结算时，每次触发额外使本轮额外点数 +14。',
+      description: '附加祝福，不占用槽位。手牌只有 7 且点数为 21 时，再抽到 7 仍计 21 点（每轮限 2 次）；结算时，每触发 1 次本轮额外点数 +14。',
       isSlotlessExtra: true,
       unlockArchetype: BlessingArchetype.seven,
       unlockMinCount: 2,

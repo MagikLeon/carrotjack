@@ -428,7 +428,7 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                   ),
                 ),
               ),
-              padding: const EdgeInsets.all(9),
+              padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -512,19 +512,39 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Expanded(
-                          child: Text(
-                            def.description,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: def.isSlotlessExtra
-                                  ? EndfieldColors.dialMuted
-                                  : EndfieldColors.textBody,
-                              height: 1.3,
-                            ),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              const descFontSize = 10.5;
+                              const descHeight = 1.26;
+                              final scaledFontSize = MediaQuery.textScalerOf(
+                                context,
+                              ).scale(descFontSize);
+                              final lineHeight = scaledFontSize * descHeight;
+                              final maxLines = lineHeight > 0
+                                  ? (constraints.maxHeight / lineHeight)
+                                        .floor()
+                                        .clamp(1, 10)
+                                  : 5;
+                              return Text(
+                                def.description,
+                                maxLines: maxLines,
+                                overflow: TextOverflow.ellipsis,
+                                strutStyle: const StrutStyle(
+                                  fontSize: descFontSize,
+                                  height: descHeight,
+                                  forceStrutHeight: true,
+                                ),
+                                style: TextStyle(
+                                  fontSize: descFontSize,
+                                  color: def.isSlotlessExtra
+                                      ? EndfieldColors.dialMuted
+                                      : EndfieldColors.textBody,
+                                  height: descHeight,
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],

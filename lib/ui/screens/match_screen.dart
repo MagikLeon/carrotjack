@@ -2715,7 +2715,7 @@ class _BlessingShopCard extends StatelessWidget {
               onTap: onInspect,
               behavior: HitTestBehavior.opaque,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 6 * s),
+                padding: EdgeInsets.fromLTRB(8 * s, 5 * s, 8 * s, 4 * s),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2764,7 +2764,7 @@ class _BlessingShopCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    SizedBox(height: 5 * s),
+                    SizedBox(height: 4 * s),
                     Expanded(
                       child: SingleChildScrollView(
                         child: Text(
@@ -2774,7 +2774,7 @@ class _BlessingShopCard extends StatelessWidget {
                             color: isExtra
                                 ? EndfieldColors.dialMuted
                                 : EndfieldColors.textBody,
-                            height: 1.32,
+                            height: 1.28,
                           ),
                         ),
                       ),
