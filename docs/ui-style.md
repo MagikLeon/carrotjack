@@ -23,12 +23,14 @@
   - 锁定开关位于卡片顶部色条右侧（`锁定` / 黄底 `已锁` + 黄色外框），顶栏「刷新」旁显示 `已锁 N` 角标。
   - 售罄槽位保留灰阶淡化（`0.30` 透明）的原商品卡骨架并居中叠加炭黑底亮黄框倾斜印章（`已购买 / SOLD` 或 `已拆封 / OPENED`），不以纯空白灰块替代。
   - 触发祝福时，用右侧独立卡片展示触发源与效果明细，配合表盘数值飘字逐条呈现。
+  - **狂想扩展徽章（`ReverieBadge`）**：位于 `lib/ui/widgets/blessing_badge.dart`，采用深青墨底 `EndfieldColors.cyanInk` + 白色 `FontWeight.w900` 字样（`fontSize: 8.5~9.5`，深色底附加 `EndfieldColors.cyan` 细描边），与黄色系 `附加` / `动效` 标签清晰区隔；统一用于图鉴卡片、商店祝福卡（置于标题下方以避开顶条 `锁定 / 折`）、祝福详情弹窗顶栏与推荐构筑芯片。
 - **桌面反馈**：四角 1:1 牌堆按座位朝外径向摆放（`0°/90°/180°/270°`），牌数角标始终水平正读；四席两行工位铭牌（站号 + 先手旗 + 祝福数，不带血条）紧贴各自手牌托盘并带 `2.2px` 席位色吸附边；中心双环水平椭圆表圈（指针舱保持正圆）的扇区高亮弧随指针联动（待机青色，活跃/触发黄色），内圈刻度轨按四扇区常驻 **10 格弧形生命槽**（`hp <= 本轮失败惩罚` 时强朱红警示、已淘汰席位暗灰空轨），并支持通过设置项 `showDialHpBadge`（默认关闭）在各扇区分数箱左上角叠加 `♥N` 精确徽章（与右上 `+extra` 呼应，保留完整 `点数上限 XX` 文案）。
 - **牌桌与右侧成员栏统一状态规范**：牌桌浮层徽章、中心表盘 `已淘汰` 标签与右侧成员栏芯片共用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`（同帧同步防剧透），全部复用 `EndfieldColors` 原生令牌。
   - **牌桌浮层（分层半透明：底 `58%` + `1.2px` 边框 `72%` + 前景 `92%`，浅色字带微阴影以透出下方牌面）**：`爆牌`（`magenta` 底 / `ink` 框 / 白字）；`停牌`（`ink` 底 / `yellow` 框与字）；`抽牌`（`yellow` 底 / `ink` 框与字）；`已决策`（`emerald` 底 / `ink` 框 / 白字，与右栏绿色语义一致）；`已淘汰` 仅在中心表盘显示（`#232930` 底 / `dialRule` 框 / `dialMuted` 字）。
   - **右侧成员栏（`16%` 淡色无框底，色相向牌桌靠拢）**：`爆牌`（`magenta` / `magenta`）；`停牌`（`ink` / `ink`）；`抽牌`（`yellowDark` / `ink`）；`已决策`（`emerald` / `emerald`）；`已淘汰`（`#232930` / `#232930`，随行透明度 `0.45`）；`决策中`（`textSecondary` / `textSecondary`）。
 - **图标资源**：祝福、卡包、变化效果、附术图标一律通过 `lib/ui/widgets/wushu_icon.dart` 加载本地打包 `.webp`，不引入外网图床。
   - **通用官方单色剪影（花色 & 附术）**：`assets/icons/changes/` 下不仅有变化效果图标（`toSeven` / `toAce` / `deleteCard`），还内置了**全套 4 花色（`spade` / `heart` / `diamond` / `club`）与 4 附术（`gold` / `kingdom` / `multicolor` / `retrospect`）官方单色剪影**；`wushu_icon.dart` 提供通用的去黑影任意着色组件 **`ChangeGlyphIcon.suit(suit, size:, color:)`** 与 **`ChangeGlyphIcon.enchantment(enchantment, size:, color:)`**。凡在徽章、角标、动效横幅等处展示花色或附术符号，优先复用该组件替代系统 Unicode 字符（`♠/♥/♦/♣`）以保持官方视觉统一并避免安卓跨机型字形与边距漂移。
+  - **狂想扩展图标隔离与三层回退（`assets/icons/reverie/`）**：狂想祝福图标独立存放于 `assets/icons/reverie/`，与原版 `assets/icons/blessings/` 物理隔离；`BlessingIconWidget` 对 `BlessingSource.expanded` 严格执行 **专属图（`assets/icons/reverie/${id.name}.webp`）→ 通用底图（`assets/icons/reverie/default.webp`）→ 炭黑底色 + `Icons.auto_awesome` 代码兜底** 三层回退，不为单张狂想祝福编写定制 `CustomPainter`。
 - **触控与音效**：高频操作配轻量震动与 `SoundService` 音效（详见 `lib/state/match_controller.dart`），对局顶栏保留一键静音图标。
 
 ## 3. 明确否决的设计禁区
