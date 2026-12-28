@@ -92,6 +92,7 @@ class PlayerState {
     this.baoJunUsedThisRound = false,
     this.qiDeWanGeUsedThisRound = false,
     this.mingJieUsedThisRound = false,
+    this.sevenTransgressionCount = 0,
     this.eliminated = false,
     this.eliminatedRound,
     this.bestRoundPoints,
@@ -141,6 +142,9 @@ class PlayerState {
   final bool qiDeWanGeUsedThisRound;
   final bool mingJieUsedThisRound;
 
+  /// Number of 《7的僭越》 triggers this round (resets each round, max 2).
+  final int sevenTransgressionCount;
+
   final bool eliminated;
   final int? eliminatedRound;
 
@@ -153,8 +157,9 @@ class PlayerState {
   final List<String> roundLogs;
 
   /// Visible enchantment on the top card back of [drawPile] (if any).
-  CardEnchantment? get visibleTopDrawEnchantment =>
-      drawPile.isEmpty ? null : (topDrawEnchantment ?? drawPile.first.enchantment);
+  CardEnchantment? get visibleTopDrawEnchantment => drawPile.isEmpty
+      ? null
+      : (topDrawEnchantment ?? drawPile.first.enchantment);
 
   bool get isAlive => !eliminated && hp > 0;
   bool get hasPendingInteraction => pendingInteractions.isNotEmpty;
@@ -172,9 +177,11 @@ class PlayerState {
 
   bool get cannotGainGold => hasBlessing(BlessingId.guZhuYiZhi);
 
-  int pointLimit(int baseLimit) => (baseLimit + permanentLimitBonus + roundLimitBonus).clamp(1, 999);
+  int pointLimit(int baseLimit) =>
+      (baseLimit + permanentLimitBonus + roundLimitBonus).clamp(1, 999);
 
-  int handLimit(int baseHandLimit) => hasBlessing(BlessingId.caiJun) ? 3 : baseHandLimit;
+  int handLimit(int baseHandLimit) =>
+      hasBlessing(BlessingId.caiJun) ? 3 : baseHandLimit;
 
   int get totalExtraPoints => permanentExtraPoints + roundExtraPoints;
 
@@ -203,6 +210,7 @@ class PlayerState {
     bool? baoJunUsedThisRound,
     bool? qiDeWanGeUsedThisRound,
     bool? mingJieUsedThisRound,
+    int? sevenTransgressionCount,
     bool? eliminated,
     int? eliminatedRound,
     int? bestRoundPoints,
@@ -235,11 +243,15 @@ class PlayerState {
       stood: stood ?? this.stood,
       busted: busted ?? this.busted,
       stepDecision: stepDecision ?? this.stepDecision,
-      lieWangTriggersThisRound: lieWangTriggersThisRound ?? this.lieWangTriggersThisRound,
+      lieWangTriggersThisRound:
+          lieWangTriggersThisRound ?? this.lieWangTriggersThisRound,
       fuShengUsedThisRound: fuShengUsedThisRound ?? this.fuShengUsedThisRound,
       baoJunUsedThisRound: baoJunUsedThisRound ?? this.baoJunUsedThisRound,
-      qiDeWanGeUsedThisRound: qiDeWanGeUsedThisRound ?? this.qiDeWanGeUsedThisRound,
+      qiDeWanGeUsedThisRound:
+          qiDeWanGeUsedThisRound ?? this.qiDeWanGeUsedThisRound,
       mingJieUsedThisRound: mingJieUsedThisRound ?? this.mingJieUsedThisRound,
+      sevenTransgressionCount:
+          sevenTransgressionCount ?? this.sevenTransgressionCount,
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,

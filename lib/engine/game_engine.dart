@@ -55,11 +55,9 @@ class GameEngine {
   }
 
   /// Creates an engine initialized directly from an explicit [GameState] (useful for tests & replays).
-  GameEngine.fromState(
-    GameState initialState, {
-    int? seed,
-  })  : config = initialState.config,
-        _rng = Random(seed) {
+  GameEngine.fromState(GameState initialState, {int? seed})
+    : config = initialState.config,
+      _rng = Random(seed) {
     _runtime = BlessingRuntime(
       config: config,
       rng: _rng,
@@ -99,12 +97,16 @@ class GameEngine {
     final players = <PlayerState>[];
     for (int i = 0; i < config.playerCount; i++) {
       final start = i * config.initialDeckSize;
-      final initialCards = fullDeck.sublist(start, start + config.initialDeckSize);
+      final initialCards = fullDeck.sublist(
+        start,
+        start + config.initialDeckSize,
+      );
       final seat = seats != null ? seats[i] : null;
       players.add(
         PlayerState(
           id: seat?.id ?? (i == 0 ? 'human' : 'ai_$i'),
-          name: seat?.name ??
+          name:
+              seat?.name ??
               (i == 0 ? humanName : aiNames[(i - 1) % aiNames.length]),
           seatIndex: i,
           seatType: seat?.seatType ?? (i == 0 ? SeatType.human : SeatType.ai),
@@ -187,13 +189,16 @@ class GameEngine {
   // =========================================================================
   void _startNextRound() {
     final nextRound = _state.roundNumber + 1;
-    final nextStartIdx =
-        nextRound == 1 ? _state.startingPlayerIndex : _nextAliveSeat(_state.startingPlayerIndex);
+    final nextStartIdx = nextRound == 1
+        ? _state.startingPlayerIndex
+        : _nextAliveSeat(_state.startingPlayerIndex);
 
     var nextPlayers = <PlayerState>[];
     for (final p in _state.players) {
       if (!p.isAlive) {
-        nextPlayers.add(p.copyWith(clearShopState: true, stepDecision: StepDecision.none));
+        nextPlayers.add(
+          p.copyWith(clearShopState: true, stepDecision: StepDecision.none),
+        );
         continue;
       }
 
@@ -214,6 +219,7 @@ class GameEngine {
           baoJunUsedThisRound: false,
           qiDeWanGeUsedThisRound: false,
           mingJieUsedThisRound: false,
+          sevenTransgressionCount: 0,
           clearShopState: true,
           pendingInteractions: const [],
           roundLogs: const [],
@@ -249,8 +255,9 @@ class GameEngine {
       roundNumber: nextRound,
       stepNumber: 1,
       startingPlayerIndex: nextStartIdx,
-      activePointerSeatIndex:
-          firstStepQueue.isNotEmpty ? firstStepQueue.first : nextStartIdx,
+      activePointerSeatIndex: firstStepQueue.isNotEmpty
+          ? firstStepQueue.first
+          : nextStartIdx,
       phase: GamePhase.resolvingStep,
       players: nextPlayers,
       revealDrawQueue: firstStepQueue,
@@ -259,10 +266,7 @@ class GameEngine {
       clearActiveSettlementBanner: true,
       clearLastSettlement: true,
       settlementReadyPlayerIds: const [],
-      battleLog: [
-        ..._state.battleLog,
-        ...roundStartLogs,
-      ],
+      battleLog: [..._state.battleLog, ...roundStartLogs],
     );
 
     if (firstStepQueue.isEmpty) {
@@ -340,8 +344,9 @@ class GameEngine {
     _state = _state.copyWith(
       players: players,
       revealDrawQueue: drawQueue,
-      activePointerSeatIndex:
-          drawQueue.isNotEmpty ? drawQueue.first : _state.startingPlayerIndex,
+      activePointerSeatIndex: drawQueue.isNotEmpty
+          ? drawQueue.first
+          : _state.startingPlayerIndex,
       phase: GamePhase.resolvingStep,
       battleLog: logs,
     );
@@ -471,7 +476,9 @@ class GameEngine {
     }
 
     // Stage 3: On-card-entered-hand hooks (enters hand & scores, draw effects, 3-tier bust)
-    final prevLogCounts = [for (final pl in revealRes.players) pl.roundLogs.length];
+    final prevLogCounts = [
+      for (final pl in revealRes.players) pl.roundLogs.length,
+    ];
     final after = BlessingEffects.onCardEnteredHand(
       players: revealRes.players,
       playerIndex: idx,
@@ -514,13 +521,7 @@ class GameEngine {
     );
 
     final stepLogs = <String>[];
-    all = _processDrawnCard(
-      all,
-      idx,
-      chosen,
-      stepLogs,
-      actionLabel: '入伍检查选抽',
-    );
+    all = _processDrawnCard(all, idx, chosen, stepLogs, actionLabel: '入伍检查选抽');
     _state = _state.copyWith(
       players: all,
       battleLog: stepLogs.isEmpty
@@ -665,8 +666,9 @@ class GameEngine {
       phase: GamePhase.settlingEffects,
       settleQueue: queue,
       settledScores: const {},
-      activePointerSeatIndex:
-          queue.isNotEmpty ? queue.first : _state.startingPlayerIndex,
+      activePointerSeatIndex: queue.isNotEmpty
+          ? queue.first
+          : _state.startingPlayerIndex,
       clearActiveSettlementBanner: true,
     );
 
@@ -703,24 +705,27 @@ class GameEngine {
         ? res.player.roundLogs.sublist(prevLogCount)
         : const <String>[];
 
-    final nextSettled = Map<String, SettledScoreSnapshot>.from(_state.settledScores)
-      ..[p.id] = SettledScoreSnapshot(
-        basePoints: res.basePoints,
-        extraPoints: res.extraPoints,
-        finalPoints: res.finalPoints,
-        triggeredNotes: triggeredNotes,
-        handSnapshot: res.settledHand,
-      );
+    final nextSettled =
+        Map<String, SettledScoreSnapshot>.from(_state.settledScores)
+          ..[p.id] = SettledScoreSnapshot(
+            basePoints: res.basePoints,
+            extraPoints: res.extraPoints,
+            finalPoints: res.finalPoints,
+            triggeredNotes: triggeredNotes,
+            handSnapshot: res.settledHand,
+          );
 
     final banner = triggeredNotes.isNotEmpty
         ? '${p.name} 结算触发：${triggeredNotes.join(' · ')}'
         : (res.extraPoints > 0 && !res.player.busted
-            ? '${p.name} 结算：${res.basePoints} + 额外 ${res.extraPoints} = ${res.finalPoints} 点'
-            : null);
+              ? '${p.name} 结算：${res.basePoints} + 额外 ${res.extraPoints} = ${res.finalPoints} 点'
+              : null);
 
     final settleLogs = <String>[
-      for (final note in triggeredNotes) '[R${_state.roundNumber}·结算] ${p.name}：$note',
-      if (!res.player.busted && (triggeredNotes.isNotEmpty || res.extraPoints > 0))
+      for (final note in triggeredNotes)
+        '[R${_state.roundNumber}·结算] ${p.name}：$note',
+      if (!res.player.busted &&
+          (triggeredNotes.isNotEmpty || res.extraPoints > 0))
         '[R${_state.roundNumber}·结算] ${p.name} 最终点数 ${res.basePoints}+额外${res.extraPoints}=${res.finalPoints}｜手牌[${_formatCards(res.settledHand)}]',
     ];
 
@@ -739,8 +744,9 @@ class GameEngine {
 
   void _finalizeRoundSettlement() {
     final players = [..._state.players];
-    final settledScores =
-        Map<String, SettledScoreSnapshot>.from(_state.settledScores);
+    final settledScores = Map<String, SettledScoreSnapshot>.from(
+      _state.settledScores,
+    );
 
     // Ensure every alive player has a settled snapshot (safety fallback).
     for (int offset = 0; offset < players.length; offset++) {
@@ -761,12 +767,15 @@ class GameEngine {
     // Rank alive players: non-busted by finalPoints desc, busted at bottom.
     final alive = players.where((p) => p.isAlive).toList();
     final nonBusted = alive.where((p) => !p.busted).toList()
-      ..sort((a, b) => settledScores[b.id]!
-          .finalPoints
-          .compareTo(settledScores[a.id]!.finalPoints));
+      ..sort(
+        (a, b) => settledScores[b.id]!.finalPoints.compareTo(
+          settledScores[a.id]!.finalPoints,
+        ),
+      );
 
-    final bestScore =
-        nonBusted.isEmpty ? null : settledScores[nonBusted.first.id]!.finalPoints;
+    final bestScore = nonBusted.isEmpty
+        ? null
+        : settledScores[nonBusted.first.id]!.finalPoints;
 
     final rankById = <String, int>{};
     int currentRank = 1;
@@ -808,7 +817,8 @@ class GameEngine {
       final actualGoldDelta = updated.gold - goldBefore;
 
       final eliminatedNow = hpAfter <= 0;
-      final nextBestRoundPoints = !updated.busted &&
+      final nextBestRoundPoints =
+          !updated.busted &&
               (updated.bestRoundPoints == null ||
                   sc.finalPoints > updated.bestRoundPoints!)
           ? sc.finalPoints
@@ -816,8 +826,9 @@ class GameEngine {
       updated = updated.copyWith(
         hp: hpAfter,
         eliminated: eliminatedNow ? true : updated.eliminated,
-        eliminatedRound:
-            eliminatedNow ? _state.roundNumber : updated.eliminatedRound,
+        eliminatedRound: eliminatedNow
+            ? _state.roundNumber
+            : updated.eliminatedRound,
         bestRoundPoints: nextBestRoundPoints,
       );
       players[idx] = updated;
@@ -878,17 +889,15 @@ class GameEngine {
     if (!force) {
       final idx = _playerIndex(playerId);
       if (idx < 0) return;
-      final readyIds = <String>{
-        ..._state.settlementReadyPlayerIds,
-        playerId,
-      };
+      final readyIds = <String>{..._state.settlementReadyPlayerIds, playerId};
 
       // Only alive human seats can block round/match settlement progression;
       // eliminated humans never stall the table!
       final requiredHumans = _state.players.where(
         (p) => p.seatType == SeatType.human && p.isAlive,
       );
-      final allConfirmed = requiredHumans.isEmpty ||
+      final allConfirmed =
+          requiredHumans.isEmpty ||
           requiredHumans.every((p) => readyIds.contains(p.id));
 
       if (!allConfirmed) {
@@ -913,9 +922,7 @@ class GameEngine {
 
     // Enter Witch Shop for all alive players!
     final players = [..._state.players];
-    final enterShopLogs = <String>[
-      '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---',
-    ];
+    final enterShopLogs = <String>['--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'];
     for (int i = 0; i < players.length; i++) {
       if (!players[i].isAlive) continue;
       final prevLogCount = players[i].roundLogs.length;
@@ -953,16 +960,10 @@ class GameEngine {
 
     final nextName = aiName ?? '${p.name}[AI]';
     final players = [..._state.players];
-    players[idx] = p.copyWith(
-      seatType: SeatType.ai,
-      name: nextName,
-    );
+    players[idx] = p.copyWith(seatType: SeatType.ai, name: nextName);
     _state = _state.copyWith(
       players: players,
-      battleLog: [
-        ..._state.battleLog,
-        '${p.name} 主动离场，席位由 AI（$nextName）接管',
-      ],
+      battleLog: [..._state.battleLog, '${p.name} 主动离场，席位由 AI（$nextName）接管'],
     );
 
     // If roundSettlement was only waiting on this departing player, proceed immediately.
@@ -970,7 +971,8 @@ class GameEngine {
       final remainingAliveHumans = _state.players.where(
         (pl) => pl.seatType == SeatType.human && pl.isAlive,
       );
-      final allConfirmed = remainingAliveHumans.isEmpty ||
+      final allConfirmed =
+          remainingAliveHumans.isEmpty ||
           remainingAliveHumans.every(
             (pl) => _state.settlementReadyPlayerIds.contains(pl.id),
           );
@@ -1203,7 +1205,8 @@ class GameEngine {
 
     final shopLogs = <String>[
       '[R${_state.roundNumber}·商店] ${p.name} 为「${def.name}」选定花色 ${suit.symbol}${suit.label}',
-      for (final note in p.roundLogs.sublist(prevLogCount)) '  ↳ ${p.name}：$note',
+      for (final note in p.roundLogs.sublist(prevLogCount))
+        '  ↳ ${p.name}：$note',
     ];
     final players = [..._state.players];
     players[idx] = p;
@@ -1227,7 +1230,9 @@ class GameEngine {
     final shopLogs = <String>[];
     p = p.copyWith(pendingInteractions: p.pendingInteractions.sublist(1));
     if (chosenCardId != null) {
-      final chosen = interaction.cardCandidates.where((c) => c.id == chosenCardId);
+      final chosen = interaction.cardCandidates.where(
+        (c) => c.id == chosenCardId,
+      );
       if (chosen.isNotEmpty) {
         p = BlessingEffects.gainCard(p, chosen.first, _runtime);
         shopLogs.add(
@@ -1299,7 +1304,10 @@ class GameEngine {
         nextDeck = [
           for (final c in p.permanentDeck)
             c.id == targetCardId
-                ? c.copyWith(rank: CardRank.seven, clearNumberValueOverride: true)
+                ? c.copyWith(
+                    rank: CardRank.seven,
+                    clearNumberValueOverride: true,
+                  )
                 : c,
         ];
         break;
@@ -1320,7 +1328,9 @@ class GameEngine {
       case ChangeEffectKind.toEnchantment:
         nextDeck = [
           for (final c in p.permanentDeck)
-            c.id == targetCardId ? c.copyWith(enchantment: option.enchantment) : c,
+            c.id == targetCardId
+                ? c.copyWith(enchantment: option.enchantment)
+                : c,
         ];
         break;
     }
@@ -1420,7 +1430,11 @@ class GameEngine {
       _state.players.indexWhere((p) => p.id == playerId);
 
   /// Helper for tests & custom setups: grant a blessing directly to a player.
-  GameState debugGrantBlessing(String playerId, BlessingId id, {CardSuit? suit}) {
+  GameState debugGrantBlessing(
+    String playerId,
+    BlessingId id, {
+    CardSuit? suit,
+  }) {
     final idx = _playerIndex(playerId);
     if (idx < 0) return _state;
     final players = [..._state.players];

@@ -142,7 +142,11 @@ void main() {
         SeatSetup(id: 'p3', name: '丁', seatType: SeatType.ai),
       ];
       final engine = GameEngine(
-        config: const GameBalanceConfig(timerPreset: TurnTimerPreset.relaxed),
+        config: const GameBalanceConfig(
+          timerPreset: TurnTimerPreset.relaxed,
+          cardPoolMode: CardPoolMode.reverie,
+          awakeningExtraWeightMultiplier: 3.0,
+        ),
         seed: 101,
         seats: seats,
       );
@@ -223,7 +227,10 @@ void main() {
         ],
       );
 
+      final richPlayers = [...engine.state.players];
+      richPlayers[1] = richPlayers[1].copyWith(sevenTransgressionCount: 2);
       final richState = engine.state.copyWith(
+        players: richPlayers,
         lastDispatchEvents: [sampleEvent],
         activePlaybackEvent: sampleEvent,
         playbackSeatSnapshots: const {
@@ -247,11 +254,58 @@ void main() {
         EngineJson.gameStateToJson(richState),
       );
       expect(restored.config.timerPreset, TurnTimerPreset.relaxed);
+      expect(restored.config.cardPoolMode, CardPoolMode.reverie);
+      expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
+      expect(restored.players[1].sevenTransgressionCount, 2);
       expect(
         restored.activePlaybackEvent?.discardedCard?.numberValueOverride,
         1,
       );
       expect(restored.players[0].shopState?.slots.first.locked, isTrue);
+
+      // Missing sevenTransgressionCount defaults cleanly to 0
+      final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
+        ..remove('sevenTransgressionCount');
+      expect(
+        EngineJson.playerFromJson(legacyPlayerJson).sevenTransgressionCount,
+        0,
+      );
+    });
+
+    test('_startNextRound resets sevenTransgressionCount to 0', () {
+      const seats = [
+        SeatSetup(id: 'p0', name: '甲', seatType: SeatType.human),
+        SeatSetup(id: 'p1', name: '乙', seatType: SeatType.ai),
+        SeatSetup(id: 'p2', name: '丙', seatType: SeatType.ai),
+        SeatSetup(id: 'p3', name: '丁', seatType: SeatType.ai),
+      ];
+      final engine = GameEngine(seed: 17, seats: seats);
+      while (engine.state.phase == GamePhase.resolvingStep) {
+        engine.dispatch(const AdvanceStepRevealAction());
+      }
+      for (final p in engine.state.alivePlayers) {
+        engine.dispatch(StandAction(playerId: p.id));
+      }
+      while (engine.state.phase == GamePhase.settlingEffects) {
+        engine.dispatch(const AdvanceSettlementStepAction());
+      }
+      engine.dispatch(const ProceedFromSettlementAction(playerId: 'p0'));
+      expect(engine.state.phase, GamePhase.shop);
+
+      // Inject sevenTransgressionCount = 2 before transitioning into Round 2
+      final injectedPlayers = [
+        for (final p in engine.state.players)
+          p.id == 'p0' ? p.copyWith(sevenTransgressionCount: 2) : p,
+      ];
+      final roundEngine = GameEngine.fromState(
+        engine.state.copyWith(players: injectedPlayers),
+        seed: 17,
+      );
+      for (final p in roundEngine.state.alivePlayers) {
+        roundEngine.dispatch(ShopReadyAction(playerId: p.id));
+      }
+      expect(roundEngine.state.roundNumber, 2);
+      expect(roundEngine.state.playerById('p0').sevenTransgressionCount, 0);
     });
   });
 
@@ -286,6 +340,7 @@ void main() {
           drawPile: [enchantedTop, midCard, lowCard],
           blessings: const [],
           stepDecision: StepDecision.draw,
+          sevenTransgressionCount: 1,
           shopState: const ShopState(
             slots: [
               ShopSlot(
@@ -332,6 +387,7 @@ void main() {
           drawPile: [enchantedTop, lowCard],
           blessings: const [],
           stepDecision: StepDecision.stand,
+          sevenTransgressionCount: 2,
           shopState: const ShopState(
             slots: [
               ShopSlot(
@@ -423,6 +479,10 @@ void main() {
       expect(opp.shopState?.refreshesDone, 0);
       expect(opp.lockedShopSlots, isEmpty);
       expect(opp.pendingInteractions, isEmpty);
+
+      // 4. sevenTransgressionCount is public round state preserved for both self & opponent
+      expect(self.sevenTransgressionCount, 1);
+      expect(opp.sevenTransgressionCount, 2);
     });
   });
 }

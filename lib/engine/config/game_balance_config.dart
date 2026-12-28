@@ -85,6 +85,17 @@ enum ArchetypeBoostPreset {
   final String description;
 }
 
+/// Active blessing card pool mode for a match.
+enum CardPoolMode {
+  classic('经典', '仅原版 55 张官方祝福'),
+  reverie('狂想', '启用狂想扩展祝福与流派觉醒附加池');
+
+  const CardPoolMode(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
 /// Shared match-level ruleset used by both single-player settings and
 /// multiplayer rooms (`RoomConfig` is a direct alias of this class).
 ///
@@ -96,6 +107,7 @@ class MatchRulesConfig {
     this.timerPreset = TurnTimerPreset.standard,
     this.animationSpeed = AnimationSpeed.normal,
     this.archetypeBoostPreset = ArchetypeBoostPreset.standard,
+    this.cardPoolMode = CardPoolMode.classic,
   });
 
   /// Default ruleset for offline single-player matches (unlimited turn timers).
@@ -107,18 +119,21 @@ class MatchRulesConfig {
   final TurnTimerPreset timerPreset;
   final AnimationSpeed animationSpeed;
   final ArchetypeBoostPreset archetypeBoostPreset;
+  final CardPoolMode cardPoolMode;
 
   MatchRulesConfig copyWith({
     AiDifficulty? aiDifficulty,
     TurnTimerPreset? timerPreset,
     AnimationSpeed? animationSpeed,
     ArchetypeBoostPreset? archetypeBoostPreset,
+    CardPoolMode? cardPoolMode,
   }) {
     return MatchRulesConfig(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
       timerPreset: timerPreset ?? this.timerPreset,
       animationSpeed: animationSpeed ?? this.animationSpeed,
       archetypeBoostPreset: archetypeBoostPreset ?? this.archetypeBoostPreset,
+      cardPoolMode: cardPoolMode ?? this.cardPoolMode,
     );
   }
 
@@ -128,21 +143,24 @@ class MatchRulesConfig {
       timerPreset: timerPreset,
       ownedArchetypeWeightMultiplier: archetypeBoostPreset.weightMultiplier,
       ownedArchetypeStackBonus: archetypeBoostPreset.stackBonus,
+      cardPoolMode: cardPoolMode,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'aiDifficulty': aiDifficulty.name,
-        'timerPreset': timerPreset.name,
-        'animationSpeed': animationSpeed.name,
-        'archetypeBoostPreset': archetypeBoostPreset.name,
-      };
+    'aiDifficulty': aiDifficulty.name,
+    'timerPreset': timerPreset.name,
+    'animationSpeed': animationSpeed.name,
+    'archetypeBoostPreset': archetypeBoostPreset.name,
+    'cardPoolMode': cardPoolMode.name,
+  };
 
   static MatchRulesConfig fromJson(Map<String, dynamic> m) {
     final diffName = m['aiDifficulty'] as String?;
     final timerName = m['timerPreset'] as String?;
     final speedName = m['animationSpeed'] as String?;
     final boostName = m['archetypeBoostPreset'] as String?;
+    final poolName = m['cardPoolMode'] as String?;
     return MatchRulesConfig(
       aiDifficulty: AiDifficulty.values.firstWhere(
         (v) => v.name == diffName,
@@ -159,6 +177,10 @@ class MatchRulesConfig {
       archetypeBoostPreset: ArchetypeBoostPreset.values.firstWhere(
         (v) => v.name == boostName,
         orElse: () => ArchetypeBoostPreset.standard,
+      ),
+      cardPoolMode: CardPoolMode.values.firstWhere(
+        (v) => v.name == poolName,
+        orElse: () => CardPoolMode.classic,
       ),
     );
   }
@@ -189,6 +211,8 @@ class GameBalanceConfig {
     this.ownedArchetypeWeightMultiplier = 2.5,
     this.ownedArchetypeStackBonus = 0.5,
     this.archetypeBoostExclusions = const {BlessingArchetype.utility},
+    this.cardPoolMode = CardPoolMode.classic,
+    this.awakeningExtraWeightMultiplier = 2.0,
     this.goldByRank = const [6, 5, 4, 4],
     this.bustedGold = 3,
     this.packChoiceCount = 3,
@@ -239,6 +263,13 @@ class GameBalanceConfig {
 
   /// Archetypes excluded from owned-archetype shop weight boosts.
   final Set<BlessingArchetype> archetypeBoostExclusions;
+
+  /// Active blessing card pool mode (classic 55 official vs reverie expanded).
+  final CardPoolMode cardPoolMode;
+
+  /// Relative sampling weight for archetype-awakening extra blessings when
+  /// eligible (generic extra blessings have baseline weight 1.0).
+  final double awakeningExtraWeightMultiplier;
 
   /// Base gold awarded by rank in rounds 1..5 (0-based: 1st=6, 2nd=5, 3rd=4, 4th=4).
   /// Later rounds add [goldBonusForRound].
@@ -299,7 +330,8 @@ class GameBalanceConfig {
         archetypeBoostExclusions.contains(archetype)) {
       return 1.0;
     }
-    final weight = ownedArchetypeWeightMultiplier +
+    final weight =
+        ownedArchetypeWeightMultiplier +
         (ownedInArchetype - 1) * ownedArchetypeStackBonus;
     return weight > 0 ? weight : 1.0;
   }

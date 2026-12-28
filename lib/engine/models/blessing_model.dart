@@ -1,5 +1,7 @@
 import 'card_model.dart';
 
+enum BlessingSource { official, expanded }
+
 enum BlessingArchetype {
   general('手牌与泛用'),
   heavyRisk('大牌与压制'),
@@ -24,7 +26,6 @@ enum BlessingId {
   shuangShengZi, // 双生子
   moWeiZhiJin, // 末位之金
   huanXue, // 换血
-
   // 2. 大牌 / 风险 / 压制 (#8-#14)
   shiFuZhe, // 食腐者
   geLiYa, // 歌利亚
@@ -33,7 +34,6 @@ enum BlessingId {
   xuZhangShengShi, // 虚张声势
   duoCheng, // 夺城
   fuSheng, // 复生
-
   // 3. 肖像 / 王庭 (#15-#21)
   lianYin, // 联姻
   shouXun, // 授勋
@@ -42,15 +42,14 @@ enum BlessingId {
   chuanCheng, // 传承
   sanWeiMoWang, // 三位魔王
   lieWang, // 列王
-
-  // 4. 7 点体系 (#22-#27)
+  // 4. 7 点体系 (#22-#27 + 狂想扩展)
   qiDeZhiZhuo, // 7的执着
   qiDeZengWu, // 7的赠物
   qiDeYinLi, // 7的引力
   qiDeJieFang, // 7的解放
   qiDeWanGe, // 7的挽歌
   qiDePengZhang, // 7的膨胀
-
+  qiDeGongMing, // 7的共鸣（狂想扩展）
   // 5. 扩军 / 牌库厚度 (#28-#33)
   kuoJun, // 扩军
   xinBingXunLian, // 新兵训练
@@ -58,7 +57,6 @@ enum BlessingId {
   jingYingHua, // 精英化
   bingYuanWanBei, // 兵源完备
   xiaoHaoZhan, // 消耗战
-
   // 6. 花色 / 同花 (#34-#47)
   bianXing, // “变形”
   huiJu, // “汇聚”
@@ -74,18 +72,17 @@ enum BlessingId {
   zhaoShiAiDao, // 昭示哀悼
   zhaoShiGuiZe, // 昭示规则
   zhaoShiBenFang, // 昭示奔放
-
   // 7. 基础数值 / 经济 (#48-#51)
   rongQiKuoZhang, // 容器扩张
   shuZhiPengZhang, // 数值膨胀
   jinKuaiZengZhi, // 金块增殖
   yongXuZhiPiao, // 永续支票
-
-  // 8. 附加祝福（不占用槽位，#52-#55）
+  // 8. 附加祝福（不占用槽位，#52-#55 + 狂想觉醒扩展）
   caiJun, // 裁军
   mingJie, // 命结
   guZhuYiZhi, // 孤注一掷
   xiaoFeiZhuYi, // 消费主义
+  qiDeJianYue, // 7的僭越（狂想扩展·流派觉醒附加）
 }
 
 class BlessingDef {
@@ -94,33 +91,38 @@ class BlessingDef {
     required this.name,
     required this.archetype,
     required this.description,
+    this.source = BlessingSource.official,
     this.isSlotlessExtra = false,
     this.requiresSuitChoice = false,
     this.synergyHint = '',
+    this.unlockArchetype,
+    this.unlockMinCount = 0,
+    this.mutuallyExclusiveWith = const <BlessingId>{},
   });
 
   final BlessingId id;
   final String name;
   final BlessingArchetype archetype;
   final String description;
+  final BlessingSource source;
   final bool isSlotlessExtra;
   final bool requiresSuitChoice;
   final String synergyHint;
+  final BlessingArchetype? unlockArchetype;
+  final int unlockMinCount;
+  final Set<BlessingId> mutuallyExclusiveWith;
+
+  bool get isExpanded => source == BlessingSource.expanded;
+  bool get isAwakeningExtra => isSlotlessExtra && unlockArchetype != null;
 }
 
 class OwnedBlessing {
-  const OwnedBlessing({
-    required this.id,
-    this.chosenSuit,
-  });
+  const OwnedBlessing({required this.id, this.chosenSuit});
 
   final BlessingId id;
   final CardSuit? chosenSuit;
 
-  OwnedBlessing copyWith({
-    BlessingId? id,
-    CardSuit? chosenSuit,
-  }) {
+  OwnedBlessing copyWith({BlessingId? id, CardSuit? chosenSuit}) {
     return OwnedBlessing(
       id: id ?? this.id,
       chosenSuit: chosenSuit ?? this.chosenSuit,

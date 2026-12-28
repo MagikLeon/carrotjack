@@ -74,6 +74,8 @@ abstract final class EngineJson {
     'archetypeBoostExclusions': c.archetypeBoostExclusions
         .map((e) => e.name)
         .toList(growable: false),
+    'cardPoolMode': c.cardPoolMode.name,
+    'awakeningExtraWeightMultiplier': c.awakeningExtraWeightMultiplier,
     'goldByRank': c.goldByRank,
     'bustedGold': c.bustedGold,
     'packChoiceCount': c.packChoiceCount,
@@ -83,64 +85,66 @@ abstract final class EngineJson {
     'timerPreset': c.timerPreset.name,
   };
 
-  static GameBalanceConfig configFromJson(Map<String, dynamic> m) =>
-      GameBalanceConfig(
-        playerCount: (m['playerCount'] as num?)?.toInt() ?? 4,
-        initialDeckSize: (m['initialDeckSize'] as num?)?.toInt() ?? 10,
-        initialHp: (m['initialHp'] as num?)?.toInt() ?? 10,
-        maxHp: (m['maxHp'] as num?)?.toInt() ?? 10,
-        initialGold: (m['initialGold'] as num?)?.toInt() ?? 3,
-        defaultPointLimit: (m['defaultPointLimit'] as num?)?.toInt() ?? 21,
-        defaultHandLimit: (m['defaultHandLimit'] as num?)?.toInt() ?? 15,
-        maxNormalBlessings: (m['maxNormalBlessings'] as num?)?.toInt() ?? 4,
-        shopSlotCount: (m['shopSlotCount'] as num?)?.toInt() ?? 5,
-        normalBlessingPrice: (m['normalBlessingPrice'] as num?)?.toInt() ?? 6,
-        normalBlessingDiscountPrice:
-            (m['normalBlessingDiscountPrice'] as num?)?.toInt() ?? 3,
-        extraBlessingPrice: (m['extraBlessingPrice'] as num?)?.toInt() ?? 10,
-        extraBlessingDiscountPrice:
-            (m['extraBlessingDiscountPrice'] as num?)?.toInt() ?? 6,
-        cardPackPrice: (m['cardPackPrice'] as num?)?.toInt() ?? 1,
-        changePackPrice: (m['changePackPrice'] as num?)?.toInt() ?? 2,
-        refreshCosts: m['refreshCosts'] != null
-            ? _intList(m['refreshCosts'])
-            : const [0, 1, 2, 3],
-        guaranteedDiscountRounds:
-            (m['guaranteedDiscountRounds'] as num?)?.toInt() ?? 3,
-        laterRoundDiscountChance:
-            (m['laterRoundDiscountChance'] as num?)?.toDouble() ?? 0.40,
-        ownedArchetypeWeightMultiplier:
-            (m['ownedArchetypeWeightMultiplier'] as num?)?.toDouble() ?? 2.5,
-        ownedArchetypeStackBonus:
-            (m['ownedArchetypeStackBonus'] as num?)?.toDouble() ?? 0.5,
-        archetypeBoostExclusions: m['archetypeBoostExclusions'] is List
-            ? Set<BlessingArchetype>.unmodifiable(
-                (m['archetypeBoostExclusions'] as List).map(
-                  (e) => _enumByName(
-                    BlessingArchetype.values,
-                    e,
-                    'archetypeBoostExclusions',
-                  ),
-                ),
-              )
-            : const {BlessingArchetype.utility},
-        goldByRank: m['goldByRank'] != null
-            ? _intList(m['goldByRank'])
-            : const [6, 5, 4, 4],
-        bustedGold: (m['bustedGold'] as num?)?.toInt() ?? 3,
-        packChoiceCount: (m['packChoiceCount'] as num?)?.toInt() ?? 3,
-        changeInspectCount: (m['changeInspectCount'] as num?)?.toInt() ?? 7,
-        randomChangeEffectChoices:
-            (m['randomChangeEffectChoices'] as num?)?.toInt() ?? 4,
-        turnTimerSeconds: (m['turnTimerSeconds'] as num?)?.toInt(),
-        timerPreset: m['timerPreset'] != null
-            ? _enumByName(
-                TurnTimerPreset.values,
-                m['timerPreset'],
-                'timerPreset',
-              )
-            : TurnTimerPreset.unlimited,
-      );
+  static GameBalanceConfig configFromJson(
+    Map<String, dynamic> m,
+  ) => GameBalanceConfig(
+    playerCount: (m['playerCount'] as num?)?.toInt() ?? 4,
+    initialDeckSize: (m['initialDeckSize'] as num?)?.toInt() ?? 10,
+    initialHp: (m['initialHp'] as num?)?.toInt() ?? 10,
+    maxHp: (m['maxHp'] as num?)?.toInt() ?? 10,
+    initialGold: (m['initialGold'] as num?)?.toInt() ?? 3,
+    defaultPointLimit: (m['defaultPointLimit'] as num?)?.toInt() ?? 21,
+    defaultHandLimit: (m['defaultHandLimit'] as num?)?.toInt() ?? 15,
+    maxNormalBlessings: (m['maxNormalBlessings'] as num?)?.toInt() ?? 4,
+    shopSlotCount: (m['shopSlotCount'] as num?)?.toInt() ?? 5,
+    normalBlessingPrice: (m['normalBlessingPrice'] as num?)?.toInt() ?? 6,
+    normalBlessingDiscountPrice:
+        (m['normalBlessingDiscountPrice'] as num?)?.toInt() ?? 3,
+    extraBlessingPrice: (m['extraBlessingPrice'] as num?)?.toInt() ?? 10,
+    extraBlessingDiscountPrice:
+        (m['extraBlessingDiscountPrice'] as num?)?.toInt() ?? 6,
+    cardPackPrice: (m['cardPackPrice'] as num?)?.toInt() ?? 1,
+    changePackPrice: (m['changePackPrice'] as num?)?.toInt() ?? 2,
+    refreshCosts: m['refreshCosts'] != null
+        ? _intList(m['refreshCosts'])
+        : const [0, 1, 2, 3],
+    guaranteedDiscountRounds:
+        (m['guaranteedDiscountRounds'] as num?)?.toInt() ?? 3,
+    laterRoundDiscountChance:
+        (m['laterRoundDiscountChance'] as num?)?.toDouble() ?? 0.40,
+    ownedArchetypeWeightMultiplier:
+        (m['ownedArchetypeWeightMultiplier'] as num?)?.toDouble() ?? 2.5,
+    ownedArchetypeStackBonus:
+        (m['ownedArchetypeStackBonus'] as num?)?.toDouble() ?? 0.5,
+    archetypeBoostExclusions: m['archetypeBoostExclusions'] is List
+        ? Set<BlessingArchetype>.unmodifiable(
+            (m['archetypeBoostExclusions'] as List).map(
+              (e) => _enumByName(
+                BlessingArchetype.values,
+                e,
+                'archetypeBoostExclusions',
+              ),
+            ),
+          )
+        : const {BlessingArchetype.utility},
+    cardPoolMode: m['cardPoolMode'] != null
+        ? _enumByName(CardPoolMode.values, m['cardPoolMode'], 'cardPoolMode')
+        : CardPoolMode.classic,
+    awakeningExtraWeightMultiplier:
+        (m['awakeningExtraWeightMultiplier'] as num?)?.toDouble() ?? 2.0,
+    goldByRank: m['goldByRank'] != null
+        ? _intList(m['goldByRank'])
+        : const [6, 5, 4, 4],
+    bustedGold: (m['bustedGold'] as num?)?.toInt() ?? 3,
+    packChoiceCount: (m['packChoiceCount'] as num?)?.toInt() ?? 3,
+    changeInspectCount: (m['changeInspectCount'] as num?)?.toInt() ?? 7,
+    randomChangeEffectChoices:
+        (m['randomChangeEffectChoices'] as num?)?.toInt() ?? 4,
+    turnTimerSeconds: (m['turnTimerSeconds'] as num?)?.toInt(),
+    timerPreset: m['timerPreset'] != null
+        ? _enumByName(TurnTimerPreset.values, m['timerPreset'], 'timerPreset')
+        : TurnTimerPreset.unlimited,
+  );
 
   // ===========================================================================
   // PlayingCard & OwnedBlessing
@@ -336,6 +340,7 @@ abstract final class EngineJson {
     'baoJunUsedThisRound': p.baoJunUsedThisRound,
     'qiDeWanGeUsedThisRound': p.qiDeWanGeUsedThisRound,
     'mingJieUsedThisRound': p.mingJieUsedThisRound,
+    'sevenTransgressionCount': p.sevenTransgressionCount,
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
@@ -398,6 +403,8 @@ abstract final class EngineJson {
     baoJunUsedThisRound: (m['baoJunUsedThisRound'] as bool?) ?? false,
     qiDeWanGeUsedThisRound: (m['qiDeWanGeUsedThisRound'] as bool?) ?? false,
     mingJieUsedThisRound: (m['mingJieUsedThisRound'] as bool?) ?? false,
+    sevenTransgressionCount:
+        (m['sevenTransgressionCount'] as num?)?.toInt() ?? 0,
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),
     bestRoundPoints: (m['bestRoundPoints'] as num?)?.toInt(),

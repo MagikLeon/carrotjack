@@ -1,6 +1,7 @@
+import '../config/game_balance_config.dart';
 import '../models/blessing_model.dart';
 
-/// Complete official catalog of all 55 巫术祝福 (51 normal + 4 slotless extra).
+/// Complete catalog of 巫术祝福 (55 official + 2 reverie expanded = 57 total).
 class BlessingCatalog {
   BlessingCatalog._();
 
@@ -112,7 +113,8 @@ class BlessingCatalog {
       id: BlessingId.lianYin,
       name: '联姻',
       archetype: BlessingArchetype.royal,
-      description: '结算时，若你的手牌有 ≥ 2 张肖像牌，本轮额外点数 +3，获得 3 巫术金块；否则随机将你牌库中 1 张牌变为随机肖像牌。',
+      description:
+          '结算时，若你的手牌有 ≥ 2 张肖像牌，本轮额外点数 +3，获得 3 巫术金块；否则随机将你牌库中 1 张牌变为随机肖像牌。',
       synergyHint: '王庭流提纯器：没凑够就转化牌库，凑够直接加分加钱。',
     ),
     BlessingDef(
@@ -163,7 +165,8 @@ class BlessingCatalog {
       id: BlessingId.qiDeZhiZhuo,
       name: '7的执着',
       archetype: BlessingArchetype.seven,
-      description: '结算时，若你的手牌中有 7，赋予牌库随机 1 张牌「附术·回溯」；进入巫术商店时，你牌库中随机 1 张牌的点数变为 7。',
+      description:
+          '结算时，若你的手牌中有 7，赋予牌库随机 1 张牌「附术·回溯」；进入巫术商店时，你牌库中随机 1 张牌的点数变为 7。',
       synergyHint: '7点流养牌引擎，源源不断造 7 并贴回溯控牌。',
     ),
     BlessingDef(
@@ -191,7 +194,8 @@ class BlessingCatalog {
       id: BlessingId.qiDeWanGe,
       name: '7的挽歌',
       archetype: BlessingArchetype.seven,
-      description: '抽牌导致爆牌时，若点数 ≤ 24，阻止爆牌，将点数设置为 21，并将牌库中随机 1 张牌的点数变为 7（每轮限 1 次）。',
+      description:
+          '抽牌导致爆牌时，若点数 ≤ 24，阻止爆牌，将点数设置为 21，并将牌库中随机 1 张牌的点数变为 7（每轮限 1 次）。',
       synergyHint: '注意前提是必须触发爆牌，不要随意抬高点数上限。',
     ),
     BlessingDef(
@@ -200,6 +204,14 @@ class BlessingCatalog {
       archetype: BlessingArchetype.seven,
       description: '结算时，若你的手牌中只有 7，获得 2 张带有随机附术的 7；否则将点数不为 7 的牌删除。',
       synergyHint: '极致提纯 7 点牌库的神卡，非 7 自动清理。',
+    ),
+    BlessingDef(
+      id: BlessingId.qiDeGongMing,
+      name: '7的共鸣',
+      archetype: BlessingArchetype.seven,
+      source: BlessingSource.expanded,
+      description: '结算时，若你的手牌中有 ≥ 3 张 7，你的全部牌（手牌、抽牌堆与弃牌堆）中每有 1 张 7，本轮额外点数 +2。',
+      synergyHint: '纯 7 牌库的高额结算放大器，与「7的膨胀」「7的引力」协同拉满全牌库 7 数量（不参与「7的解放」翻倍）。',
     ),
 
     // ===== 5. 扩军 / 牌库厚度 (#28-#33) =====
@@ -326,7 +338,8 @@ class BlessingCatalog {
       id: BlessingId.zhaoShiChiCheng,
       name: '昭示赤诚',
       archetype: BlessingArchetype.chromatic,
-      description: '抽牌时，若这张牌为红桃，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张红桃牌，赋予牌库随机 1 张牌「附术·多彩」。',
+      description:
+          '抽牌时，若这张牌为红桃，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张红桃牌，赋予牌库随机 1 张牌「附术·多彩」。',
       synergyHint: '红桃专属引擎，稳定补充多彩附术。',
     ),
     BlessingDef(
@@ -347,7 +360,8 @@ class BlessingCatalog {
       id: BlessingId.zhaoShiBenFang,
       name: '昭示奔放',
       archetype: BlessingArchetype.chromatic,
-      description: '抽牌时，若这张牌为梅花，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张梅花牌，获得 1 张带有「附术·多彩」的 A。',
+      description:
+          '抽牌时，若这张牌为梅花，本轮额外点数 +1；结算时，若手牌有 ≥ 3 张梅花牌，获得 1 张带有「附术·多彩」的 A。',
       synergyHint: '梅花专属神卡，持续往牌库塞多彩 A。',
     ),
 
@@ -381,20 +395,22 @@ class BlessingCatalog {
       synergyHint: '每轮稳定给牌库贴 1 张黄金（5 金块），中后期财源滚滚。',
     ),
 
-    // ===== 9. 附加祝福（不占用 4 格槽位，#52-#55） =====
+    // ===== 9. 附加祝福（不占用 4 格槽位，#52-#55 + 狂想觉醒扩展） =====
     BlessingDef(
       id: BlessingId.caiJun,
       name: '裁军',
       archetype: BlessingArchetype.extra,
       description: '附加祝福，不占用槽位。你的手牌上限始终为 3 张，当你抽取第 4 张牌时，会丢弃第 1 张牌。',
       isSlotlessExtra: true,
+      mutuallyExclusiveWith: {BlessingId.qiDeJianYue},
       synergyHint: '王庭「三位魔王」或 7 点流精准拼三张的超级神器！',
     ),
     BlessingDef(
       id: BlessingId.mingJie,
       name: '命结',
       archetype: BlessingArchetype.extra,
-      description: '附加祝福，不占用槽位。点数上限 +3；抽牌导致爆牌时，阻止爆牌，并将超出上限的部分变为你的当前点数（每轮限 1 次）。',
+      description:
+          '附加祝福，不占用槽位。点数上限 +3；抽牌导致爆牌时，阻止爆牌，并将超出上限的部分变为你的当前点数（每轮限 1 次）。',
       isSlotlessExtra: true,
       synergyHint: '顶级防爆容错神卡，爆牌变小分后还能继续往上限冲！',
     ),
@@ -414,17 +430,55 @@ class BlessingCatalog {
       isSlotlessExtra: true,
       synergyHint: '经济流/1金卡包流后期无限叠永久额外分！',
     ),
+    BlessingDef(
+      id: BlessingId.qiDeJianYue,
+      name: '7的僭越',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位（与「裁军」互斥）。当你的手牌只有 7 且点数为 21 时，再抽到 7 仍将点数锁定为 21（每轮最多 2 次）；未爆牌结算时，每次触发额外使本轮额外点数 +14。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.seven,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {BlessingId.caiJun},
+      synergyHint:
+          '「不管三七二十一，四七五七也是二十一！」纯 7 牌库破限终结技，贪满 5 张 7 结算狂加 28 分（与「裁军」互斥）。',
+    ),
   ];
 
   static final Map<BlessingId, BlessingDef> _byId = {
     for (final def in all) def.id: def,
   };
 
+  static final List<BlessingDef> officialBlessings =
+      List<BlessingDef>.unmodifiable(
+        all.where((b) => b.source == BlessingSource.official),
+      );
+
+  static final List<BlessingDef> expandedBlessings =
+      List<BlessingDef>.unmodifiable(
+        all.where((b) => b.source == BlessingSource.expanded),
+      );
+
   static BlessingDef byId(BlessingId id) => _byId[id]!;
 
-  static List<BlessingDef> get normalBlessings =>
-      all.where((b) => !b.isSlotlessExtra).toList(growable: false);
+  static List<BlessingDef> forMode(CardPoolMode mode) => switch (mode) {
+    CardPoolMode.classic => officialBlessings,
+    CardPoolMode.reverie => all,
+  };
 
+  static List<BlessingDef> normalBlessingsFor(CardPoolMode mode) =>
+      forMode(mode).where((b) => !b.isSlotlessExtra).toList(growable: false);
+
+  static List<BlessingDef> extraBlessingsFor(CardPoolMode mode) =>
+      forMode(mode).where((b) => b.isSlotlessExtra).toList(growable: false);
+
+  /// Legacy official (`classic`) normal pool view. Use [normalBlessingsFor] for
+  /// mode-aware queries (including `reverie` expanded blessings).
+  static List<BlessingDef> get normalBlessings =>
+      normalBlessingsFor(CardPoolMode.classic);
+
+  /// Legacy official (`classic`) extra pool view. Use [extraBlessingsFor] for
+  /// mode-aware queries (including `reverie` awakening extra blessings).
   static List<BlessingDef> get extraBlessings =>
-      all.where((b) => b.isSlotlessExtra).toList(growable: false);
+      extraBlessingsFor(CardPoolMode.classic);
 }

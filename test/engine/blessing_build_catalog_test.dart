@@ -30,7 +30,8 @@ void main() {
         expect(
           build.groups,
           isNotEmpty,
-          reason: '${build.name} must define at least one normal blessing group',
+          reason:
+              '${build.name} must define at least one normal blessing group',
         );
         expect(
           build.groups.any((g) => g.tier == BlessingBuildTier.core),
@@ -48,7 +49,8 @@ void main() {
           expect(
             group.tier,
             isNot(BlessingBuildTier.extra),
-            reason: '${build.name} group "${group.label}" must not use extra tier',
+            reason:
+                '${build.name} group "${group.label}" must not use extra tier',
           );
           expect(
             group.blessings,
@@ -90,7 +92,8 @@ void main() {
         expect(
           allInBuild.toSet().length,
           allInBuild.length,
-          reason: '${build.name} contains duplicate blessings across groups/extras',
+          reason:
+              '${build.name} contains duplicate blessings across groups/extras',
         );
       }
     });
@@ -126,6 +129,26 @@ void main() {
           maxTierOrder = placement.tier.index;
         }
       }
+    });
+
+    test('preserves official 777 build and registers reverie 五七二十一 build', () {
+      final officialSeven = BlessingBuildCatalog.byId('777');
+      expect(officialSeven.archetype, BlessingArchetype.seven);
+      expect(officialSeven.isCore(BlessingId.qiDeJieFang), isTrue);
+      expect(officialSeven.isCore(BlessingId.qiDeWanGe), isTrue);
+      expect(officialSeven.recommendedExtras, [BlessingId.caiJun]);
+
+      final reverieSeven = BlessingBuildCatalog.byId('五七二十一');
+      expect(reverieSeven.archetype, BlessingArchetype.seven);
+      expect(reverieSeven.isCore(BlessingId.qiDeJieFang), isTrue);
+      expect(reverieSeven.isCore(BlessingId.qiDeGongMing), isTrue);
+      expect(reverieSeven.recommendedExtras, [BlessingId.qiDeJianYue]);
+      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeGongMing), [
+        reverieSeven,
+      ]);
+      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeJianYue), [
+        reverieSeven,
+      ]);
     });
 
     test('Chinese recipe parser supports quote-optional names and reports unknown names clearly', () {

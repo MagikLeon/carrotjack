@@ -19,19 +19,66 @@ import 'package:carrotjack/engine/serialization/engine_json.dart';
 
 void main() {
   group('Catalog & ScoreCalculator', () {
-    test('Catalog contains all 55 official blessings (51 normal + 4 extra)', () {
-      expect(BlessingCatalog.all.length, 55);
+    test('Catalog contains 55 official + 2 expanded (57 total) blessings with pooled queries', () {
+      expect(BlessingCatalog.all.length, 57);
+      expect(BlessingCatalog.officialBlessings.length, 55);
+      expect(BlessingCatalog.expandedBlessings.length, 2);
+      expect(BlessingCatalog.forMode(CardPoolMode.classic).length, 55);
+      expect(BlessingCatalog.forMode(CardPoolMode.reverie).length, 57);
+
+      // Legacy getters default to official/classic (51 normal + 4 extra)
       expect(BlessingCatalog.normalBlessings.length, 51);
       expect(BlessingCatalog.extraBlessings.length, 4);
       expect(
-        BlessingCatalog.extraBlessings.map((b) => b.id).toSet(),
+        BlessingCatalog.normalBlessingsFor(CardPoolMode.classic).length,
+        51,
+      );
+      expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.classic).length, 4);
+
+      // Reverie mode exposes 52 normal + 5 extra
+      expect(
+        BlessingCatalog.normalBlessingsFor(CardPoolMode.reverie).length,
+        52,
+      );
+      expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie).length, 5);
+      expect(BlessingCatalog.extraBlessings.map((b) => b.id).toSet(), {
+        BlessingId.caiJun,
+        BlessingId.mingJie,
+        BlessingId.guZhuYiZhi,
+        BlessingId.xiaoFeiZhuYi,
+      });
+      expect(
+        BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie)
+            .map((b) => b.id)
+            .toSet(),
         {
           BlessingId.caiJun,
           BlessingId.mingJie,
           BlessingId.guZhuYiZhi,
           BlessingId.xiaoFeiZhuYi,
+          BlessingId.qiDeJianYue,
         },
       );
+
+      // Reverie expanded metadata & bidirectional mutual exclusion
+      final gongMing = BlessingCatalog.byId(BlessingId.qiDeGongMing);
+      expect(gongMing.isExpanded, isTrue);
+      expect(gongMing.isSlotlessExtra, isFalse);
+      expect(gongMing.isAwakeningExtra, isFalse);
+      expect(gongMing.archetype, BlessingArchetype.seven);
+
+      final jianYue = BlessingCatalog.byId(BlessingId.qiDeJianYue);
+      expect(jianYue.isExpanded, isTrue);
+      expect(jianYue.isSlotlessExtra, isTrue);
+      expect(jianYue.isAwakeningExtra, isTrue);
+      expect(jianYue.archetype, BlessingArchetype.extra);
+      expect(jianYue.unlockArchetype, BlessingArchetype.seven);
+      expect(jianYue.unlockMinCount, 2);
+      expect(jianYue.mutuallyExclusiveWith, {BlessingId.caiJun});
+
+      final caiJun = BlessingCatalog.byId(BlessingId.caiJun);
+      expect(caiJun.isExpanded, isFalse);
+      expect(caiJun.mutuallyExclusiveWith, {BlessingId.qiDeJianYue});
 
       // Suit (同花) & Chromatic (彩花) are cleanly split into 7 + 7 blessings
       final suitIds = BlessingCatalog.all
@@ -97,26 +144,29 @@ void main() {
   });
 
   group('Core Engine & Rules', () {
-    test('Initial deal gives 4 players 10 unique cards each from 52-card deck', () {
-      final engine = GameEngine(seed: 42);
-      final s = engine.state;
-      expect(s.players.length, 4);
-      expect(s.roundNumber, 1);
+    test(
+      'Initial deal gives 4 players 10 unique cards each from 52-card deck',
+      () {
+        final engine = GameEngine(seed: 42);
+        final s = engine.state;
+        expect(s.players.length, 4);
+        expect(s.roundNumber, 1);
 
-      final allIds = <String>{};
-      final allFaces = <String>{};
-      for (final p in s.players) {
-        expect(p.hp, 10);
-        expect(p.gold, 3);
-        expect(p.permanentDeck.length, 10);
-        for (final c in p.permanentDeck) {
-          allIds.add(c.id);
-          allFaces.add('${c.suit.name}_${c.rank.name}');
+        final allIds = <String>{};
+        final allFaces = <String>{};
+        for (final p in s.players) {
+          expect(p.hp, 10);
+          expect(p.gold, 3);
+          expect(p.permanentDeck.length, 10);
+          for (final c in p.permanentDeck) {
+            allIds.add(c.id);
+            allFaces.add('${c.suit.name}_${c.rank.name}');
+          }
         }
-      }
-      expect(allIds.length, 40);
-      expect(allFaces.length, 40);
-    });
+        expect(allIds.length, 40);
+        expect(allFaces.length, 40);
+      },
+    );
 
     test('Shop discount applies to all blessing slots, reverts after 1 purchase, and refresh escalates 0/1/2/3', () {
       const config = GameBalanceConfig.standard;
@@ -260,7 +310,9 @@ void main() {
         } else if (s.phase == GamePhase.settlingEffects) {
           s = engine.dispatch(const AdvanceSettlementStepAction());
         } else if (s.phase == GamePhase.roundSettlement) {
-          s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+          s = engine.dispatch(
+            const ProceedFromSettlementAction(playerId: 'human'),
+          );
         } else {
           break;
         }
@@ -271,7 +323,9 @@ void main() {
       final origDiscount = humanBefore.shopState!.blessingDiscountActive;
 
       // Toggle lock on slot 1
-      s = engine.dispatch(const ShopToggleLockAction(playerId: 'human', slotIndex: 1));
+      s = engine.dispatch(
+        const ShopToggleLockAction(playerId: 'human', slotIndex: 1),
+      );
       expect(s.playerById('human').shopState!.slots[1].locked, isTrue);
       expect(s.playerById('human').lockedShopSlots.length, 1);
 
@@ -296,7 +350,10 @@ void main() {
       }
       expect(s.roundNumber, 2);
       expect(s.playerById('human').lockedShopSlots.length, 1);
-      expect(s.playerById('human').lockedShopSlots.first.blessingId, origSlot1.blessingId);
+      expect(
+        s.playerById('human').lockedShopSlots.first.blessingId,
+        origSlot1.blessingId,
+      );
 
       // Fast-forward round 2 into Witch Shop -> locked slot reappears at index 1!
       guard = 0;
@@ -313,7 +370,9 @@ void main() {
         } else if (s.phase == GamePhase.settlingEffects) {
           s = engine.dispatch(const AdvanceSettlementStepAction());
         } else if (s.phase == GamePhase.roundSettlement) {
-          s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+          s = engine.dispatch(
+            const ProceedFromSettlementAction(playerId: 'human'),
+          );
         } else {
           break;
         }
@@ -325,18 +384,25 @@ void main() {
 
         // Buying the locked slot clears its lock automatically
         final price = round2Slot1.effectivePrice(
-          blessingDiscountActive: s.playerById('human').shopState!.blessingDiscountActive,
+          blessingDiscountActive: s
+              .playerById('human')
+              .shopState!
+              .blessingDiscountActive,
           normalDiscount: config.normalBlessingDiscountPrice,
           extraDiscount: config.extraBlessingDiscountPrice,
         );
         if (s.playerById('human').gold >= price) {
-          s = engine.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 1));
+          s = engine.dispatch(
+            const ShopBuySlotAction(playerId: 'human', slotIndex: 1),
+          );
           expect(s.playerById('human').shopState!.slots[1].purchased, isTrue);
           expect(s.playerById('human').shopState!.slots[1].locked, isFalse);
           expect(s.playerById('human').lockedShopSlots, isEmpty);
         } else {
           // Toggle unlock clears lockedShopSlots
-          s = engine.dispatch(const ShopToggleLockAction(playerId: 'human', slotIndex: 1));
+          s = engine.dispatch(
+            const ShopToggleLockAction(playerId: 'human', slotIndex: 1),
+          );
           expect(s.playerById('human').shopState!.slots[1].locked, isFalse);
           expect(s.playerById('human').lockedShopSlots, isEmpty);
         }
@@ -371,7 +437,9 @@ void main() {
             rng: rng,
           );
           final extraCount = shop.slots
-              .where((s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing)
+              .where(
+                (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+              )
               .length;
           expect(extraCount, 0);
         }
@@ -540,6 +608,8 @@ void main() {
           BlessingArchetype.utility,
           BlessingArchetype.general,
         },
+        cardPoolMode: CardPoolMode.reverie,
+        awakeningExtraWeightMultiplier: 2.5,
       );
       final encoded = EngineJson.configToJson(customConfig);
       final decoded = EngineJson.configFromJson(encoded);
@@ -550,12 +620,16 @@ void main() {
         BlessingArchetype.utility,
         BlessingArchetype.general,
       });
+      expect(decoded.cardPoolMode, CardPoolMode.reverie);
+      expect(decoded.awakeningExtraWeightMultiplier, 2.5);
 
       final fallback = EngineJson.configFromJson(const {});
       expect(fallback.initialGold, 3);
       expect(fallback.ownedArchetypeWeightMultiplier, 2.5);
       expect(fallback.ownedArchetypeStackBonus, 0.5);
       expect(fallback.archetypeBoostExclusions, {BlessingArchetype.utility});
+      expect(fallback.cardPoolMode, CardPoolMode.classic);
+      expect(fallback.awakeningExtraWeightMultiplier, 2.0);
 
       // 7. MatchRulesConfig round-trip, defaults, and toGameBalanceConfig()
       const customRules = MatchRulesConfig(
@@ -563,33 +637,40 @@ void main() {
         timerPreset: TurnTimerPreset.relaxed,
         animationSpeed: AnimationSpeed.fast,
         archetypeBoostPreset: ArchetypeBoostPreset.strong,
+        cardPoolMode: CardPoolMode.reverie,
       );
       final decodedRules = MatchRulesConfig.fromJson(customRules.toJson());
       expect(decodedRules.aiDifficulty, AiDifficulty.hard);
       expect(decodedRules.timerPreset, TurnTimerPreset.relaxed);
       expect(decodedRules.animationSpeed, AnimationSpeed.fast);
       expect(decodedRules.archetypeBoostPreset, ArchetypeBoostPreset.strong);
+      expect(decodedRules.cardPoolMode, CardPoolMode.reverie);
       final strongBalance = decodedRules.toGameBalanceConfig();
       expect(strongBalance.timerPreset, TurnTimerPreset.relaxed);
       expect(strongBalance.ownedArchetypeWeightMultiplier, 4.0);
       expect(strongBalance.ownedArchetypeStackBonus, 1.0);
+      expect(strongBalance.cardPoolMode, CardPoolMode.reverie);
 
       final offBalance = const MatchRulesConfig(
         archetypeBoostPreset: ArchetypeBoostPreset.off,
       ).toGameBalanceConfig();
       expect(offBalance.ownedArchetypeWeightMultiplier, 1.0);
       expect(offBalance.ownedArchetypeStackBonus, 0.0);
+      expect(offBalance.cardPoolMode, CardPoolMode.classic);
 
-      final spBalance = MatchRulesConfig.singlePlayerDefault.toGameBalanceConfig();
+      final spBalance = MatchRulesConfig.singlePlayerDefault
+          .toGameBalanceConfig();
       expect(spBalance.timerPreset, TurnTimerPreset.unlimited);
       expect(spBalance.ownedArchetypeWeightMultiplier, 2.5);
       expect(spBalance.ownedArchetypeStackBonus, 0.5);
+      expect(spBalance.cardPoolMode, CardPoolMode.classic);
 
       final defaultRules = MatchRulesConfig.fromJson(const {});
       expect(defaultRules.aiDifficulty, AiDifficulty.normal);
       expect(defaultRules.timerPreset, TurnTimerPreset.standard);
       expect(defaultRules.animationSpeed, AnimationSpeed.normal);
       expect(defaultRules.archetypeBoostPreset, ArchetypeBoostPreset.standard);
+      expect(defaultRules.cardPoolMode, CardPoolMode.classic);
     });
 
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {
@@ -599,13 +680,41 @@ void main() {
         PlayingCard(id: 'h3', suit: CardSuit.diamond, rank: CardRank.king),
       ]; // 17 points
       const drawPile = [
-        PlayingCard(id: 'd1', suit: CardSuit.heart, rank: CardRank.ace), // 18 safe
-        PlayingCard(id: 'd2', suit: CardSuit.heart, rank: CardRank.four), // 21 safe
-        PlayingCard(id: 'd3', suit: CardSuit.heart, rank: CardRank.five), // 22 bust
-        PlayingCard(id: 'd4', suit: CardSuit.heart, rank: CardRank.six), // 23 bust
-        PlayingCard(id: 'd5', suit: CardSuit.heart, rank: CardRank.seven), // 24 bust
-        PlayingCard(id: 'd6', suit: CardSuit.heart, rank: CardRank.eight), // 25 bust
-        PlayingCard(id: 'd7', suit: CardSuit.heart, rank: CardRank.ten), // 27 bust
+        PlayingCard(
+          id: 'd1',
+          suit: CardSuit.heart,
+          rank: CardRank.ace,
+        ), // 18 safe
+        PlayingCard(
+          id: 'd2',
+          suit: CardSuit.heart,
+          rank: CardRank.four,
+        ), // 21 safe
+        PlayingCard(
+          id: 'd3',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+        ), // 22 bust
+        PlayingCard(
+          id: 'd4',
+          suit: CardSuit.heart,
+          rank: CardRank.six,
+        ), // 23 bust
+        PlayingCard(
+          id: 'd5',
+          suit: CardSuit.heart,
+          rank: CardRank.seven,
+        ), // 24 bust
+        PlayingCard(
+          id: 'd6',
+          suit: CardSuit.heart,
+          rank: CardRank.eight,
+        ), // 25 bust
+        PlayingCard(
+          id: 'd7',
+          suit: CardSuit.heart,
+          rank: CardRank.ten,
+        ), // 27 bust
       ]; // 5/7 = 71.4% -> 71%
 
       final res = ScoreCalculator.calculateRawBustProbability(
@@ -629,8 +738,16 @@ void main() {
     });
 
     test('Empty personal drawPile auto-stands immediately without adding temporary cards', () {
-      const cardA = PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.six);
-      const cardB = PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.seven);
+      const cardA = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.heart,
+        rank: CardRank.six,
+      );
+      const cardB = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+      );
       final customState = GameState(
         config: GameBalanceConfig.standard,
         aiDifficulty: AiDifficulty.normal,
@@ -708,8 +825,16 @@ void main() {
     });
 
     test('Simultaneous 1-step Change Pack applies effect or skips cleanly', () {
-      const c1 = PlayingCard(id: 'c1', suit: CardSuit.club, rank: CardRank.three);
-      const c2 = PlayingCard(id: 'c2', suit: CardSuit.diamond, rank: CardRank.eight);
+      const c1 = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.club,
+        rank: CardRank.three,
+      );
+      const c2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.diamond,
+        rank: CardRank.eight,
+      );
       const changeInteraction = PendingInteraction(
         id: 'chg_1',
         kind: PendingInteractionKind.chooseChangeCardAndEffect,
@@ -763,7 +888,10 @@ void main() {
         ),
       );
       expect(engApply.state.players[0].hasPendingInteraction, isFalse);
-      expect(engApply.state.players[0].permanentDeck.first.rank, CardRank.seven);
+      expect(
+        engApply.state.players[0].permanentDeck.first.rank,
+        CardRank.seven,
+      );
       expect(engApply.state.players[0].permanentDeck.length, 2);
 
       // Case B: skip leaves deck untouched
@@ -881,10 +1009,12 @@ void main() {
       // Round 1 Step 1 starts directly in resolvingStep with all 4 alive players clockwise
       expect(s0.phase, GamePhase.resolvingStep);
       expect(s0.stepNumber, 1);
-      expect(
-        s0.revealDrawQueue,
-        [start, (start + 1) % 4, (start + 2) % 4, (start + 3) % 4],
-      );
+      expect(s0.revealDrawQueue, [
+        start,
+        (start + 1) % 4,
+        (start + 2) % 4,
+        (start + 3) % 4,
+      ]);
 
       // Advance 1 by 1 clockwise and verify pointer follows each dealt seat
       for (int i = 0; i < 4; i++) {
@@ -907,10 +1037,18 @@ void main() {
       final drawSeatB = (start + 2) % 4;
       final standSeatB = (start + 3) % 4;
 
-      engine.dispatch(DrawCardAction(playerId: engine.state.players[drawSeatA].id));
-      engine.dispatch(StandAction(playerId: engine.state.players[standSeatA].id));
-      engine.dispatch(DrawCardAction(playerId: engine.state.players[drawSeatB].id));
-      engine.dispatch(StandAction(playerId: engine.state.players[standSeatB].id));
+      engine.dispatch(
+        DrawCardAction(playerId: engine.state.players[drawSeatA].id),
+      );
+      engine.dispatch(
+        StandAction(playerId: engine.state.players[standSeatA].id),
+      );
+      engine.dispatch(
+        DrawCardAction(playerId: engine.state.players[drawSeatB].id),
+      );
+      engine.dispatch(
+        StandAction(playerId: engine.state.players[standSeatB].id),
+      );
 
       // Stand players locked immediately; reveal queue contains ONLY Draw players in clockwise order
       expect(engine.state.phase, GamePhase.resolvingStep);
@@ -931,83 +1069,106 @@ void main() {
   });
 
   group('Full 4-Player AI Match Simulations', () {
-    test('Simulates 10 complete matches to matchOver without errors or deadlocks', () {
-      for (int seed = 100; seed < 110; seed++) {
-        final engine = GameEngine(
-          seed: seed,
-          aiDifficulty: AiDifficulty.values[seed % 3],
-        );
+    test(
+      'Simulates 10 complete matches to matchOver without errors or deadlocks',
+      () {
+        for (int seed = 100; seed < 110; seed++) {
+          final engine = GameEngine(
+            seed: seed,
+            aiDifficulty: AiDifficulty.values[seed % 3],
+          );
 
-        int guard = 0;
-        while (engine.state.phase != GamePhase.matchOver && guard < 4000) {
-          guard++;
-          final state = engine.state;
+          int guard = 0;
+          while (engine.state.phase != GamePhase.matchOver && guard < 4000) {
+            guard++;
+            final state = engine.state;
 
-          switch (state.phase) {
-            case GamePhase.stepDecision:
-              for (final p in state.alivePlayers) {
-                if (!p.stood && !p.busted && p.stepDecision == StepDecision.none) {
-                  engine.dispatch(
-                    AiStrategy.decideStepAction(
-                      state: state,
-                      ai: p,
-                      rng: engine.rng,
-                    ),
-                  );
-                  break;
+            switch (state.phase) {
+              case GamePhase.stepDecision:
+                for (final p in state.alivePlayers) {
+                  if (!p.stood &&
+                      !p.busted &&
+                      p.stepDecision == StepDecision.none) {
+                    engine.dispatch(
+                      AiStrategy.decideStepAction(
+                        state: state,
+                        ai: p,
+                        rng: engine.rng,
+                      ),
+                    );
+                    break;
+                  }
                 }
-              }
-            case GamePhase.resolvingStep:
-              bool handledInteraction = false;
-              for (final p in state.alivePlayers) {
-                if (p.hasPendingInteraction) {
-                  engine.dispatch(
-                    AiStrategy.resolvePendingInteraction(
-                      state: state,
-                      ai: p,
-                      rng: engine.rng,
-                    ),
-                  );
-                  handledInteraction = true;
-                  break;
+              case GamePhase.resolvingStep:
+                bool handledInteraction = false;
+                for (final p in state.alivePlayers) {
+                  if (p.hasPendingInteraction) {
+                    engine.dispatch(
+                      AiStrategy.resolvePendingInteraction(
+                        state: state,
+                        ai: p,
+                        rng: engine.rng,
+                      ),
+                    );
+                    handledInteraction = true;
+                    break;
+                  }
                 }
-              }
-              if (!handledInteraction) {
-                engine.dispatch(const AdvanceStepRevealAction());
-              }
-            case GamePhase.settlingEffects:
-              engine.dispatch(const AdvanceSettlementStepAction());
-            case GamePhase.roundSettlement:
-              engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
-            case GamePhase.shop:
-              for (final p in state.alivePlayers) {
-                if (p.shopState != null && !p.shopState!.ready) {
-                  engine.dispatch(
-                    AiStrategy.decideShopAction(
-                      state: state,
-                      ai: p,
-                      rng: engine.rng,
-                    ),
-                  );
-                  break;
+                if (!handledInteraction) {
+                  engine.dispatch(const AdvanceStepRevealAction());
                 }
-              }
-            case GamePhase.matchOver:
-              break;
+              case GamePhase.settlingEffects:
+                engine.dispatch(const AdvanceSettlementStepAction());
+              case GamePhase.roundSettlement:
+                engine.dispatch(
+                  const ProceedFromSettlementAction(playerId: 'human'),
+                );
+              case GamePhase.shop:
+                for (final p in state.alivePlayers) {
+                  if (p.shopState != null && !p.shopState!.ready) {
+                    engine.dispatch(
+                      AiStrategy.decideShopAction(
+                        state: state,
+                        ai: p,
+                        rng: engine.rng,
+                      ),
+                    );
+                    break;
+                  }
+                }
+              case GamePhase.matchOver:
+                break;
+            }
           }
-        }
 
-        expect(engine.state.phase, GamePhase.matchOver);
-        expect(engine.state.winnerId, isNotNull);
-        expect(guard, lessThan(4000));
-      }
-    });
+          expect(engine.state.phase, GamePhase.matchOver);
+          expect(engine.state.winnerId, isNotNull);
+          expect(guard, lessThan(4000));
+        }
+      },
+    );
 
     test('Tracks per-player bestRoundPoints across non-busted settlements and leaves busted-only null', () {
-      const cTen = PlayingCard(id: 'bt1', suit: CardSuit.spade, rank: CardRank.ten);
-      const cNine = PlayingCard(id: 'bt2', suit: CardSuit.heart, rank: CardRank.nine);
-      const cEight = PlayingCard(id: 'bt3', suit: CardSuit.club, rank: CardRank.eight);
-      const cKing = PlayingCard(id: 'bt4', suit: CardSuit.diamond, rank: CardRank.king);
+      const cTen = PlayingCard(
+        id: 'bt1',
+        suit: CardSuit.spade,
+        rank: CardRank.ten,
+      );
+      const cNine = PlayingCard(
+        id: 'bt2',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+      const cEight = PlayingCard(
+        id: 'bt3',
+        suit: CardSuit.club,
+        rank: CardRank.eight,
+      );
+      const cKing = PlayingCard(
+        id: 'bt4',
+        suit: CardSuit.diamond,
+        rank: CardRank.king,
+      );
 
       final round1State = GameState(
         config: GameBalanceConfig.standard,
@@ -1157,20 +1318,60 @@ void main() {
           7 => 3,
           _ => 4,
         };
-        expect(cfg.goldBonusForRound(round), expectedBonus, reason: 'round $round bonus');
-        expect(cfg.goldForRank(1, busted: false, roundNumber: round), 6 + expectedBonus, reason: 'R$round #1');
-        expect(cfg.goldForRank(2, busted: false, roundNumber: round), 5 + expectedBonus, reason: 'R$round #2');
-        expect(cfg.goldForRank(3, busted: false, roundNumber: round), 4 + expectedBonus, reason: 'R$round #3');
-        expect(cfg.goldForRank(4, busted: false, roundNumber: round), 4 + expectedBonus, reason: 'R$round #4');
-        expect(cfg.goldForRank(4, busted: true, roundNumber: round), 3 + expectedBonus, reason: 'R$round busted');
+        expect(
+          cfg.goldBonusForRound(round),
+          expectedBonus,
+          reason: 'round $round bonus',
+        );
+        expect(
+          cfg.goldForRank(1, busted: false, roundNumber: round),
+          6 + expectedBonus,
+          reason: 'R$round #1',
+        );
+        expect(
+          cfg.goldForRank(2, busted: false, roundNumber: round),
+          5 + expectedBonus,
+          reason: 'R$round #2',
+        );
+        expect(
+          cfg.goldForRank(3, busted: false, roundNumber: round),
+          4 + expectedBonus,
+          reason: 'R$round #3',
+        );
+        expect(
+          cfg.goldForRank(4, busted: false, roundNumber: round),
+          4 + expectedBonus,
+          reason: 'R$round #4',
+        );
+        expect(
+          cfg.goldForRank(4, busted: true, roundNumber: round),
+          3 + expectedBonus,
+          reason: 'R$round busted',
+        );
       }
     });
 
     test('Round settlement awards round-scaled gold for ranks and busted seats in rounds 5..8', () {
-      const cTen = PlayingCard(id: 'rg1', suit: CardSuit.spade, rank: CardRank.ten);
-      const cNine = PlayingCard(id: 'rg2', suit: CardSuit.heart, rank: CardRank.nine);
-      const cEight = PlayingCard(id: 'rg3', suit: CardSuit.club, rank: CardRank.eight);
-      const cSeven = PlayingCard(id: 'rg4', suit: CardSuit.diamond, rank: CardRank.seven);
+      const cTen = PlayingCard(
+        id: 'rg1',
+        suit: CardSuit.spade,
+        rank: CardRank.ten,
+      );
+      const cNine = PlayingCard(
+        id: 'rg2',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+      const cEight = PlayingCard(
+        id: 'rg3',
+        suit: CardSuit.club,
+        rank: CardRank.eight,
+      );
+      const cSeven = PlayingCard(
+        id: 'rg4',
+        suit: CardSuit.diamond,
+        rank: CardRank.seven,
+      );
 
       GameState settleRound(int roundNumber) {
         final state = GameState(
@@ -1260,7 +1461,10 @@ void main() {
             ),
           ],
         );
-        return GameEngine.fromState(state, seed: 7).dispatch(const AdvanceSettlementStepAction());
+        return GameEngine.fromState(
+          state,
+          seed: 7,
+        ).dispatch(const AdvanceSettlementStepAction());
       }
 
       // Round 5: #1 +6, #2 +5, #3 +4, busted +3
@@ -1291,7 +1495,9 @@ void main() {
       expect(r8.playerById('ai_2').gold, 8);
       expect(r8.playerById('ai_3').gold, 7);
       expect(
-        r8.lastSettlement!.results.map((r) => '${r.playerId}:${r.goldDelta}').toList(),
+        r8.lastSettlement!.results
+            .map((r) => '${r.playerId}:${r.goldDelta}')
+            .toList(),
         ['human:10', 'ai_1:9', 'ai_2:8', 'ai_3:7'],
       );
     });
@@ -1322,8 +1528,10 @@ void main() {
       expect(exported, contains('=== 巫数乱斗：改 v0.2.0+2｜详细战局日志导出 ==='));
       expect(exported, contains('--- 当前 4 席状态快照 ---'));
       expect(exported, contains('(真人/本机)'));
+      expect(exported, contains('配置: 卡池 经典 (classic)'));
       expect(exported, contains('点数:'));
       expect(exported, contains('本轮一次性标记:'));
+      expect(exported, contains('7的僭越=0/2'));
       expect(exported, contains('牌库('));
       expect(exported, contains('--- 战局时间线日志'));
       expect(exported, contains('抽牌'));
@@ -1377,109 +1585,160 @@ void main() {
       );
     }
 
-    test('previewDrawOutcome mirrors Tier 1/2 bust chain and draw modifiers', () {
-      const tenS = PlayingCard(id: 't1', suit: CardSuit.spade, rank: CardRank.ten);
-      const tenH = PlayingCard(id: 't2', suit: CardSuit.heart, rank: CardRank.ten);
-      const kingD = PlayingCard(id: 'k1', suit: CardSuit.diamond, rank: CardRank.king);
-      const twoC = PlayingCard(id: 'c2', suit: CardSuit.club, rank: CardRank.two);
-      const eightH = PlayingCard(id: 'h8', suit: CardSuit.heart, rank: CardRank.eight);
-      const multiFive = PlayingCard(
-        id: 'm5',
-        suit: CardSuit.spade,
-        rank: CardRank.five,
-        enchantment: CardEnchantment.multicolor,
-      );
+    test(
+      'previewDrawOutcome mirrors Tier 1/2 bust chain and draw modifiers',
+      () {
+        const tenS = PlayingCard(
+          id: 't1',
+          suit: CardSuit.spade,
+          rank: CardRank.ten,
+        );
+        const tenH = PlayingCard(
+          id: 't2',
+          suit: CardSuit.heart,
+          rank: CardRank.ten,
+        );
+        const kingD = PlayingCard(
+          id: 'k1',
+          suit: CardSuit.diamond,
+          rank: CardRank.king,
+        );
+        const twoC = PlayingCard(
+          id: 'c2',
+          suit: CardSuit.club,
+          rank: CardRank.two,
+        );
+        const eightH = PlayingCard(
+          id: 'h8',
+          suit: CardSuit.heart,
+          rank: CardRank.eight,
+        );
+        const multiFive = PlayingCard(
+          id: 'm5',
+          suit: CardSuit.spade,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.multicolor,
+        );
 
-      // 暴君: 20 + 10 = 30 (overflow 9 >= 9 -> limit +10 = 31 -> savedByBaoJun)
-      final baoJunAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [OwnedBlessing(id: BlessingId.baoJun)],
-      );
-      final baoJunRes = BlessingEffects.previewDrawOutcome(
-        player: baoJunAi,
-        card: kingD,
-        defaultPointLimit: 21,
-      );
-      expect(baoJunRes.outcome, BustPreviewKind.savedByBaoJun);
-      expect(baoJunRes.points, 30);
-      expect(baoJunRes.pointLimit, 31);
+        // 暴君: 20 + 10 = 30 (overflow 9 >= 9 -> limit +10 = 31 -> savedByBaoJun)
+        final baoJunAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [OwnedBlessing(id: BlessingId.baoJun)],
+        );
+        final baoJunRes = BlessingEffects.previewDrawOutcome(
+          player: baoJunAi,
+          card: kingD,
+          defaultPointLimit: 21,
+        );
+        expect(baoJunRes.outcome, BustPreviewKind.savedByBaoJun);
+        expect(baoJunRes.points, 30);
+        expect(baoJunRes.pointLimit, 31);
 
-      // 复生 + 7的挽歌 chain: 20 + 4 = 24 -> 复生 lifts limit to 23 (still 24 > 23)
-      // -> 7的挽歌 saves and locks to 21!
-      const fourS = PlayingCard(id: 's4', suit: CardSuit.spade, rank: CardRank.four);
-      final chainAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [
-          OwnedBlessing(id: BlessingId.fuSheng),
-          OwnedBlessing(id: BlessingId.qiDeWanGe),
-        ],
-      );
-      final chainRes = BlessingEffects.previewDrawOutcome(
-        player: chainAi,
-        card: fourS,
-        defaultPointLimit: 21,
-      );
-      expect(chainRes.outcome, BustPreviewKind.savedByQiDeWanGe);
-      expect(chainRes.fuShengTriggered, isTrue);
-      expect(chainRes.points, 21);
+        // 复生 + 7的挽歌 chain: 20 + 4 = 24 -> 复生 lifts limit to 23 (still 24 > 23)
+        // -> 7的挽歌 saves and locks to 21!
+        const fourS = PlayingCard(
+          id: 's4',
+          suit: CardSuit.spade,
+          rank: CardRank.four,
+        );
+        final chainAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.fuSheng),
+            OwnedBlessing(id: BlessingId.qiDeWanGe),
+          ],
+        );
+        final chainRes = BlessingEffects.previewDrawOutcome(
+          player: chainAi,
+          card: fourS,
+          defaultPointLimit: 21,
+        );
+        expect(chainRes.outcome, BustPreviewKind.savedByQiDeWanGe);
+        expect(chainRes.fuShengTriggered, isTrue);
+        expect(chainRes.points, 21);
 
-      // 换血 runs before 夺城: drawing 8 shifts to 7 first, so 夺城 (+4) does NOT fire
-      final huanXueDuoChengAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [
-          OwnedBlessing(id: BlessingId.huanXue),
-          OwnedBlessing(id: BlessingId.duoCheng),
-        ],
-      );
-      final hxdcRes = BlessingEffects.previewDrawOutcome(
-        player: huanXueDuoChengAi,
-        card: eightH,
-        defaultPointLimit: 21,
-      );
-      expect(hxdcRes.isBusted, isTrue);
-      expect(hxdcRes.points, 27);
-      expect(hxdcRes.pointLimit, 21);
+        // 换血 runs before 夺城: drawing 8 shifts to 7 first, so 夺城 (+4) does NOT fire
+        final huanXueDuoChengAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.huanXue),
+            OwnedBlessing(id: BlessingId.duoCheng),
+          ],
+        );
+        final hxdcRes = BlessingEffects.previewDrawOutcome(
+          player: huanXueDuoChengAi,
+          card: eightH,
+          defaultPointLimit: 21,
+        );
+        expect(hxdcRes.isBusted, isTrue);
+        expect(hxdcRes.points, 27);
+        expect(hxdcRes.pointLimit, 21);
 
-      // 绯色之形 + 黑色幽默 + 多彩牌 (+4 limit) + 双生子 new rank (+1 limit) = 26 limit
-      final colorAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [
-          OwnedBlessing(id: BlessingId.feiSeZhiXing),
-          OwnedBlessing(id: BlessingId.heiSeYouMo),
-          OwnedBlessing(id: BlessingId.shuangShengZi),
-        ],
-      );
-      final colorRes = BlessingEffects.previewDrawOutcome(
-        player: colorAi,
-        card: multiFive,
-        defaultPointLimit: 21,
-      );
-      expect(colorRes.outcome, BustPreviewKind.safe);
-      expect(colorRes.points, 25);
-      expect(colorRes.pointLimit, 26);
+        // 绯色之形 + 黑色幽默 + 多彩牌 (+4 limit) + 双生子 new rank (+1 limit) = 26 limit
+        final colorAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.feiSeZhiXing),
+            OwnedBlessing(id: BlessingId.heiSeYouMo),
+            OwnedBlessing(id: BlessingId.shuangShengZi),
+          ],
+        );
+        final colorRes = BlessingEffects.previewDrawOutcome(
+          player: colorAi,
+          card: multiFive,
+          defaultPointLimit: 21,
+        );
+        expect(colorRes.outcome, BustPreviewKind.safe);
+        expect(colorRes.points, 25);
+        expect(colorRes.pointLimit, 26);
 
-      // 复生 1~2pt overflow saved directly
-      final fuShengAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
-      );
-      final fuShengRes = BlessingEffects.previewDrawOutcome(
-        player: fuShengAi,
-        card: twoC,
-        defaultPointLimit: 21,
-      );
-      expect(fuShengRes.outcome, BustPreviewKind.savedByFuSheng);
-      expect(fuShengRes.points, 22);
-      expect(fuShengRes.pointLimit, 23);
-    });
+        // 复生 1~2pt overflow saved directly
+        final fuShengAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
+        );
+        final fuShengRes = BlessingEffects.previewDrawOutcome(
+          player: fuShengAi,
+          card: twoC,
+          defaultPointLimit: 21,
+        );
+        expect(fuShengRes.outcome, BustPreviewKind.savedByFuSheng);
+        expect(fuShengRes.points, 22);
+        expect(fuShengRes.pointLimit, 23);
+      },
+    );
 
     test('Normal/Hard exploit 暴君, 复生 small overflow & 7的挽歌 while Easy stays conservative', () {
-      const tenS = PlayingCard(id: 'h1', suit: CardSuit.spade, rank: CardRank.ten);
-      const tenH = PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.ten);
-      const tenD = PlayingCard(id: 'd1', suit: CardSuit.diamond, rank: CardRank.ten);
-      const twoC = PlayingCard(id: 'd2', suit: CardSuit.club, rank: CardRank.two);
-      const threeS = PlayingCard(id: 'd3', suit: CardSuit.spade, rank: CardRank.three);
-      const nineS = PlayingCard(id: 'h3', suit: CardSuit.spade, rank: CardRank.nine);
+      const tenS = PlayingCard(
+        id: 'h1',
+        suit: CardSuit.spade,
+        rank: CardRank.ten,
+      );
+      const tenH = PlayingCard(
+        id: 'h2',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+      const tenD = PlayingCard(
+        id: 'd1',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+      );
+      const twoC = PlayingCard(
+        id: 'd2',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+      );
+      const threeS = PlayingCard(
+        id: 'd3',
+        suit: CardSuit.spade,
+        rank: CardRank.three,
+      );
+      const nineS = PlayingCard(
+        id: 'h3',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+      );
 
       // 1) 暴君 at 20/21 with all 10s in drawPile -> Normal/Hard draw, Easy stands
       final baoJunAi = makeAi(
@@ -1521,7 +1780,10 @@ void main() {
       );
       expect(
         AiStrategy.decideStepAction(
-          state: buildAiState(ai: fuShengMixedAi, difficulty: AiDifficulty.hard),
+          state: buildAiState(
+            ai: fuShengMixedAi,
+            difficulty: AiDifficulty.hard,
+          ),
           ai: fuShengMixedAi,
           rng: Random(1),
         ),
@@ -1529,7 +1791,10 @@ void main() {
       );
       expect(
         AiStrategy.decideStepAction(
-          state: buildAiState(ai: fuShengMixedAi, difficulty: AiDifficulty.normal),
+          state: buildAiState(
+            ai: fuShengMixedAi,
+            difficulty: AiDifficulty.normal,
+          ),
           ai: fuShengMixedAi,
           rng: Random(1),
         ),
@@ -1562,10 +1827,26 @@ void main() {
     });
 
     test('命结 protects low-score pushes but avoids throwing away 20/21 on thin drawPile', () {
-      const tenS = PlayingCard(id: 'm1', suit: CardSuit.spade, rank: CardRank.ten);
-      const tenH = PlayingCard(id: 'm2', suit: CardSuit.heart, rank: CardRank.ten);
-      const fourC = PlayingCard(id: 'm3', suit: CardSuit.club, rank: CardRank.four);
-      const tenD = PlayingCard(id: 'm4', suit: CardSuit.diamond, rank: CardRank.ten);
+      const tenS = PlayingCard(
+        id: 'm1',
+        suit: CardSuit.spade,
+        rank: CardRank.ten,
+      );
+      const tenH = PlayingCard(
+        id: 'm2',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+      const fourC = PlayingCard(
+        id: 'm3',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+      );
+      const tenD = PlayingCard(
+        id: 'm4',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+      );
 
       // 20/21 with only 2 cards left in drawPile -> stand instead of resetting to 9
       final highThinAi = makeAi(
@@ -1606,101 +1887,116 @@ void main() {
       );
     });
 
-    test('Retrospect & Enlistment AI interactions account for Tier 1/2 bust hooks', () {
-      const tenS = PlayingCard(id: 'r1', suit: CardSuit.spade, rank: CardRank.ten);
-      const tenH = PlayingCard(id: 'r2', suit: CardSuit.heart, rank: CardRank.ten);
-      const twoC = PlayingCard(
-        id: 'r3',
-        suit: CardSuit.club,
-        rank: CardRank.two,
-        enchantment: CardEnchantment.retrospect,
-      );
-      const nineD = PlayingCard(
-        id: 'r4',
-        suit: CardSuit.diamond,
-        rank: CardRank.nine,
-        enchantment: CardEnchantment.retrospect,
-      );
+    test(
+      'Retrospect & Enlistment AI interactions account for Tier 1/2 bust hooks',
+      () {
+        const tenS = PlayingCard(
+          id: 'r1',
+          suit: CardSuit.spade,
+          rank: CardRank.ten,
+        );
+        const tenH = PlayingCard(
+          id: 'r2',
+          suit: CardSuit.heart,
+          rank: CardRank.ten,
+        );
+        const twoC = PlayingCard(
+          id: 'r3',
+          suit: CardSuit.club,
+          rank: CardRank.two,
+          enchantment: CardEnchantment.retrospect,
+        );
+        const nineD = PlayingCard(
+          id: 'r4',
+          suit: CardSuit.diamond,
+          rank: CardRank.nine,
+          enchantment: CardEnchantment.retrospect,
+        );
 
-      // Retrospect keep triggers 复生 small overflow -> Normal AI keeps it!
-      final retroFuShengAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
-        pendingInteractions: const [
-          PendingInteraction(
-            id: 'pi_1',
-            kind: PendingInteractionKind.retrospectDiscard,
-            title: '回溯',
-            subtitle: '',
-            cardCandidates: [twoC],
+        // Retrospect keep triggers 复生 small overflow -> Normal AI keeps it!
+        final retroFuShengAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [OwnedBlessing(id: BlessingId.fuSheng)],
+          pendingInteractions: const [
+            PendingInteraction(
+              id: 'pi_1',
+              kind: PendingInteractionKind.retrospectDiscard,
+              title: '回溯',
+              subtitle: '',
+              cardCandidates: [twoC],
+            ),
+          ],
+        );
+        final keepAct = AiStrategy.resolvePendingInteraction(
+          state: buildAiState(
+            ai: retroFuShengAi,
+            difficulty: AiDifficulty.normal,
+            phase: GamePhase.resolvingStep,
           ),
-        ],
-      );
-      final keepAct = AiStrategy.resolvePendingInteraction(
-        state: buildAiState(
           ai: retroFuShengAi,
-          difficulty: AiDifficulty.normal,
-          phase: GamePhase.resolvingStep,
-        ),
-        ai: retroFuShengAi,
-        rng: Random(1),
-      );
-      expect((keepAct as ResolveRetrospectAction).discard, isFalse);
+          rng: Random(1),
+        );
+        expect((keepAct as ResolveRetrospectAction).discard, isFalse);
 
-      // Retrospect keep would waste 命结 and drop 20 -> 8 -> Normal AI discards it!
-      final retroMingJieAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [OwnedBlessing(id: BlessingId.mingJie)],
-        pendingInteractions: const [
-          PendingInteraction(
-            id: 'pi_2',
-            kind: PendingInteractionKind.retrospectDiscard,
-            title: '回溯',
-            subtitle: '',
-            cardCandidates: [nineD],
+        // Retrospect keep would waste 命结 and drop 20 -> 8 -> Normal AI discards it!
+        final retroMingJieAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [OwnedBlessing(id: BlessingId.mingJie)],
+          pendingInteractions: const [
+            PendingInteraction(
+              id: 'pi_2',
+              kind: PendingInteractionKind.retrospectDiscard,
+              title: '回溯',
+              subtitle: '',
+              cardCandidates: [nineD],
+            ),
+          ],
+        );
+        final discardAct = AiStrategy.resolvePendingInteraction(
+          state: buildAiState(
+            ai: retroMingJieAi,
+            difficulty: AiDifficulty.normal,
+            phase: GamePhase.resolvingStep,
           ),
-        ],
-      );
-      final discardAct = AiStrategy.resolvePendingInteraction(
-        state: buildAiState(
           ai: retroMingJieAi,
-          difficulty: AiDifficulty.normal,
-          phase: GamePhase.resolvingStep,
-        ),
-        ai: retroMingJieAi,
-        rng: Random(1),
-      );
-      expect((discardAct as ResolveRetrospectAction).discard, isTrue);
+          rng: Random(1),
+        );
+        expect((discardAct as ResolveRetrospectAction).discard, isTrue);
 
-      // Enlistment picks the 2 (复生 rescue) over 9 (bust) and 8 (bust)
-      const eightS = PlayingCard(id: 'e1', suit: CardSuit.spade, rank: CardRank.eight);
-      final enlistAi = makeAi(
-        hand: const [tenS, tenH],
-        blessings: const [
-          OwnedBlessing(id: BlessingId.ruWuJianCha),
-          OwnedBlessing(id: BlessingId.fuSheng),
-        ],
-        pendingInteractions: const [
-          PendingInteraction(
-            id: 'pi_3',
-            kind: PendingInteractionKind.enlistmentInspect,
-            title: '入伍检查',
-            subtitle: '',
-            cardCandidates: [nineD, twoC, eightS],
+        // Enlistment picks the 2 (复生 rescue) over 9 (bust) and 8 (bust)
+        const eightS = PlayingCard(
+          id: 'e1',
+          suit: CardSuit.spade,
+          rank: CardRank.eight,
+        );
+        final enlistAi = makeAi(
+          hand: const [tenS, tenH],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.ruWuJianCha),
+            OwnedBlessing(id: BlessingId.fuSheng),
+          ],
+          pendingInteractions: const [
+            PendingInteraction(
+              id: 'pi_3',
+              kind: PendingInteractionKind.enlistmentInspect,
+              title: '入伍检查',
+              subtitle: '',
+              cardCandidates: [nineD, twoC, eightS],
+            ),
+          ],
+        );
+        final enlistAct = AiStrategy.resolvePendingInteraction(
+          state: buildAiState(
+            ai: enlistAi,
+            difficulty: AiDifficulty.normal,
+            phase: GamePhase.resolvingStep,
           ),
-        ],
-      );
-      final enlistAct = AiStrategy.resolvePendingInteraction(
-        state: buildAiState(
           ai: enlistAi,
-          difficulty: AiDifficulty.normal,
-          phase: GamePhase.resolvingStep,
-        ),
-        ai: enlistAi,
-        rng: Random(1),
-      );
-      expect((enlistAct as ResolveEnlistmentAction).chosenCardId, twoC.id);
-    });
+          rng: Random(1),
+        );
+        expect((enlistAct as ResolveEnlistmentAction).chosenCardId, twoC.id);
+      },
+    );
 
     test('Shop AI avoids 7的膨胀 without 7-deck support and avoids 裁军 outside 3-card builds', () {
       const nonSevenDeck = [
@@ -1825,10 +2121,26 @@ void main() {
     });
 
     test('AI holding 裁军 stops promptly on strong 3-card hand and never cycles endlessly', () {
-      const sevenS = PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.seven);
-      const sixH = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.six);
-      const sixD = PlayingCard(id: 'c3', suit: CardSuit.diamond, rank: CardRank.six);
-      const twoC = PlayingCard(id: 'c4', suit: CardSuit.club, rank: CardRank.two);
+      const sevenS = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+      );
+      const sixH = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.heart,
+        rank: CardRank.six,
+      );
+      const sixD = PlayingCard(
+        id: 'c3',
+        suit: CardSuit.diamond,
+        rank: CardRank.six,
+      );
+      const twoC = PlayingCard(
+        id: 'c4',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+      );
 
       // 7+6+6 = 19/21 without combo target -> stops right away (0 discards)
       final strongHandAi = makeAi(

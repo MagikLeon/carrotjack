@@ -18,7 +18,8 @@ class MatchLogExporter {
     String? appVersion,
   }) {
     final buf = StringBuffer();
-    final starter = state.startingPlayerIndex >= 0 &&
+    final starter =
+        state.startingPlayerIndex >= 0 &&
             state.startingPlayerIndex < state.players.length
         ? state.players[state.startingPlayerIndex]
         : null;
@@ -29,8 +30,8 @@ class MatchLogExporter {
     final normalizedVersion = appVersion?.trim();
     final versionSuffix =
         (normalizedVersion != null && normalizedVersion.isNotEmpty)
-            ? ' $normalizedVersion'
-            : '';
+        ? ' $normalizedVersion'
+        : '';
     buf.writeln('=== 巫数乱斗：改$versionSuffix｜详细战局日志导出 ===');
     buf.writeln(
       '轮次: 第 ${state.roundNumber} 轮 第 ${state.stepNumber} 回合'
@@ -39,7 +40,8 @@ class MatchLogExporter {
       '｜AI难度: ${state.aiDifficulty.name}',
     );
     buf.writeln(
-      '配置: 基础上限 ${state.config.defaultPointLimit}'
+      '配置: 卡池 ${state.config.cardPoolMode.label} (${state.config.cardPoolMode.name})'
+      '｜基础上限 ${state.config.defaultPointLimit}'
       '｜手牌上限 ${state.config.defaultHandLimit}'
       '｜初始血量 ${state.config.initialHp}',
     );
@@ -54,7 +56,8 @@ class MatchLogExporter {
         pointAdjustment: p.roundPointAdjustment,
       );
       final isSelf = localPlayerId != null && p.id == localPlayerId;
-      final roleTag = '${p.seatType == SeatType.human ? '真人' : 'AI'}'
+      final roleTag =
+          '${p.seatType == SeatType.human ? '真人' : 'AI'}'
           '${isSelf ? '/本机' : ''}';
       final status = _playerStatusLabel(p, state.phase);
 
@@ -76,23 +79,24 @@ class MatchLogExporter {
         '暴君=${p.baoJunUsedThisRound ? '已用' : '未用'}, '
         '复生=${p.fuShengUsedThisRound ? '已用' : '未用'}, '
         '命结=${p.mingJieUsedThisRound ? '已用' : '未用'}, '
-        '列王=${p.lieWangTriggersThisRound}/3',
+        '列王=${p.lieWangTriggersThisRound}/3, '
+        '7的僭越=${p.sevenTransgressionCount}/2',
       );
 
       final blessingNames = p.blessings.isEmpty
           ? '无'
-          : p.blessings.map((b) {
-              final def = BlessingCatalog.byId(b.id);
-              final suit = b.chosenSuit != null
-                  ? '(${b.chosenSuit!.symbol}${b.chosenSuit!.label})'
-                  : '';
-              return '${def.name}$suit';
-            }).join('、');
+          : p.blessings
+                .map((b) {
+                  final def = BlessingCatalog.byId(b.id);
+                  final suit = b.chosenSuit != null
+                      ? '(${b.chosenSuit!.symbol}${b.chosenSuit!.label})'
+                      : '';
+                  return '${def.name}$suit';
+                })
+                .join('、');
       buf.writeln('  祝福(${p.blessings.length}): $blessingNames');
 
-      buf.writeln(
-        '  手牌(${p.hand.length}): ${_formatCardListWithIds(p.hand)}',
-      );
+      buf.writeln('  手牌(${p.hand.length}): ${_formatCardListWithIds(p.hand)}');
       if (p.discardedThisRound.isNotEmpty) {
         buf.writeln(
           '  本轮弃牌(${p.discardedThisRound.length}): ${_formatCardListWithIds(p.discardedThisRound)}',
@@ -106,7 +110,9 @@ class MatchLogExporter {
       );
 
       if (p.roundLogs.isNotEmpty) {
-        buf.writeln('  本轮个人记录(${p.roundLogs.length}): ${p.roundLogs.join('；')}');
+        buf.writeln(
+          '  本轮个人记录(${p.roundLogs.length}): ${p.roundLogs.join('；')}',
+        );
       }
     }
 
@@ -126,19 +132,17 @@ class MatchLogExporter {
   static String _signed(int n) => n >= 0 ? '+$n' : '$n';
 
   static String _phaseLabel(GamePhase phase) => switch (phase) {
-        GamePhase.stepDecision => '决策阶段',
-        GamePhase.resolvingStep => '发牌结算中',
-        GamePhase.settlingEffects => '结算祝福播报',
-        GamePhase.roundSettlement => '轮次结算',
-        GamePhase.shop => '巫术商店',
-        GamePhase.matchOver => '对局结束',
-      };
+    GamePhase.stepDecision => '决策阶段',
+    GamePhase.resolvingStep => '发牌结算中',
+    GamePhase.settlingEffects => '结算祝福播报',
+    GamePhase.roundSettlement => '轮次结算',
+    GamePhase.shop => '巫术商店',
+    GamePhase.matchOver => '对局结束',
+  };
 
   static String _playerStatusLabel(PlayerState p, GamePhase phase) {
     if (!p.isAlive) {
-      return p.eliminatedRound != null
-          ? '已淘汰(第${p.eliminatedRound}轮)'
-          : '已淘汰';
+      return p.eliminatedRound != null ? '已淘汰(第${p.eliminatedRound}轮)' : '已淘汰';
     }
     if (p.busted) return '爆牌';
     if (p.stood) return '停牌';

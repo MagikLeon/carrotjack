@@ -160,6 +160,7 @@ void main() {
             aiDifficulty: AiDifficulty.hard,
             timerPreset: TurnTimerPreset.relaxed,
             animationSpeed: AnimationSpeed.fast,
+            cardPoolMode: CardPoolMode.reverie,
           ),
         ),
         const JoinRoomClientMessage(roomCode: 'ABC234'),
@@ -167,7 +168,10 @@ void main() {
         const LeaveRoomClientMessage(),
         const SetReadyClientMessage(ready: true),
         const UpdateRoomConfigClientMessage(
-          config: RoomConfig(timerPreset: TurnTimerPreset.unlimited),
+          config: RoomConfig(
+            timerPreset: TurnTimerPreset.unlimited,
+            cardPoolMode: CardPoolMode.reverie,
+          ),
         ),
         const KickSeatClientMessage(seatIndex: 2),
         const StartMatchClientMessage(),
@@ -228,14 +232,15 @@ void main() {
           await utf8.decoder.bind(resp).join(),
         ) as Map<String, dynamic>;
         expect(body['ok'], isTrue);
-        expect(body['protocolVersion'], kMultiplayerProtocolVersion);
+        expect(kMultiplayerProtocolVersion, 2);
+        expect(body['protocolVersion'], 2);
 
-        // 2. Reject mismatched protocolVersion
+        // 2. Reject mismatched legacy v1 protocolVersion
         final badClient = await _TestWsClient.connect(
           port,
           deviceToken: 'bad_dev',
           nickname: '旧版',
-          protocolVersion: 999,
+          protocolVersion: 1,
           expectWelcome: false,
         );
         addTearDown(badClient.close);
@@ -301,18 +306,22 @@ void main() {
       final fullErr = await c4.waitFor<ErrorServerMessage>();
       expect(fullErr.code, 'join_failed');
 
-      // Host updates config and kicks seat 3
+      // Host updates config (including CardPoolMode.reverie) and kicks seat 3
       c0.send(
         const UpdateRoomConfigClientMessage(
           config: RoomConfig(
             aiDifficulty: AiDifficulty.hard,
             timerPreset: TurnTimerPreset.relaxed,
+            cardPoolMode: CardPoolMode.reverie,
           ),
         ),
       );
       await c1.waitUntil(
-        () => c1.latestRoom?.config.timerPreset == TurnTimerPreset.relaxed,
+        () =>
+            c1.latestRoom?.config.timerPreset == TurnTimerPreset.relaxed &&
+            c1.latestRoom?.config.cardPoolMode == CardPoolMode.reverie,
       );
+      expect(c1.latestRoom?.config.cardPoolMode, CardPoolMode.reverie);
 
       c0.send(const KickSeatClientMessage(seatIndex: 3));
       final kicked = await c3.waitFor<ErrorServerMessage>(
@@ -352,7 +361,10 @@ void main() {
 
       clients[0].send(
         const CreateRoomClientMessage(
-          config: RoomConfig(timerPreset: TurnTimerPreset.unlimited),
+          config: RoomConfig(
+            timerPreset: TurnTimerPreset.unlimited,
+            cardPoolMode: CardPoolMode.reverie,
+          ),
         ),
       );
       final code =
@@ -378,6 +390,7 @@ void main() {
         await c.waitUntil(
           () => c.latestMatch?.state.phase == GamePhase.stepDecision,
         );
+        expect(c.latestMatch?.state.config.cardPoolMode, CardPoolMode.reverie);
       }
 
       // Security checks: forged system command & mismatched playerId are rejected
