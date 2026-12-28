@@ -19,6 +19,7 @@ import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
 import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
 import 'package:carrotjack/multiplayer/server/room_actor.dart';
 import 'package:carrotjack/multiplayer/server/ws_room_server.dart';
+import 'package:carrotjack/state/local_json_store.dart';
 import 'package:carrotjack/state/match_controller.dart';
 import 'package:carrotjack/state/match_view_state.dart';
 import 'package:carrotjack/state/multiplayer_controller.dart';
@@ -35,6 +36,23 @@ import 'package:carrotjack/ui/widgets/player_info_dialog.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
 
 import '../helpers/screenshot_helper.dart';
+
+class _MemoryLocalJsonStore implements LocalJsonStore {
+  final Map<String, String> files = {};
+
+  @override
+  Future<Map<String, dynamic>?> read(String fileName) async {
+    final raw = files[fileName];
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+  }
+
+  @override
+  Future<void> write(String fileName, Map<String, dynamic> data) async {
+    files[fileName] = jsonEncode(data);
+  }
+}
 
 class _StubMultiplayerController extends MultiplayerController {
   _StubMultiplayerController(this._initial);
@@ -1253,4 +1271,229 @@ void main() {
       },
     );
   });
+
+  group(
+    'Local Persistence (PlayerProfile, RoomConfig, AppSettings & Entry Tab)',
+    () {
+      test('PlayerProfileNotifier persists lastHostRoomConfig & preferredMultiplayerTab and handles legacy JSON', () async {
+        final store = _MemoryLocalJsonStore();
+        // Seed legacy profile lacking the new fields.
+        await store.write(PlayerProfileNotifier.fileName, {
+          'deviceToken': 'cj_legacy_001',
+          'nickname': '老玩家',
+          'cloudServerUrl': 'wss://legacy.example.com',
+        });
+
+        final c1 = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(store)],
+        );
+        addTearDown(c1.dispose);
+        c1.read(playerProfileProvider);
+        await Future<void>.delayed(Duration.zero);
+
+        final loaded = c1.read(playerProfileProvider);
+        expect(loaded.deviceToken, 'cj_legacy_001');
+        expect(loaded.nickname, '老玩家');
+        expect(loaded.preferredMultiplayerTab, MultiplayerEntryTab.lan);
+        expect(loaded.lastHostRoomConfig.cardPoolMode, CardPoolMode.classic);
+
+        const customRoom = RoomConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          aiDifficulty: AiDifficulty.hard,
+          timerPreset: TurnTimerPreset.relaxed,
+          animationSpeed: AnimationSpeed.fast,
+          archetypeBoostPreset: ArchetypeBoostPreset.strong,
+        );
+        await c1
+            .read(playerProfileProvider.notifier)
+            .setPreferredMultiplayerTab(MultiplayerEntryTab.cloud);
+        await c1
+            .read(playerProfileProvider.notifier)
+            .setLastHostRoomConfig(customRoom);
+
+        // Fresh container simulates full app restart.
+        final c2 = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(store)],
+        );
+        addTearDown(c2.dispose);
+        c2.read(playerProfileProvider);
+        await Future<void>.delayed(Duration.zero);
+
+        final restored = c2.read(playerProfileProvider);
+        expect(restored.preferredMultiplayerTab, MultiplayerEntryTab.cloud);
+        expect(restored.lastHostRoomConfig.toJson(), customRoom.toJson());
+      });
+
+      test('AppSettingsNotifier persists all settings and forces single-player unlimited timer', () async {
+        final store = _MemoryLocalJsonStore();
+        final c1 = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(store)],
+        );
+        addTearDown(c1.dispose);
+
+        final notifier = c1.read(appSettingsProvider.notifier);
+        await Future<void>.delayed(Duration.zero);
+        notifier.setCardPoolMode(CardPoolMode.reverie);
+        notifier.setDifficulty(AiDifficulty.hard);
+        notifier.setAnimationSpeed(AnimationSpeed.fast);
+        notifier.setArchetypeBoostPreset(ArchetypeBoostPreset.off);
+        notifier.setHaptics(false);
+        notifier.setSfx(false);
+        notifier.setFastAi(true);
+        notifier.setShowDialHpBadge(true);
+        await Future<void>.delayed(Duration.zero);
+
+        final c2 = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(store)],
+        );
+        addTearDown(c2.dispose);
+        c2.read(appSettingsProvider);
+        await Future<void>.delayed(Duration.zero);
+
+        final restored = c2.read(appSettingsProvider);
+        expect(restored.cardPoolMode, CardPoolMode.reverie);
+        expect(restored.aiDifficulty, AiDifficulty.hard);
+        expect(restored.animationSpeed, AnimationSpeed.fast);
+        expect(restored.archetypeBoostPreset, ArchetypeBoostPreset.off);
+        expect(restored.matchRules.timerPreset, TurnTimerPreset.unlimited);
+        expect(restored.hapticsEnabled, isFalse);
+        expect(restored.sfxEnabled, isFalse);
+        expect(restored.fastAi, isTrue);
+        expect(restored.showDialHpBadge, isTrue);
+      });
+
+      test('MultiplayerController saves host RoomConfig, reuses it on next room creation, and ignores guest rooms', () async {
+        final server = WsRoomServer(timing: RoomTimingConfig.fastTest);
+        final port = await server.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+        );
+        addTearDown(server.stop);
+        final uri = Uri.parse('ws://127.0.0.1:$port/ws');
+
+        final hostStore = _MemoryLocalJsonStore();
+        final hostContainer = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(hostStore)],
+        );
+        addTearDown(hostContainer.dispose);
+
+        final hostMp = hostContainer.read(
+          multiplayerControllerProvider.notifier,
+        );
+        expect(await hostMp.createCloudRoom(wsUri: uri), isTrue);
+
+        const savedConfig = RoomConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          aiDifficulty: AiDifficulty.hard,
+          timerPreset: TurnTimerPreset.unlimited,
+          animationSpeed: AnimationSpeed.fast,
+          archetypeBoostPreset: ArchetypeBoostPreset.strong,
+        );
+        hostMp.updateRoomConfig(savedConfig);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+
+        // Guest with own saved preference joins host's room -> must NOT overwrite guest's saved config.
+        final guestStore = _MemoryLocalJsonStore();
+        await guestStore.write(PlayerProfileNotifier.fileName, {
+          'deviceToken': 'cj_guest_pref',
+          'nickname': '访客',
+          'lastHostRoomConfig': const RoomConfig(
+            aiDifficulty: AiDifficulty.easy,
+            timerPreset: TurnTimerPreset.relaxed,
+          ).toJson(),
+        });
+        final guestContainer = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(guestStore)],
+        );
+        addTearDown(guestContainer.dispose);
+        guestContainer.read(playerProfileProvider);
+        await Future<void>.delayed(Duration.zero);
+
+        final roomCode = hostContainer
+            .read(multiplayerControllerProvider)
+            .room!
+            .roomCode;
+        final guestMp = guestContainer.read(
+          multiplayerControllerProvider.notifier,
+        );
+        expect(
+          await guestMp.joinCloudRoom(wsUri: uri, roomCode: roomCode),
+          isTrue,
+        );
+        expect(
+          guestContainer
+              .read(playerProfileProvider)
+              .lastHostRoomConfig
+              .aiDifficulty,
+          AiDifficulty.easy,
+        );
+        await guestMp.leaveAndDisconnect();
+        await hostMp.leaveAndDisconnect();
+
+        // Simulate host restarting app and creating a brand-new room without passing config.
+        final hostRestarted = ProviderContainer(
+          overrides: [localJsonStoreProvider.overrideWithValue(hostStore)],
+        );
+        addTearDown(hostRestarted.dispose);
+        hostRestarted.read(playerProfileProvider);
+        await Future<void>.delayed(Duration.zero);
+
+        final hostMp2 = hostRestarted.read(
+          multiplayerControllerProvider.notifier,
+        );
+        expect(await hostMp2.createCloudRoom(wsUri: uri), isTrue);
+        final recreatedRoom = hostRestarted
+            .read(multiplayerControllerProvider)
+            .room!;
+        expect(recreatedRoom.config.toJson(), savedConfig.toJson());
+        await hostMp2.leaveAndDisconnect();
+      });
+
+      testWidgets(
+        'MultiplayerEntryScreen restores saved Cloud tab and persists tab switches',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(915, 412));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+
+          final store = _MemoryLocalJsonStore();
+          await store.write(PlayerProfileNotifier.fileName, {
+            'deviceToken': 'cj_tab_test',
+            'nickname': '管理员',
+            'preferredMultiplayerTab': MultiplayerEntryTab.cloud.name,
+          });
+
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                localJsonStoreProvider.overrideWithValue(store),
+                multiplayerControllerProvider.overrideWith(
+                  () => _StubMultiplayerController(
+                    const MultiplayerSessionState(),
+                  ),
+                ),
+              ],
+              child: MaterialApp(
+                theme: buildEndfieldTheme(),
+                home: const MultiplayerEntryScreen(),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          // Restored directly to Cloud panel
+          expect(find.text('创建好友房间'), findsOneWidget);
+
+          // Switching to LAN persists preferredMultiplayerTab = lan
+          await tester.tap(find.text('局域网对战'));
+          await tester.pump();
+          final saved = await store.read(PlayerProfileNotifier.fileName);
+          expect(
+            saved?['preferredMultiplayerTab'],
+            MultiplayerEntryTab.lan.name,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    },
+  );
 }

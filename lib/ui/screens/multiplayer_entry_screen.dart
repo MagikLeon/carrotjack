@@ -12,8 +12,6 @@ import '../../state/player_profile_provider.dart';
 import '../theme/endfield_theme.dart';
 import 'room_lobby_screen.dart';
 
-enum _EntryTab { lan, cloud }
-
 /// YHMX industrial-blueprint multiplayer entry hub supporting both
 /// zero-server LAN rooms and 6-char Cloud friend rooms over the same protocol.
 class MultiplayerEntryScreen extends ConsumerStatefulWidget {
@@ -26,7 +24,8 @@ class MultiplayerEntryScreen extends ConsumerStatefulWidget {
 
 class _MultiplayerEntryScreenState
     extends ConsumerState<MultiplayerEntryScreen> {
-  _EntryTab _tab = _EntryTab.lan;
+  late MultiplayerEntryTab _tab;
+  bool _userSelectedTab = false;
   late final TextEditingController _lanAddressCtrl;
   late final TextEditingController _cloudUrlCtrl;
   late final TextEditingController _roomCodeCtrl;
@@ -35,12 +34,13 @@ class _MultiplayerEntryScreenState
   void initState() {
     super.initState();
     final profile = ref.read(playerProfileProvider);
+    _tab = profile.preferredMultiplayerTab;
     _lanAddressCtrl = TextEditingController();
     _cloudUrlCtrl = TextEditingController(text: profile.cloudServerUrl);
     _roomCodeCtrl = TextEditingController();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && _tab == MultiplayerEntryTab.lan) {
         unawaited(
           ref.read(multiplayerControllerProvider.notifier).startLanScan(),
         );
@@ -69,11 +69,31 @@ class _MultiplayerEntryScreenState
     if (!mounted) return;
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const RoomLobbyScreen()));
-    if (mounted && _tab == _EntryTab.lan) {
+    if (mounted && _tab == MultiplayerEntryTab.lan) {
       unawaited(
         ref.read(multiplayerControllerProvider.notifier).startLanScan(),
       );
     }
+  }
+
+  void _selectTab(MultiplayerEntryTab tab, {required bool persist}) {
+    final mpCtrl = ref.read(multiplayerControllerProvider.notifier);
+    if (_tab != tab) {
+      setState(() => _tab = tab);
+    }
+    if (persist) {
+      _userSelectedTab = true;
+      unawaited(
+        ref
+            .read(playerProfileProvider.notifier)
+            .setPreferredMultiplayerTab(tab),
+      );
+    }
+    unawaited(
+      tab == MultiplayerEntryTab.lan
+          ? mpCtrl.startLanScan()
+          : mpCtrl.stopLanScan(),
+    );
   }
 
   Future<void> _showNicknameDialog() async {
@@ -201,6 +221,9 @@ class _MultiplayerEntryScreenState
     ref.listen<PlayerProfile>(playerProfileProvider, (previous, next) {
       if (_cloudUrlCtrl.text.trim().isEmpty && next.cloudServerUrl.isNotEmpty) {
         _cloudUrlCtrl.text = next.cloudServerUrl;
+      }
+      if (!_userSelectedTab && next.preferredMultiplayerTab != _tab) {
+        _selectTab(next.preferredMultiplayerTab, persist: false);
       }
     });
     final profile = ref.watch(playerProfileProvider);
@@ -353,16 +376,12 @@ class _MultiplayerEntryScreenState
                               title: '局域网对战',
                               subtitle: '同 Wi-Fi / 热点 · 零服务器一键开房',
                               accent: EndfieldColors.yellow,
-                              selected: _tab == _EntryTab.lan,
+                              selected: _tab == MultiplayerEntryTab.lan,
                               onTap: () {
                                 _playClick();
-                                setState(() => _tab = _EntryTab.lan);
-                                unawaited(
-                                  ref
-                                      .read(
-                                        multiplayerControllerProvider.notifier,
-                                      )
-                                      .startLanScan(),
+                                _selectTab(
+                                  MultiplayerEntryTab.lan,
+                                  persist: true,
                                 );
                               },
                             ),
@@ -372,10 +391,13 @@ class _MultiplayerEntryScreenState
                               title: '好友异地开房',
                               subtitle: '6 位房间码 · 公网自建 Dart 服务',
                               accent: EndfieldColors.cyan,
-                              selected: _tab == _EntryTab.cloud,
+                              selected: _tab == MultiplayerEntryTab.cloud,
                               onTap: () {
                                 _playClick();
-                                setState(() => _tab = _EntryTab.cloud);
+                                _selectTab(
+                                  MultiplayerEntryTab.cloud,
+                                  persist: true,
+                                );
                               },
                             ),
                             const Spacer(),
@@ -426,7 +448,7 @@ class _MultiplayerEntryScreenState
                               width: 1.3,
                             ),
                           ),
-                          child: _tab == _EntryTab.lan
+                          child: _tab == MultiplayerEntryTab.lan
                               ? _buildLanPanel(mp)
                               : _buildCloudPanel(mp, profile),
                         ),

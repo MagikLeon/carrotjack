@@ -141,7 +141,9 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
     final scanner = _lanScanner;
     _lanScanner = null;
     await scanner?.dispose();
-    state = state.copyWith(isScanningLan: false);
+    if (ref.mounted) {
+      state = state.copyWith(isScanningLan: false);
+    }
   }
 
   // ===========================================================================
@@ -150,7 +152,9 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
 
   /// Starts an embedded `dart:io` [WsRoomServer] on this device, broadcasts it on LAN,
   /// and connects the local host client.
-  Future<bool> hostLanRoom({RoomConfig config = const RoomConfig()}) async {
+  Future<bool> hostLanRoom({RoomConfig? config}) async {
+    final effectiveConfig =
+        config ?? ref.read(playerProfileProvider).lastHostRoomConfig;
     state = state.copyWith(
       isBusy: true,
       clearErrorMessage: true,
@@ -192,7 +196,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
         return false;
       }
 
-      _client!.send(CreateRoomClientMessage(config: config));
+      _client!.send(CreateRoomClientMessage(config: effectiveConfig));
       return await _waitForRoomSnapshot();
     } catch (e) {
       await _teardownSessionOnly();
@@ -225,9 +229,11 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
   /// Connects to a cloud Dart room server and creates a new 6-char room.
   Future<bool> createCloudRoom({
     required Uri wsUri,
-    RoomConfig config = const RoomConfig(),
+    RoomConfig? config,
     bool maskEndpointInError = false,
   }) async {
+    final effectiveConfig =
+        config ?? ref.read(playerProfileProvider).lastHostRoomConfig;
     state = state.copyWith(
       isBusy: true,
       clearErrorMessage: true,
@@ -243,7 +249,7 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
     if (!ok) return false;
 
     if (state.room == null) {
-      _client!.send(CreateRoomClientMessage(config: config));
+      _client!.send(CreateRoomClientMessage(config: effectiveConfig));
     }
     return await _waitForRoomSnapshot();
   }
@@ -285,6 +291,11 @@ class MultiplayerController extends Notifier<MultiplayerSessionState> {
   }
 
   void updateRoomConfig(RoomConfig config) {
+    if (state.isHost) {
+      unawaited(
+        ref.read(playerProfileProvider.notifier).setLastHostRoomConfig(config),
+      );
+    }
     _client?.send(UpdateRoomConfigClientMessage(config: config));
   }
 

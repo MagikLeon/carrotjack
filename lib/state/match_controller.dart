@@ -13,6 +13,7 @@ import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
 import '../engine/models/trigger_event.dart';
 import 'animation_timings.dart';
+import 'local_json_store.dart';
 import 'local_match_driver.dart';
 import 'match_driver.dart';
 import 'match_view_state.dart';
@@ -57,54 +58,105 @@ class AppSettings {
       showDialHpBadge: showDialHpBadge ?? this.showDialHpBadge,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'matchRules': matchRules.toJson(),
+    'hapticsEnabled': hapticsEnabled,
+    'sfxEnabled': sfxEnabled,
+    'fastAi': fastAi,
+    'showDialHpBadge': showDialHpBadge,
+  };
+
+  static AppSettings fromJson(Map<String, dynamic> m) {
+    final rawRules = m['matchRules'];
+    final parsedRules = rawRules is Map
+        ? MatchRulesConfig.fromJson(Map<String, dynamic>.from(rawRules))
+              .copyWith(timerPreset: TurnTimerPreset.unlimited)
+        : MatchRulesConfig.singlePlayerDefault;
+    return AppSettings(
+      matchRules: parsedRules,
+      hapticsEnabled: (m['hapticsEnabled'] as bool?) ?? true,
+      sfxEnabled: (m['sfxEnabled'] as bool?) ?? true,
+      fastAi: (m['fastAi'] as bool?) ?? false,
+      showDialHpBadge: (m['showDialHpBadge'] as bool?) ?? false,
+    );
+  }
 }
 
 class AppSettingsNotifier extends Notifier<AppSettings> {
+  static const String fileName = 'carrotjack_settings.json';
+  bool _loaded = false;
+  bool _dirty = false;
+
   @override
-  AppSettings build() => const AppSettings();
+  AppSettings build() {
+    if (!_loaded) {
+      _loaded = true;
+      unawaited(_loadFromDisk());
+    }
+    return const AppSettings();
+  }
+
+  Future<void> _loadFromDisk() async {
+    final decoded = await ref.read(localJsonStoreProvider).read(fileName);
+    if (!ref.mounted || _dirty || decoded == null) return;
+    state = AppSettings.fromJson(decoded);
+  }
+
+  void _update(AppSettings next) {
+    _dirty = true;
+    state = next;
+    unawaited(ref.read(localJsonStoreProvider).write(fileName, next.toJson()));
+  }
 
   void updateMatchRules(MatchRulesConfig rules) {
-    state = state.copyWith(matchRules: rules);
+    _update(state.copyWith(matchRules: rules));
   }
 
   void setDifficulty(AiDifficulty difficulty) {
-    state = state.copyWith(
-      matchRules: state.matchRules.copyWith(aiDifficulty: difficulty),
+    _update(
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(aiDifficulty: difficulty),
+      ),
     );
   }
 
   void setHaptics(bool enabled) {
-    state = state.copyWith(hapticsEnabled: enabled);
+    _update(state.copyWith(hapticsEnabled: enabled));
   }
 
   void setSfx(bool enabled) {
-    state = state.copyWith(sfxEnabled: enabled);
+    _update(state.copyWith(sfxEnabled: enabled));
   }
 
   void setFastAi(bool enabled) {
-    state = state.copyWith(fastAi: enabled);
+    _update(state.copyWith(fastAi: enabled));
   }
 
   void setAnimationSpeed(AnimationSpeed speed) {
-    state = state.copyWith(
-      matchRules: state.matchRules.copyWith(animationSpeed: speed),
+    _update(
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(animationSpeed: speed),
+      ),
     );
   }
 
   void setArchetypeBoostPreset(ArchetypeBoostPreset preset) {
-    state = state.copyWith(
-      matchRules: state.matchRules.copyWith(archetypeBoostPreset: preset),
+    _update(
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(archetypeBoostPreset: preset),
+      ),
     );
   }
 
   void setCardPoolMode(CardPoolMode mode) {
-    state = state.copyWith(
-      matchRules: state.matchRules.copyWith(cardPoolMode: mode),
+    _update(
+      state.copyWith(matchRules: state.matchRules.copyWith(cardPoolMode: mode)),
     );
   }
 
   void setShowDialHpBadge(bool enabled) {
-    state = state.copyWith(showDialHpBadge: enabled);
+    _update(state.copyWith(showDialHpBadge: enabled));
   }
 }
 

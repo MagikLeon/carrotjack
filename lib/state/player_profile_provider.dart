@@ -1,22 +1,25 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../multiplayer/client/local_server_config.dart';
+import '../multiplayer/models/room_models.dart';
+import 'local_json_store.dart';
 
-/// Locally persisted lightweight player identity (zero login / zero database).
+/// Persisted preferred tab on `MultiplayerEntryScreen`.
+enum MultiplayerEntryTab { lan, cloud }
+
+/// Locally persisted lightweight player identity & multiplayer host defaults
+/// (zero login / zero database).
 class PlayerProfile {
   const PlayerProfile({
     required this.deviceToken,
     required this.nickname,
     this.cloudServerUrl = '',
     this.hasBuiltInCloudServer = false,
+    this.preferredMultiplayerTab = MultiplayerEntryTab.lan,
+    this.lastHostRoomConfig = const RoomConfig(),
   });
 
   final String deviceToken;
@@ -30,11 +33,20 @@ class PlayerProfile {
   /// bundled (never displayed in the UI or persisted to disk).
   final bool hasBuiltInCloudServer;
 
+  /// Last selected tab in `MultiplayerEntryScreen` (LAN vs Cloud).
+  final MultiplayerEntryTab preferredMultiplayerTab;
+
+  /// Last room rules modified while acting as room host (applied by default
+  /// when creating future LAN or Cloud rooms).
+  final RoomConfig lastHostRoomConfig;
+
   PlayerProfile copyWith({
     String? deviceToken,
     String? nickname,
     String? cloudServerUrl,
     bool? hasBuiltInCloudServer,
+    MultiplayerEntryTab? preferredMultiplayerTab,
+    RoomConfig? lastHostRoomConfig,
   }) {
     return PlayerProfile(
       deviceToken: deviceToken ?? this.deviceToken,
@@ -42,6 +54,9 @@ class PlayerProfile {
       cloudServerUrl: cloudServerUrl ?? this.cloudServerUrl,
       hasBuiltInCloudServer:
           hasBuiltInCloudServer ?? this.hasBuiltInCloudServer,
+      preferredMultiplayerTab:
+          preferredMultiplayerTab ?? this.preferredMultiplayerTab,
+      lastHostRoomConfig: lastHostRoomConfig ?? this.lastHostRoomConfig,
     );
   }
 
@@ -49,6 +64,8 @@ class PlayerProfile {
     'deviceToken': deviceToken,
     'nickname': nickname,
     'cloudServerUrl': cloudServerUrl,
+    'preferredMultiplayerTab': preferredMultiplayerTab.name,
+    'lastHostRoomConfig': lastHostRoomConfig.toJson(),
   };
 
   static PlayerProfile? tryFromJson(Map<String, dynamic> m) {
@@ -57,17 +74,27 @@ class PlayerProfile {
     if (token == null || token.isEmpty || nick == null || nick.isEmpty) {
       return null;
     }
+    final tabName = m['preferredMultiplayerTab'] as String?;
+    final rawRoomConfig = m['lastHostRoomConfig'];
     return PlayerProfile(
       deviceToken: token,
       nickname: nick,
       cloudServerUrl: (m['cloudServerUrl'] as String?) ?? '',
+      preferredMultiplayerTab: MultiplayerEntryTab.values.firstWhere(
+        (t) => t.name == tabName,
+        orElse: () => MultiplayerEntryTab.lan,
+      ),
+      lastHostRoomConfig: rawRoomConfig is Map
+          ? RoomConfig.fromJson(Map<String, dynamic>.from(rawRoomConfig))
+          : const RoomConfig(),
     );
   }
 }
 
 class PlayerProfileNotifier extends Notifier<PlayerProfile> {
-  static const String _fileName = 'carrotjack_profile.json';
+  static const String fileName = 'carrotjack_profile.json';
   bool _loaded = false;
+  bool _dirty = false;
   String _builtInCloudServerUrl = '';
 
   /// Private built-in cloud endpoint (used silently when the input is blank).
@@ -86,13 +113,6 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
     return initial;
   }
 
-  static bool get _isTestBinding {
-    if (kIsWeb) return false;
-    final bindingType = WidgetsBinding.instance.runtimeType.toString();
-    return bindingType.contains('TestWidgetsFlutterBinding') ||
-        bindingType.contains('AutomatedTest');
-  }
-
   static String _generateToken() {
     final rng = Random.secure();
     final buf = StringBuffer('cj_');
@@ -102,83 +122,60 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
     return buf.toString();
   }
 
-  Future<File?> _profileFile() async {
-    if (kIsWeb || _isTestBinding) return null;
-    try {
-      final dir = await getApplicationSupportDirectory();
-      return File('${dir.path}${Platform.pathSeparator}$_fileName');
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _loadFromDisk() async {
-    if (_isTestBinding) return;
-
-    _builtInCloudServerUrl =
-        await LocalServerConfig.loadDefaultCloudServerUrl();
+    if (!DiskLocalJsonStore.isTestBinding) {
+      _builtInCloudServerUrl =
+          await LocalServerConfig.loadDefaultCloudServerUrl();
+    }
     final hasBuiltIn = _builtInCloudServerUrl.isNotEmpty;
 
-    final file = await _profileFile();
-    if (file == null) {
-      if (hasBuiltIn) {
-        state = state.copyWith(hasBuiltInCloudServer: true);
+    final store = ref.read(localJsonStoreProvider);
+    final decoded = await store.read(fileName);
+    if (!ref.mounted) return;
+
+    if (decoded != null) {
+      final parsed = PlayerProfile.tryFromJson(decoded);
+      if (parsed != null && !_dirty) {
+        // Never surface the hidden built-in endpoint back into the input box.
+        final customUrl =
+            hasBuiltIn && parsed.cloudServerUrl == _builtInCloudServerUrl
+            ? ''
+            : parsed.cloudServerUrl;
+        state = parsed.copyWith(
+          cloudServerUrl: customUrl,
+          hasBuiltInCloudServer: hasBuiltIn,
+        );
+        return;
       }
-      return;
-    }
-    try {
-      if (await file.exists()) {
-        final raw = await file.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          final parsed = PlayerProfile.tryFromJson(
-            Map<String, dynamic>.from(decoded),
-          );
-          if (parsed != null) {
-            // Never surface the hidden built-in endpoint back into the input box.
-            final customUrl =
-                hasBuiltIn && parsed.cloudServerUrl == _builtInCloudServerUrl
-                ? ''
-                : parsed.cloudServerUrl;
-            state = parsed.copyWith(
-              cloudServerUrl: customUrl,
-              hasBuiltInCloudServer: hasBuiltIn,
-            );
-            return;
-          }
-        }
-      }
+    } else if (!_dirty) {
       await _saveToDisk(state);
-      if (hasBuiltIn) {
-        state = state.copyWith(hasBuiltInCloudServer: true);
-      }
-    } catch (_) {
-      // Keep in-memory generated profile if local storage is unavailable.
-      if (hasBuiltIn) {
-        state = state.copyWith(hasBuiltInCloudServer: true);
-      }
+      if (!ref.mounted) return;
+    }
+
+    if (hasBuiltIn && !state.hasBuiltInCloudServer) {
+      state = state.copyWith(hasBuiltInCloudServer: true);
     }
   }
 
   Future<void> _saveToDisk(PlayerProfile profile) async {
-    final file = await _profileFile();
-    if (file == null) return;
-    try {
-      final persisted =
-          _builtInCloudServerUrl.isNotEmpty &&
-              profile.cloudServerUrl == _builtInCloudServerUrl
-          ? profile.copyWith(cloudServerUrl: '')
-          : profile;
-      await file.writeAsString(jsonEncode(persisted.toJson()));
-    } catch (_) {}
+    final persisted =
+        _builtInCloudServerUrl.isNotEmpty &&
+            profile.cloudServerUrl == _builtInCloudServerUrl
+        ? profile.copyWith(cloudServerUrl: '')
+        : profile;
+    await ref.read(localJsonStoreProvider).write(fileName, persisted.toJson());
+  }
+
+  Future<void> _update(PlayerProfile next) async {
+    _dirty = true;
+    state = next;
+    await _saveToDisk(next);
   }
 
   Future<void> setNickname(String nickname) async {
     final clean = nickname.trim();
     if (clean.isEmpty) return;
-    final next = state.copyWith(nickname: clean);
-    state = next;
-    await _saveToDisk(next);
+    await _update(state.copyWith(nickname: clean));
   }
 
   Future<void> setCloudServerUrl(String url) async {
@@ -187,9 +184,16 @@ class PlayerProfileNotifier extends Notifier<PlayerProfile> {
         _builtInCloudServerUrl.isNotEmpty && clean == _builtInCloudServerUrl
         ? ''
         : clean;
-    final next = state.copyWith(cloudServerUrl: stored);
-    state = next;
-    await _saveToDisk(next);
+    await _update(state.copyWith(cloudServerUrl: stored));
+  }
+
+  Future<void> setPreferredMultiplayerTab(MultiplayerEntryTab tab) async {
+    if (state.preferredMultiplayerTab == tab) return;
+    await _update(state.copyWith(preferredMultiplayerTab: tab));
+  }
+
+  Future<void> setLastHostRoomConfig(RoomConfig config) async {
+    await _update(state.copyWith(lastHostRoomConfig: config));
   }
 }
 
