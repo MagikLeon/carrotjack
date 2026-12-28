@@ -483,6 +483,121 @@ void main() {
       // 4. sevenTransgressionCount is public round state preserved for both self & opponent
       expect(self.sevenTransgressionCount, 1);
       expect(opp.sevenTransgressionCount, 2);
+      expect(self.drawPileProjected, isTrue);
+      expect(opp.drawPileProjected, isTrue);
+    });
+
+    test('Unenchanted real top card does not leak sorted-first enchantment after projection and JSON round-trip', () {
+      const normalTop = PlayingCard(
+        id: 'c_real_top',
+        suit: CardSuit.diamond,
+        rank: CardRank.seven,
+      );
+      const sortedFirstRetrospect = PlayingCard(
+        id: 'c_sorted_first',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const anotherCard = PlayingCard(
+        id: 'c_tail',
+        suit: CardSuit.club,
+        rank: CardRank.seven,
+      );
+
+      final players = [
+        const PlayerState(
+          id: 'p0',
+          name: '视角甲',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 3,
+          permanentDeck: [normalTop, sortedFirstRetrospect, anotherCard],
+          drawPile: [normalTop, sortedFirstRetrospect, anotherCard],
+          blessings: [],
+        ),
+        const PlayerState(
+          id: 'p1',
+          name: '对手乙',
+          seatIndex: 1,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 3,
+          permanentDeck: [normalTop, sortedFirstRetrospect],
+          drawPile: [normalTop, sortedFirstRetrospect],
+          blessings: [],
+        ),
+        const PlayerState(
+          id: 'p2',
+          name: 'AI丙',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [sortedFirstRetrospect, normalTop],
+          drawPile: [sortedFirstRetrospect, normalTop],
+          blessings: [],
+        ),
+        const PlayerState(
+          id: 'p3',
+          name: 'AI丁',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [],
+          blessings: [],
+        ),
+      ];
+
+      final raw = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 6,
+        stepNumber: 4,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        players: players,
+      );
+
+      // Local unprojected state reads drawPile.first directly.
+      expect(raw.playerById('p0').visibleTopDrawEnchantment, isNull);
+      expect(
+        raw.playerById('p2').visibleTopDrawEnchantment,
+        CardEnchantment.retrospect,
+      );
+
+      final projected = StateProjector.projectForViewer(raw, 'p0');
+      final encoded = jsonEncode(EngineJson.gameStateToJson(projected));
+      final restored = EngineJson.gameStateFromJson(
+        jsonDecode(encoded) as Map<String, dynamic>,
+      );
+
+      for (final state in [projected, restored]) {
+        final self = state.playerById('p0');
+        final opp = state.playerById('p1');
+        final aiWithRealRetrospectTop = state.playerById('p2');
+
+        // drawPile is sorted so spade 7 [retrospect] is at index 0,
+        // yet real top card is unenchanted diamond 7 -> must render normal back (null).
+        expect(self.drawPileProjected, isTrue);
+        expect(self.drawPile.first.id, 'c_sorted_first');
+        expect(self.drawPile.first.enchantment, CardEnchantment.retrospect);
+        expect(self.visibleTopDrawEnchantment, isNull);
+
+        expect(opp.drawPileProjected, isTrue);
+        expect(opp.drawPile.first.id, 'c_sorted_first');
+        expect(opp.visibleTopDrawEnchantment, isNull);
+
+        // Seat whose real top card actually has retrospect still displays retrospect.
+        expect(aiWithRealRetrospectTop.drawPileProjected, isTrue);
+        expect(
+          aiWithRealRetrospectTop.visibleTopDrawEnchantment,
+          CardEnchantment.retrospect,
+        );
+      }
     });
   });
 }

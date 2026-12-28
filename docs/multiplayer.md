@@ -24,7 +24,7 @@ lib/multiplayer/
 - **意外断线 vs 主动离场**（严格区分）：
   - **意外断线**：保留席位、**绝不启用 AI 替玩家花钱或改牌库**；阶段超时由服务端执行非破坏兜底（自动停牌、保留回溯牌、跳过未完卡包/变化包并就绪商店）。在「无限时间」档位下，仅当阻塞当前进度的真人掉线时才启动 20s 宽限倒计时防死锁。
   - **主动离场**：对局中提交 `LeaveRoomClientMessage` 视为弃权，服务端立即派发**仅服务端允许的** `ConvertSeatToAiAction` 将该席位永久转为 `[AI]` 接管，其余玩家零等待。
-- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，保留 `topDrawEnchantment` 给卡背视觉）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对所有视角（含对手）**原样保留 `PlayerState.sevenTransgressionCount`**——因对手可直接看到已亮出的 4～5 张 7 与 21 点表盘，若裁剪该计数会导致对手端本地计分误算为 28 / 35 点爆牌。
+- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，同时成对写入 `drawPileProjected: true` 与 `topDrawEnchantment` 给卡背视觉，避免真实牌库顶无附术时 `visibleTopDrawEnchantment` 错误回退到重排后的 `drawPile.first.enchantment`）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对所有视角（含对手）**原样保留 `PlayerState.sevenTransgressionCount`**——因对手可直接看到已亮出的 4～5 张 7 与 21 点表盘，若裁剪该计数会导致对手端本地计分误算为 28 / 35 点爆牌。
 - **结算与商店联机节奏**：结算标准档 `5s` / 宽松档 `8s`，仅等待存活真人确认（`requiredCount = 存活真人数`）；商店点击「下一轮」后不可反悔并立刻收起商店回到牌桌等待。
 
 ## 3. 服务端节拍与客户端动画对齐（重要！）

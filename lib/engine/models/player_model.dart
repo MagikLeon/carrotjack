@@ -77,6 +77,7 @@ class PlayerState {
     required this.blessings,
     this.drawPile = const [],
     this.topDrawEnchantment,
+    this.drawPileProjected = false,
     this.hand = const [],
     this.discardedThisRound = const [],
     this.permanentLimitBonus = 0,
@@ -120,6 +121,11 @@ class PlayerState {
   /// before sorting [drawPile] so clients see enchanted card backs without learning deck order).
   final CardEnchantment? topDrawEnchantment;
 
+  /// Whether [drawPile] has been sanitized/reordered by [StateProjector].
+  /// When true, [topDrawEnchantment] is authoritative (even when null) and
+  /// [visibleTopDrawEnchantment] must not fall back to `drawPile.first`.
+  final bool drawPileProjected;
+
   final List<PlayingCard> hand;
   final List<PlayingCard> discardedThisRound;
 
@@ -159,7 +165,9 @@ class PlayerState {
   /// Visible enchantment on the top card back of [drawPile] (if any).
   CardEnchantment? get visibleTopDrawEnchantment => drawPile.isEmpty
       ? null
-      : (topDrawEnchantment ?? drawPile.first.enchantment);
+      : (drawPileProjected
+            ? topDrawEnchantment
+            : (topDrawEnchantment ?? drawPile.first.enchantment));
 
   bool get isAlive => !eliminated && hp > 0;
   bool get hasPendingInteraction => pendingInteractions.isNotEmpty;
@@ -195,6 +203,7 @@ class PlayerState {
     List<PlayingCard>? drawPile,
     CardEnchantment? topDrawEnchantment,
     bool clearTopDrawEnchantment = false,
+    bool? drawPileProjected,
     List<PlayingCard>? hand,
     List<PlayingCard>? discardedThisRound,
     int? permanentLimitBonus,
@@ -233,6 +242,7 @@ class PlayerState {
       topDrawEnchantment: clearTopDrawEnchantment
           ? null
           : (topDrawEnchantment ?? this.topDrawEnchantment),
+      drawPileProjected: drawPileProjected ?? this.drawPileProjected,
       hand: hand ?? this.hand,
       discardedThisRound: discardedThisRound ?? this.discardedThisRound,
       permanentLimitBonus: permanentLimitBonus ?? this.permanentLimitBonus,

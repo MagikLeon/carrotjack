@@ -56,6 +56,7 @@ abstract final class StateProjector {
         drawPile: sanitizedPile,
         topDrawEnchantment: topEnch,
         clearTopDrawEnchantment: topEnch == null,
+        drawPileProjected: true,
       );
     }
 
@@ -80,6 +81,7 @@ abstract final class StateProjector {
       drawPile: sanitizedPile,
       topDrawEnchantment: topEnch,
       clearTopDrawEnchantment: topEnch == null,
+      drawPileProjected: true,
       stepDecision: projectedDecision,
       shopState: projectedShop,
       clearShopState: projectedShop == null,

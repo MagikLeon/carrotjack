@@ -325,6 +325,7 @@ abstract final class EngineJson {
     'drawPile': [for (final c in p.drawPile) cardToJson(c)],
     if (p.topDrawEnchantment != null)
       'topDrawEnchantment': p.topDrawEnchantment!.name,
+    if (p.drawPileProjected) 'drawPileProjected': true,
     'hand': [for (final c in p.hand) cardToJson(c)],
     'discardedThisRound': [for (final c in p.discardedThisRound) cardToJson(c)],
     'permanentLimitBonus': p.permanentLimitBonus,
@@ -377,6 +378,7 @@ abstract final class EngineJson {
       m['topDrawEnchantment'],
       'topDrawEnchantment',
     ),
+    drawPileProjected: (m['drawPileProjected'] as bool?) ?? false,
     hand: List<PlayingCard>.unmodifiable(
       (m['hand'] as List? ?? const []).map((e) => cardFromJson(_map(e))),
     ),
