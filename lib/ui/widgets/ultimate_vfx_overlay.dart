@@ -177,6 +177,79 @@ class UltimateVfxOverlay extends StatefulWidget {
             ),
           ],
         ),
+      BlessingId.baoJun => TriggerEvent(
+          id: 'ev_codex_preview_tyrant_$seq',
+          seatIndex: 0,
+          playerId: 'codex_preview',
+          playerName: '图鉴预览',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '暴君',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.baoJun,
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +10',
+            ),
+          ],
+          seatDeltas: const [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'codex_preview',
+              limitDelta: 10,
+            ),
+          ],
+        ),
+      BlessingId.qiDeWanGe => TriggerEvent(
+          id: 'ev_codex_preview_elegy_$seq',
+          seatIndex: 0,
+          playerId: 'codex_preview',
+          playerName: '图鉴预览',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '7的挽歌',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.qiDeWanGe,
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '阻止爆牌，点数设为 21',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.card,
+              label: '牌库随机 1 张牌点数变为 7',
+            ),
+          ],
+          seatDeltas: const [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'codex_preview',
+              scoreBadgeText: '→21',
+            ),
+          ],
+        ),
+      BlessingId.mingJie => TriggerEvent(
+          id: 'ev_codex_preview_knot_$seq',
+          seatIndex: 0,
+          playerId: 'codex_preview',
+          playerName: '图鉴预览',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '命结',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.mingJie,
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '阻止爆牌，当前点数转为 4',
+            ),
+          ],
+          seatDeltas: const [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'codex_preview',
+              scoreBadgeText: '→4',
+            ),
+          ],
+        ),
       _ => null,
     };
   }
@@ -319,6 +392,7 @@ class _UltimateVfxOverlayState extends State<UltimateVfxOverlay>
                           sweepProgress: bandSweep,
                           t: t,
                           scale: s,
+                          isBreaker: spec.isBreaker,
                         ),
                       ),
                     ),
@@ -390,6 +464,7 @@ class _UltimateSpec {
     required this.emblemBgColor,
     required this.detailColor,
     this.resolvedSuit,
+    this.isBreaker = false,
   });
 
   final UltimateVfxKind kind;
@@ -402,6 +477,7 @@ class _UltimateSpec {
   final Color emblemBgColor;
   final Color detailColor;
   final CardSuit? resolvedSuit;
+  final bool isBreaker;
 
   static _UltimateSpec? forEvent(
     TriggerEvent ev, {
@@ -472,6 +548,42 @@ class _UltimateSpec {
           emblemBgColor: const Color(0xFF093E4D),
           detailColor: suitDetailColor,
           resolvedSuit: resolvedSuit,
+        ),
+      BlessingId.baoJun => _UltimateSpec(
+          kind: UltimateVfxKind.tyrant,
+          blessingId: BlessingId.baoJun,
+          title: '暴君',
+          roleTag: '破限反压',
+          codeTag: 'BREAKER // +10',
+          accentColor: EndfieldColors.archetypeColor(BlessingArchetype.royal),
+          secondaryColor: EndfieldColors.yellow,
+          emblemBgColor: const Color(0xFF8B162F),
+          detailColor: EndfieldColors.yellow,
+          isBreaker: true,
+        ),
+      BlessingId.qiDeWanGe => _UltimateSpec(
+          kind: UltimateVfxKind.elegy,
+          blessingId: BlessingId.qiDeWanGe,
+          title: '7的挽歌',
+          roleTag: '绝境拉回',
+          codeTag: 'BREAKER // 21',
+          accentColor: EndfieldColors.archetypeColor(BlessingArchetype.seven),
+          secondaryColor: EndfieldColors.yellow,
+          emblemBgColor: const Color(0xFF0E6C49),
+          detailColor: EndfieldColors.yellow,
+          isBreaker: true,
+        ),
+      BlessingId.mingJie => const _UltimateSpec(
+          kind: UltimateVfxKind.knot,
+          blessingId: BlessingId.mingJie,
+          title: '命结',
+          roleTag: '溢出折返',
+          codeTag: 'BREAKER // KNOT',
+          accentColor: Color(0xFF283038),
+          secondaryColor: EndfieldColors.yellow,
+          emblemBgColor: EndfieldColors.dialDark,
+          detailColor: EndfieldColors.cyan,
+          isBreaker: true,
         ),
       _ => null,
     };
@@ -703,6 +815,9 @@ class _BannerFrame extends StatelessWidget {
           t: t,
           scale: s,
         ),
+      UltimateVfxKind.tyrant => _TyrantPayoffStrip(t: t, scale: s),
+      UltimateVfxKind.elegy => _ElegyPayoffStrip(t: t, scale: s),
+      UltimateVfxKind.knot => _KnotPayoffStrip(event: event, t: t, scale: s),
     };
   }
 }
@@ -1271,6 +1386,235 @@ class _AssimilationPayoffStrip extends StatelessWidget {
           subTag: '额外',
           t: t,
           start: 0.32,
+          scale: s,
+        ),
+      ],
+    );
+  }
+}
+
+/// Shared red-alert threat chip that gets diagonally slashed once the breaker overrides bust.
+class _SlashedThreatChip extends StatelessWidget {
+  const _SlashedThreatChip({
+    required this.label,
+    required this.t,
+    required this.scale,
+  });
+
+  final String label;
+  final double t;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final op = Curves.easeOut.transform(vfxInterval(t, 0.06, 0.16));
+    final slashT = Curves.easeOutCubic.transform(vfxInterval(t, 0.20, 0.34));
+
+    return Opacity(
+      opacity: (op * (1.0 - 0.25 * slashT)).clamp(0.0, 1.0),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 2.5 * s),
+            decoration: BoxDecoration(
+              color: EndfieldColors.magenta.withValues(alpha: 0.22),
+              border: Border.all(color: EndfieldColors.magenta, width: 1.2),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5 * s,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+                height: 1.0,
+              ),
+            ),
+          ),
+          if (slashT > 0.01)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _DiagonalSlashPainter(
+                  progress: slashT,
+                  color: EndfieldColors.yellow,
+                  strokeWidth: 2.0 * s,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DiagonalSlashPainter extends CustomPainter {
+  const _DiagonalSlashPainter({
+    required this.progress,
+    required this.color,
+    required this.strokeWidth,
+  });
+
+  final double progress;
+  final Color color;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p1 = Offset(2, size.height - 2);
+    final p2 = Offset(
+      2 + (size.width - 4) * progress,
+      size.height - 2 - (size.height - 4) * progress,
+    );
+    canvas.drawLine(
+      p1,
+      p2,
+      Paint()
+        ..color = color
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.square,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _DiagonalSlashPainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
+
+/// 暴君: `[超限 ≥9]` (slashed) `▸  +10 上限`
+class _TyrantPayoffStrip extends StatelessWidget {
+  const _TyrantPayoffStrip({required this.t, required this.scale});
+  final double t;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SlashedThreatChip(label: '超限 ≥9', t: t, scale: s),
+        SizedBox(width: 7 * s),
+        _ArrowCue(t: t, start: 0.24, scale: s),
+        SizedBox(width: 6 * s),
+        _ImpactStampBadge(
+          label: '+10',
+          subTag: '上限',
+          t: t,
+          start: 0.29,
+          scale: s,
+        ),
+      ],
+    );
+  }
+}
+
+/// 7的挽歌: `[≤24]` (slashed) `▸  21 锁分` + official `toSeven.webp` glyph pill.
+class _ElegyPayoffStrip extends StatelessWidget {
+  const _ElegyPayoffStrip({required this.t, required this.scale});
+  final double t;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final pillOp = Curves.easeOutCubic.transform(vfxInterval(t, 0.42, 0.56));
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SlashedThreatChip(label: '≤24', t: t, scale: s),
+        SizedBox(width: 7 * s),
+        _ArrowCue(t: t, start: 0.24, scale: s),
+        SizedBox(width: 6 * s),
+        _ImpactStampBadge(
+          label: '21',
+          subTag: '锁分',
+          t: t,
+          start: 0.29,
+          scale: s,
+        ),
+        SizedBox(width: 8 * s),
+        Opacity(
+          opacity: pillOp,
+          child: Transform.translate(
+            offset: Offset((1.0 - pillOp) * 8 * s, 0),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 2.5 * s),
+              decoration: BoxDecoration(
+                color: EndfieldColors.emerald,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.45),
+                  width: 1.0,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ChangeGlyphIcon(
+                    assetPath: 'assets/icons/changes/toSeven.webp',
+                    fallbackIcon: Icons.filter_7,
+                    size: 12 * s,
+                    color: Colors.white,
+                  ),
+                  SizedBox(width: 3.5 * s),
+                  Text(
+                    '牌库变7',
+                    style: TextStyle(
+                      fontSize: 10 * s,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      height: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 命结: `[爆牌]` (slashed) `▸  →N 折返` (dynamically reflects actual overflow score).
+class _KnotPayoffStrip extends StatelessWidget {
+  const _KnotPayoffStrip({
+    required this.event,
+    required this.t,
+    required this.scale,
+  });
+
+  final TriggerEvent event;
+  final double t;
+  final double scale;
+
+  String _resolveOverflowBadge() {
+    for (final d in event.seatDeltas) {
+      if (d.scoreBadgeText != null && d.scoreBadgeText!.isNotEmpty) {
+        return d.scoreBadgeText!;
+      }
+      if (d.snapshot != null) {
+        return '→${d.snapshot!.currentPoints}';
+      }
+    }
+    return '→溢出';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SlashedThreatChip(label: '爆牌', t: t, scale: s),
+        SizedBox(width: 7 * s),
+        _ArrowCue(t: t, start: 0.24, scale: s, color: EndfieldColors.cyan),
+        SizedBox(width: 6 * s),
+        _ImpactStampBadge(
+          label: _resolveOverflowBadge(),
+          subTag: '折返',
+          t: t,
+          start: 0.29,
           scale: s,
         ),
       ],

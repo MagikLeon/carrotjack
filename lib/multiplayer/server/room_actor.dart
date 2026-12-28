@@ -544,6 +544,11 @@ class RoomActor {
             ev.effects.any((e) => e.icon == TriggerEffectIcon.extraUp))) {
       return _scaleBeatMs(960) + 30 + _scaleBeatMs(420);
     }
+    if (ev.blessingId == BlessingId.baoJun ||
+        ev.blessingId == BlessingId.qiDeWanGe ||
+        ev.blessingId == BlessingId.mingJie) {
+      return _scaleBeatMs(860) + 30 + _scaleBeatMs(360);
+    }
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom)) {

@@ -18,7 +18,8 @@ enum GameSfx {
   ultimateCrown('audio/ultimate_crown.wav', 0.78),
   ultimateLiberation('audio/ultimate_liberation.wav', 0.76),
   ultimateGoldCap('audio/ultimate_gold_cap.wav', 0.78),
-  ultimateMonochrome('audio/ultimate_monochrome.wav', 0.72);
+  ultimateMonochrome('audio/ultimate_monochrome.wav', 0.72),
+  ultimateBreaker('audio/ultimate_breaker.wav', 0.76);
 
   const GameSfx(this.assetPath, this.defaultVolume);
   final String assetPath;
@@ -31,6 +32,10 @@ enum GameSfx {
       BlessingId.qiDeJieFang => GameSfx.ultimateLiberation,
       BlessingId.moWeiZhiJin => GameSfx.ultimateGoldCap,
       BlessingId.jiQun || BlessingId.tongHua => GameSfx.ultimateMonochrome,
+      BlessingId.baoJun ||
+      BlessingId.qiDeWanGe ||
+      BlessingId.mingJie =>
+        GameSfx.ultimateBreaker,
       _ => null,
     };
   }

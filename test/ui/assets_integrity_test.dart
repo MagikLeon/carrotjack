@@ -8,7 +8,7 @@ import 'package:carrotjack/ui/widgets/wushu_icon.dart';
 
 void main() {
   test(
-    'All 79 local icon assets, card back, and 13 WAV SFX files exist on disk',
+    'All 79 local icon assets, card back, and 14 WAV SFX files exist on disk',
     () {
       for (final b in BlessingId.values) {
         expect(
@@ -90,6 +90,7 @@ void main() {
         'ultimate_liberation.wav',
         'ultimate_gold_cap.wav',
         'ultimate_monochrome.wav',
+        'ultimate_breaker.wav',
       ]) {
         expect(
           File('assets/audio/$sfx').existsSync(),

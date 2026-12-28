@@ -29,7 +29,16 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 - 本地与远端驱动通过共享的 `MatchEventQueue.drain()`（`lib/state/match_driver.dart`，单事件节拍由 `MatchAnimationTimings.eventPhaseTimings` 拆分为前置演出与落地生效两段）逐条消费队列，利用 `event.seatDeltas` 中的 `VisualSeatSnapshot` 暂存表盘视觉快照，配合 `activePlaybackEvent` 与 `GameState.playbackEffectApplied` 驱动右侧触发卡与表盘数值飘字：对大招横幅以及带表盘数值变化的附术消耗翻面、牌面变形、连续删牌，先在 `playbackEffectApplied = false` 下保持生效前快照并隐藏飘字播完动作，动作结束后再置 `true` 切至生效后快照并弹出飘字（大招落地时补发轻提示音），普通发牌飞行与纯数值祝福保持单段即时生效；队列播完后恢复最新真实状态。
 - **一次性附术消耗翻面**（黄金 / 王国）：抽牌时暂保留附术外观，播到带 `subjectCardId` 的消耗事件时再执行抬起 → 翻至附术卡背 → 翻回白底普通牌的序列。
 - **统一桌面卡牌变形保真**（`cardMutations`：`换血` / `传承` / `众魂` / `7的赠物` 等）：引擎通过 `BlessingEffects._diffHandMutations` 在 `TriggerEvent.cardMutations` 记录桌面手牌变更前后快照（同步接入 `EngineJson`）；`TabletopBoard` 在事件播到前通过统一 `visualCardOverrides` 维持变更前牌面（兼容前置发牌飞行、黄金/王国消耗及链式变形），播到该事件时在 `eventHoldMs` 节拍内执行微抬正面横翻与正读语义角标（附术变化复用 `ChangeGlyphIcon` 官方剪影图标）。
-- **体系大招横幅浮层（与牌桌零耦合）**：`UltimateVfxOverlay` + `ultimate_vfx_painters.dart` 独立挂载于 `MatchScreen` 牌桌外层 `Stack` 与 `CodexScreen` 图鉴预览层（不改动 `TabletopBoard` 几何），仅消费 `activePlaybackEvent` 与可选推导纯花色 `resolvedSuit`；当前覆盖 5 个体系大招并分双档两段节拍（终结技档：三位魔王 / 7的解放 / 末位之金横幅 `1180ms + 30ms` + 落地 `420ms`；同花快档：同化 / 未爆牌集群横幅 `960ms + 30ms` + 落地 `420ms`）。后续增删大招时，须同步维护 `MatchAnimationTimings.isUltimateBlessing / ultimateBannerBaseMsForEvent / eventPhaseTimings` 与纯 Dart 联机服务端 `RoomActor._clientEventDurationMs`，保持联机步进一致。
+- **体系大招横幅浮层（与牌桌零耦合）**：`UltimateVfxOverlay` + `ultimate_vfx_painters.dart` 独立挂载于 `MatchScreen` 牌桌外层 `Stack` 与 `CodexScreen` 图鉴预览层（不改动 `TabletopBoard` 几何），仅消费 `activePlaybackEvent` 与可选推导纯花色 `resolvedSuit`；当前覆盖 **8 个**大招并分 **3 档两段节拍**：
+  - **终结技档**（三位魔王 / 7的解放 / 末位之金）：横幅 `1180ms + 30ms` + 表盘落地 `420ms`；
+  - **同花快档**（“同化” / 未爆牌“集群”）：横幅 `960ms + 30ms` + 表盘落地 `420ms`；
+  - **防爆逆转档**（暴君 / 7的挽歌 / 命结）：红灯截断横幅 `860ms + 30ms` + 表盘落地 `360ms`。
+  - **新增体系大招 5 步改动清单（供后续扩展速查）**：
+    1. **节拍与判定**：在 `lib/state/animation_timings.dart` 登记 `isUltimateBlessing` / `ultimateBannerBaseMsForEvent`（及 `isBreakerUltimateBlessing` 若属逆转档）；
+    2. **联机服务端同步**：在纯 Dart `lib/multiplayer/server/room_actor.dart` 的 `_clientEventDurationMs` 镜像对应总时长（不引入 Flutter/`lib/state/` 依赖）；
+    3. **音效与资产**：在 `lib/audio/sound_service.dart` 的 `GameSfx.forUltimateBlessing` 映射既有或新合成的离线 `assets/audio/ultimate_*.wav`；
+    4. **矢量阵纹与横幅**：在 `lib/ui/widgets/ultimate_vfx_painters.dart` 新增 `UltimateVfxKind` 枚举与绘制分支，在 `lib/ui/widgets/ultimate_vfx_overlay.dart` 注册 `_UltimateSpec`、底栏公式与 `previewEventFor`（图鉴「动效」角标与试看会自动生效）；
+    5. **回归与拍图验收**：更新 `test/ui/assets_integrity_test.dart`、`test/state/match_drivers_test.dart`、`test/ui/match_interaction_test.dart` 与 `test/ui/layout_screenshots_test.dart` 并检视实测截图。
 
 ## 4. 共享附术动画时钟
 

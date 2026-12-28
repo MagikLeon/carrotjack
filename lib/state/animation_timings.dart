@@ -34,9 +34,11 @@ abstract final class MatchAnimationTimings {
   static const int winnerSweepBaseMs = 560;
   static const int ultimateBannerBaseMs = 1180;
   static const int ultimateQuickBannerBaseMs = 960;
+  static const int ultimateBreakerBannerBaseMs = 860;
 
   // Post-animation dial apply/settle hold base durations at 1x (ms).
   static const int ultimateApplyHoldBaseMs = 420;
+  static const int ultimateBreakerApplyHoldBaseMs = 360;
   static const int actionApplyHoldBaseMs = 300;
   static const int destroyApplyHoldBaseMs = 320;
 
@@ -46,7 +48,16 @@ abstract final class MatchAnimationTimings {
       blessingId == BlessingId.qiDeJieFang ||
       blessingId == BlessingId.moWeiZhiJin ||
       blessingId == BlessingId.jiQun ||
-      blessingId == BlessingId.tongHua;
+      blessingId == BlessingId.tongHua ||
+      blessingId == BlessingId.baoJun ||
+      blessingId == BlessingId.qiDeWanGe ||
+      blessingId == BlessingId.mingJie;
+
+  /// Returns whether [blessingId] is one of the 3 bust-prevention breaker ultimates.
+  static bool isBreakerUltimateBlessing(BlessingId? blessingId) =>
+      blessingId == BlessingId.baoJun ||
+      blessingId == BlessingId.qiDeWanGe ||
+      blessingId == BlessingId.mingJie;
 
   /// Returns the 1x base duration (ms) for an ultimate [event], or `null` when
   /// [event] should play as a standard trigger card (e.g. busted 集群 gold-only).
@@ -61,6 +72,9 @@ abstract final class MatchAnimationTimings {
         event.effects.any((e) => e.icon == TriggerEffectIcon.extraUp)
             ? ultimateQuickBannerBaseMs
             : null,
+      BlessingId.baoJun ||
+      BlessingId.qiDeWanGe ||
+      BlessingId.mingJie => ultimateBreakerBannerBaseMs,
       _ => null,
     };
   }
@@ -260,11 +274,14 @@ abstract final class MatchAnimationTimings {
     TriggerEvent ev, {
     required AnimationSpeed speed,
   }) {
-    // Signature archetype ultimates (三位魔王 / 7的解放 / 末位之金 / 未爆牌集群 / 同化)
+    // Signature archetype ultimates (终结技 / 同花快档 / 防爆逆转三巨头)
     if (isUltimateEvent(ev)) {
+      final applyBase = isBreakerUltimateBlessing(ev.blessingId)
+          ? ultimateBreakerApplyHoldBaseMs
+          : ultimateApplyHoldBaseMs;
       return (
         animMs: ultimateBannerWaitMsForEvent(ev, speed),
-        applyHoldMs: scaleMs(ultimateApplyHoldBaseMs, speed),
+        applyHoldMs: scaleMs(applyBase, speed),
       );
     }
     // One-shot enchantment consume flip (黄金 / 王国): lift -> flip -> return plain

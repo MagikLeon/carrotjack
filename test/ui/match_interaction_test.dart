@@ -2013,18 +2013,24 @@ void main() {
   });
 
   group('UltimateVfxOverlay & signature ultimate timings', () {
-    test('MatchAnimationTimings registers all 5 ultimates with two-tier durations & busted 集群 guard', () {
+    test('MatchAnimationTimings registers all 8 ultimates with 3-tier durations & busted 集群 guard', () {
       expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.sanWeiMoWang), isTrue);
       expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeJieFang), isTrue);
       expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.moWeiZhiJin), isTrue);
       expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.jiQun), isTrue);
       expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.tongHua), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.baoJun), isFalse);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.baoJun), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeWanGe), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.mingJie), isTrue);
+      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.lieWang), isFalse);
       expect(MatchAnimationTimings.isUltimateBlessing(null), isFalse);
 
       final goldCapEv = UltimateVfxOverlay.previewEventFor(BlessingId.moWeiZhiJin)!;
       final clusterEv = UltimateVfxOverlay.previewEventFor(BlessingId.jiQun)!;
       final assimilationEv = UltimateVfxOverlay.previewEventFor(BlessingId.tongHua)!;
+      final tyrantEv = UltimateVfxOverlay.previewEventFor(BlessingId.baoJun)!;
+      final elegyEv = UltimateVfxOverlay.previewEventFor(BlessingId.qiDeWanGe)!;
+      final knotEv = UltimateVfxOverlay.previewEventFor(BlessingId.mingJie)!;
       const bustedClusterEv = TriggerEvent(
         id: 'ev_busted_cluster',
         seatIndex: 0,
@@ -2050,6 +2056,18 @@ void main() {
       expect(
         MatchAnimationTimings.ultimateBannerBaseMsForEvent(assimilationEv),
         MatchAnimationTimings.ultimateQuickBannerBaseMs,
+      );
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(tyrantEv),
+        MatchAnimationTimings.ultimateBreakerBannerBaseMs,
+      );
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(elegyEv),
+        MatchAnimationTimings.ultimateBreakerBannerBaseMs,
+      );
+      expect(
+        MatchAnimationTimings.ultimateBannerBaseMsForEvent(knotEv),
+        MatchAnimationTimings.ultimateBreakerBannerBaseMs,
       );
       expect(MatchAnimationTimings.isUltimateEvent(bustedClusterEv), isFalse);
 
@@ -2274,18 +2292,18 @@ void main() {
         expect(tester.takeException(), isNull);
 
         const regularEvent = TriggerEvent(
-          id: 'ev_regular_baojun',
+          id: 'ev_regular_liewang',
           seatIndex: 0,
           playerId: 'human',
           playerName: '管理员',
-          timing: TriggerTiming.bustPrevention,
-          sourceName: '暴君',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '列王',
           sourceSubtitle: '巫术祝福效果触发',
-          blessingId: BlessingId.baoJun,
+          blessingId: BlessingId.lieWang,
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.limitUp,
-              label: '本轮点数上限 +10',
+              label: '本轮点数上限 +3',
             ),
           ],
         );
@@ -2308,6 +2326,106 @@ void main() {
         await tester.pump();
         expect(find.text('三位魔王'), findsNothing);
         expect(find.text('7的解放'), findsNothing);
+        expect(find.text('列王'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'renders 暴君, 7的挽歌, and 命结 breaker banners cleanly with dynamic overflow readout',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: UltimateVfxOverlay.previewEventFor(BlessingId.baoJun),
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('暴君'), findsOneWidget);
+        expect(find.text('BREAKER // +10'), findsOneWidget);
+        expect(find.text('超限 ≥9'), findsOneWidget);
+        expect(find.text('+10'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: UltimateVfxOverlay.previewEventFor(BlessingId.qiDeWanGe),
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('7的挽歌'), findsOneWidget);
+        expect(find.text('BREAKER // 21'), findsOneWidget);
+        expect(find.text('21'), findsOneWidget);
+        expect(find.text('牌库变7'), findsOneWidget);
+        expect(find.byType(ChangeGlyphIcon), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        const knotCustomOverflow = TriggerEvent(
+          id: 'ev_knot_custom_7',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '命结',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.mingJie,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '阻止爆牌，当前点数转为 7',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreBadgeText: '→7',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 320,
+                child: UltimateVfxOverlay(
+                  event: knotCustomOverflow,
+                  pinnedProgress: 0.65,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('命结'), findsOneWidget);
+        expect(find.text('BREAKER // KNOT'), findsOneWidget);
+        expect(find.text('→7'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

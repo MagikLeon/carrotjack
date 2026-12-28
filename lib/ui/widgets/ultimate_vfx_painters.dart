@@ -11,6 +11,9 @@ enum UltimateVfxKind {
   goldCap,
   cluster,
   assimilation,
+  tyrant,
+  elegy,
+  knot,
 }
 
 double vfxInterval(double t, double start, double end) {
@@ -34,6 +37,7 @@ class TacticalBackdropBandPainter extends CustomPainter {
     required this.sweepProgress,
     required this.t,
     required this.scale,
+    this.isBreaker = false,
   });
 
   final Color accentColor;
@@ -42,6 +46,7 @@ class TacticalBackdropBandPainter extends CustomPainter {
   final double sweepProgress;
   final double t;
   final double scale;
+  final bool isBreaker;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -68,9 +73,17 @@ class TacticalBackdropBandPainter extends CustomPainter {
 
     final ruleTop = cy - halfH * 0.80;
     final ruleBot = cy + halfH * 0.80;
+    // For bust-prevention breakers, flash vermilion alert lines first then override with accentColor.
+    final overrideT =
+        isBreaker ? Curves.easeOut.transform(vfxInterval(t, 0.22, 0.36)) : 1.0;
+    final resolvedRuleColor = Color.lerp(
+      EndfieldColors.magenta,
+      accentColor,
+      overrideT,
+    )!;
     final rulePaint = Paint()
-      ..color = accentColor.withValues(alpha: 0.85)
-      ..strokeWidth = 1.4;
+      ..color = resolvedRuleColor.withValues(alpha: 0.90)
+      ..strokeWidth = (isBreaker && overrideT < 1.0 ? 2.0 : 1.4);
     canvas.drawLine(
       Offset(left, ruleTop),
       Offset(left + bandW, ruleTop),
@@ -82,10 +95,10 @@ class TacticalBackdropBandPainter extends CustomPainter {
       rulePaint,
     );
 
-    final flash = vfxBellCurve(vfxInterval(t, 0.33, 0.58));
+    final flash = vfxBellCurve(vfxInterval(t, isBreaker ? 0.22 : 0.33, 0.56));
     if (flash > 0.01) {
       final beamPaint = Paint()
-        ..color = secondaryColor.withValues(alpha: 0.32 * flash)
+        ..color = secondaryColor.withValues(alpha: 0.34 * flash)
         ..strokeWidth = (2.0 + 3.0 * flash) * scale;
       canvas.drawLine(
         Offset(left, cy),
@@ -100,7 +113,8 @@ class TacticalBackdropBandPainter extends CustomPainter {
       oldDelegate.t != t ||
       oldDelegate.sweepProgress != sweepProgress ||
       oldDelegate.bandHeight != bandHeight ||
-      oldDelegate.accentColor != accentColor;
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.isBreaker != isBreaker;
 }
 
 /// Clipped left signature color plate with subtle blueprint hatch ticks & corner chamfer.
@@ -235,6 +249,12 @@ class UltimateEmblemVectorPainter extends CustomPainter {
         _paintCluster(canvas, center, baseR);
       case UltimateVfxKind.assimilation:
         _paintAssimilation(canvas, center, baseR);
+      case UltimateVfxKind.tyrant:
+        _paintTyrant(canvas, center, baseR);
+      case UltimateVfxKind.elegy:
+        _paintElegy(canvas, center, baseR);
+      case UltimateVfxKind.knot:
+        _paintKnot(canvas, center, baseR);
     }
   }
 
@@ -620,6 +640,226 @@ class UltimateEmblemVectorPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0 * scale,
       );
+    }
+  }
+
+  /// 暴君: heavy upper & lower black-gold hydraulic ceiling gates force outward,
+  /// shattering the dashed vermilion bust-limit ring (+10 limit ceiling break).
+  void _paintTyrant(Canvas canvas, Offset center, double baseR) {
+    final pushT = Curves.easeOutBack.transform(vfxInterval(t, 0.16, 0.40));
+    final shatterFade = 1.0 - Curves.easeOut.transform(vfxInterval(t, 0.24, 0.52));
+
+    // Shattering vermilion bust warning dashed ring
+    if (shatterFade > 0.02) {
+      final warnR = baseR * (0.98 + 0.30 * (1.0 - shatterFade));
+      final warnPaint = Paint()
+        ..color = EndfieldColors.magenta.withValues(alpha: 0.85 * shatterFade)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0 * scale;
+      final warnRect = Rect.fromCircle(center: center, radius: warnR);
+      for (int i = 0; i < 8; i++) {
+        canvas.drawArc(warnRect, i * (math.pi / 4) + 0.1, 0.48, false, warnPaint);
+      }
+    }
+
+    // Upper & lower hydraulic ceiling bars pushing outward
+    final halfW = baseR * 0.96;
+    final gateY = baseR * (0.80 + 0.28 * pushT);
+    final barH = 5.0 * scale;
+    final barPaint = Paint()..color = secondaryColor;
+    final inkStroke = Paint()
+      ..color = EndfieldColors.ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1 * scale;
+
+    for (final dir in const [-1.0, 1.0]) {
+      final y = center.dy + dir * gateY;
+      final rect = Rect.fromCenter(
+        center: Offset(center.dx, y),
+        width: halfW * 2,
+        height: barH,
+      );
+      canvas.drawRect(rect, barPaint);
+      canvas.drawRect(rect, inkStroke);
+
+      // Outward chevron thrust wedge on top/bottom center
+      final tipY = y + dir * (7.5 * scale * pushT);
+      final wedge = Path()
+        ..moveTo(center.dx - 8 * scale, y)
+        ..lineTo(center.dx, tipY)
+        ..lineTo(center.dx + 8 * scale, y)
+        ..close();
+      canvas.drawPath(wedge, barPaint);
+      canvas.drawPath(wedge, inkStroke);
+    }
+
+    // Side vertical hydraulic guide rails
+    final railPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.55)
+      ..strokeWidth = 1.3 * scale;
+    for (final sx in const [-1.0, 1.0]) {
+      final x = center.dx + sx * halfW;
+      canvas.drawLine(
+        Offset(x, center.dy - gateY),
+        Offset(x, center.dy + gateY),
+        railPaint,
+      );
+    }
+  }
+
+  /// 7的挽歌: spiked vermilion overload ECG wave flattens instantaneously into
+  /// a locked emerald/yellow stability baseline inside a 7-tick precision reticle.
+  void _paintElegy(Canvas canvas, Offset center, double baseR) {
+    final flattenT = Curves.easeOutCubic.transform(vfxInterval(t, 0.22, 0.42));
+    final ringR = baseR * 1.04;
+
+    // Expanding stability wave at lock moment
+    final waveT = vfxInterval(t, 0.26, 0.62);
+    if (waveT > 0.0 && waveT < 1.0) {
+      final ease = Curves.easeOutCubic.transform(waveT);
+      canvas.drawCircle(
+        center,
+        ringR * (0.90 + 0.52 * ease),
+        Paint()
+          ..color = secondaryColor.withValues(alpha: (1.0 - ease) * 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 * scale,
+      );
+    }
+
+    // Outer 7-tick precision stability ring
+    canvas.drawCircle(
+      center,
+      ringR,
+      Paint()
+        ..color = Color.lerp(
+          EndfieldColors.magenta,
+          secondaryColor,
+          flattenT,
+        )!.withValues(alpha: 0.88)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6 * scale,
+    );
+    final tickPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.85)
+      ..strokeWidth = 1.5 * scale;
+    for (int i = 0; i < 7; i++) {
+      final a = -math.pi / 2 + i * (2 * math.pi / 7);
+      canvas.drawLine(
+        Offset(
+          center.dx + math.cos(a) * (ringR - 3 * scale),
+          center.dy + math.sin(a) * (ringR - 3 * scale),
+        ),
+        Offset(
+          center.dx + math.cos(a) * (ringR + 3.5 * scale),
+          center.dy + math.sin(a) * (ringR + 3.5 * scale),
+        ),
+        tickPaint,
+      );
+    }
+
+    // Top & bottom ECG wave flattening from spiked vermilion to locked signal yellow
+    final amp = (1.0 - flattenT) * 7.5 * scale;
+    final waveColor = Color.lerp(
+      EndfieldColors.magenta,
+      secondaryColor,
+      flattenT,
+    )!;
+    final ecgPaint = Paint()
+      ..color = waveColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * scale
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.miter;
+
+    for (final dir in const [-1.0, 1.0]) {
+      final baseY = center.dy + dir * (ringR + 4.5 * scale);
+      final w = baseR * 0.88;
+      final path = Path()
+        ..moveTo(center.dx - w, baseY)
+        ..lineTo(center.dx - w * 0.45, baseY)
+        ..lineTo(center.dx - w * 0.22, baseY - dir * amp)
+        ..lineTo(center.dx, baseY + dir * amp * 1.15)
+        ..lineTo(center.dx + w * 0.22, baseY - dir * amp * 0.85)
+        ..lineTo(center.dx + w * 0.45, baseY)
+        ..lineTo(center.dx + w, baseY);
+      canvas.drawPath(path, ecgPaint);
+    }
+  }
+
+  /// 命结: interlocking Signal Yellow + Coastal Cyan precision U-turn arcs fold
+  /// an overflowing vermilion spike 180° back into the center core.
+  void _paintKnot(Canvas canvas, Offset center, double baseR) {
+    final foldT = Curves.easeOutBack.transform(vfxInterval(t, 0.14, 0.44));
+    final ringR = baseR * 1.05;
+    final rot = foldT * math.pi * 0.65;
+
+    // Expanding rebound pulse ring
+    final waveT = vfxInterval(t, 0.28, 0.64);
+    if (waveT > 0.0 && waveT < 1.0) {
+      final ease = Curves.easeOutCubic.transform(waveT);
+      canvas.drawCircle(
+        center,
+        ringR * (1.28 - 0.36 * ease),
+        Paint()
+          ..color = detailColor.withValues(alpha: (1.0 - ease) * 0.88)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 * scale,
+      );
+    }
+
+    final arcRect = Rect.fromCircle(center: center, radius: ringR);
+    final sweep = math.pi * 0.72 * foldT.clamp(0.15, 1.0);
+    // Two opposing reversal arcs (Yellow & Coastal Cyan)
+    final arcs = [
+      (rot - math.pi * 0.15, secondaryColor),
+      (rot + math.pi * 0.85, detailColor),
+    ];
+    for (final (startA, col) in arcs) {
+      canvas.drawArc(
+        arcRect,
+        startA,
+        sweep,
+        false,
+        Paint()
+          ..color = col
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6 * scale
+          ..strokeCap = StrokeCap.butt,
+      );
+
+      // Crisp triangular arrowhead at the leading end of each reversal arc
+      final endA = startA + sweep;
+      final tip = Offset(
+        center.dx + math.cos(endA) * ringR,
+        center.dy + math.sin(endA) * ringR,
+      );
+      final tangent = endA + math.pi / 2;
+      final head = Path()
+        ..moveTo(
+          tip.dx + math.cos(tangent) * 6.5 * scale,
+          tip.dy + math.sin(tangent) * 6.5 * scale,
+        )
+        ..lineTo(
+          tip.dx + math.cos(tangent + 2.35) * 6.0 * scale,
+          tip.dy + math.sin(tangent + 2.35) * 6.0 * scale,
+        )
+        ..lineTo(
+          tip.dx + math.cos(tangent - 2.35) * 6.0 * scale,
+          tip.dy + math.sin(tangent - 2.35) * 6.0 * scale,
+        )
+        ..close();
+      canvas.drawPath(head, Paint()..color = col);
+    }
+
+    // Inner subtle dashed white reference ring
+    final innerRect = Rect.fromCircle(center: center, radius: baseR * 0.90);
+    final innerPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.45)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 * scale;
+    for (int i = 0; i < 6; i++) {
+      canvas.drawArc(innerRect, -rot + i * (math.pi / 3), 0.30, false, innerPaint);
     }
   }
 

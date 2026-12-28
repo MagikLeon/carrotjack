@@ -145,6 +145,20 @@ void main() {
             ),
       );
 
+      final breaker = _sampleEvent(
+        id: 'u_breaker',
+        timing: TriggerTiming.bustPrevention,
+        blessingId: BlessingId.baoJun,
+      );
+      expect(
+        MatchAnimationTimings.eventDurationMs(breaker, speed: speed),
+        MatchAnimationTimings.ultimateBannerWaitMsForEvent(breaker, speed) +
+            MatchAnimationTimings.scaleMs(
+              MatchAnimationTimings.ultimateBreakerApplyHoldBaseMs,
+              speed,
+            ),
+      );
+
       final consumeGold = _sampleEvent(
         id: 'g1',
         subjectCardId: 'c1',

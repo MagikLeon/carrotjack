@@ -690,6 +690,190 @@ void main() {
     );
 
     testWidgets(
+      'Ultimate Cut-in Banner (暴君 破限反压 +10) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_ult_baojun',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '暴君',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.baoJun,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.limitUp,
+              label: '本轮点数上限 +10',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              limitDelta: 10,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 30,
+                pointLimit: 31,
+                extraPoints: 6,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.resolvingStep,
+        );
+        final state = base.copyWith(
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackEffectApplied: false,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 30,
+              pointLimit: 21,
+              extraPoints: 6,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_baojun_915x412.png',
+          settleDelay: const Duration(milliseconds: 560),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (7的挽歌 绝境拉回 →21) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_ult_qidewange',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '7的挽歌',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.qiDeWanGe,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '阻止爆牌，点数设为 21',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.card,
+              label: '牌库 ♠9 变为 ♠7',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreBadgeText: '→21',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 21,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.resolvingStep,
+        );
+        final state = base.copyWith(
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackEffectApplied: false,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 23,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_qidewange_915x412.png',
+          settleDelay: const Duration(milliseconds: 560),
+        );
+      },
+    );
+
+    testWidgets(
+      'Ultimate Cut-in Banner (命结 溢出折返 →4) on 915x412',
+      (tester) async {
+        const ev = TriggerEvent(
+          id: 'ev_preview_ult_mingjie',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bustPrevention,
+          sourceName: '命结',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.mingJie,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '阻止爆牌，当前点数转为 4',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              scoreBadgeText: '→4',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 4,
+                pointLimit: 24,
+                extraPoints: 0,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final base = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.resolvingStep,
+        );
+        final state = base.copyWith(
+          activePointerSeatIndex: 0,
+          activePlaybackEvent: ev,
+          playbackEffectApplied: false,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 28,
+              pointLimit: 24,
+              extraPoints: 0,
+              busted: false,
+            ),
+          },
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: state,
+          outputFileName: 'preview_ultimate_mingjie_915x412.png',
+          settleDelay: const Duration(milliseconds: 560),
+        );
+      },
+    );
+
+    testWidgets(
       'Witch Shop with bundled blessing & pack icons on 915x412 (README shop_overlay)',
       (tester) async {
         final base = _buildStressState(handCount: 3, phase: GamePhase.shop);
