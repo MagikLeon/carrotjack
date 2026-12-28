@@ -26,11 +26,24 @@ class CodexScreen extends ConsumerStatefulWidget {
 }
 
 class _CodexScreenState extends ConsumerState<CodexScreen> {
-  int _tab = 0; // 0: 祝福(55), 1: 卡包与变化(11), 2: 附术(4)
+  int _tab = 0; // 0: 祝福(55+2), 1: 卡包与变化(11), 2: 附术(4)
+  BlessingSource? _selectedSource;
   BlessingArchetype? _selectedArchetype;
   String _query = '';
   TriggerEvent? _previewEvent;
   int _previewSeq = 0;
+
+  List<BlessingDef> _sourceFilteredBlessings() {
+    return switch (_selectedSource) {
+      null => BlessingCatalog.all,
+      BlessingSource.official => BlessingCatalog.officialBlessings,
+      BlessingSource.expanded => BlessingCatalog.expandedBlessings,
+    };
+  }
+
+  bool _matchesArchetype(BlessingDef def, BlessingArchetype arch) {
+    return def.archetype == arch || def.unlockArchetype == arch;
+  }
 
   void _playUltimatePreview(BlessingId id) {
     final ev = UltimateVfxOverlay.previewEventFor(id, seq: ++_previewSeq);
@@ -61,107 +74,166 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Column(
-              children: [
-                // Header (YHMX flat editorial header with yellow active underline tabs)
-                Row(
                   children: [
-                    EndfieldButton(
-                      label: '返回',
-                      icon: Icons.arrow_back,
-                      compact: true,
-                      backgroundColor: EndfieldColors.dialDark,
-                      foregroundColor: Colors.white,
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(width: 10),
-                    const YhDiagonalStripes(width: 22, height: 10),
-                    const SizedBox(width: 6),
-                    const Text(
-                      '巫术图鉴',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: EndfieldColors.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _tabChip('巫术祝福 (55)', 0),
-                            const SizedBox(width: 6),
-                            _tabChip('卡包与变化 (11)', 1),
-                            const SizedBox(width: 6),
-                            _tabChip('附术 (4)', 2),
-                          ],
+                    // Header (YHMX flat editorial header with yellow active underline tabs)
+                    Row(
+                      children: [
+                        EndfieldButton(
+                          label: '返回',
+                          icon: Icons.arrow_back,
+                          compact: true,
+                          backgroundColor: EndfieldColors.dialDark,
+                          foregroundColor: Colors.white,
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
-                      ),
-                    ),
-                    if (_tab == 0) ...[
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 165,
-                        height: 30,
-                        child: TextField(
-                          onChanged: (v) => setState(() => _query = v.trim()),
-                          style: const TextStyle(
-                            fontSize: 11.5,
+                        const SizedBox(width: 10),
+                        const YhDiagonalStripes(width: 22, height: 10),
+                        const SizedBox(width: 6),
+                        const Text(
+                          '巫术图鉴',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
                             color: EndfieldColors.ink,
                           ),
-                          decoration: const InputDecoration(
-                            hintText: '搜索祝福...',
-                            hintStyle: TextStyle(
-                              fontSize: 11,
-                              color: EndfieldColors.textMuted,
-                            ),
-                            isDense: true,
-                            filled: true,
-                            fillColor: Colors.white,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.zero,
-                              borderSide: BorderSide(
-                                color: EndfieldColors.borderBright,
-                              ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                _tabChip(
+                                  '巫术祝福 (${BlessingCatalog.officialBlessings.length} + ${BlessingCatalog.expandedBlessings.length})',
+                                  0,
+                                ),
+                                const SizedBox(width: 6),
+                                _tabChip('卡包与变化 (11)', 1),
+                                const SizedBox(width: 6),
+                                _tabChip('附术 (4)', 2),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                // Archetype filter strip
-                if (_tab == 0) ...[
-                  SizedBox(
-                    height: 28,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _archetypeFilter(null, '全部 (55)'),
-                        for (final arch in BlessingArchetype.values) ...[
-                          const SizedBox(width: 6),
-                          _archetypeFilter(
-                            arch,
-                            '${arch.label} (${BlessingCatalog.all.where((b) => b.archetype == arch).length})',
+                        if (_tab == 0) ...[
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 165,
+                            height: 30,
+                            child: TextField(
+                              onChanged: (v) =>
+                                  setState(() => _query = v.trim()),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: EndfieldColors.ink,
+                              ),
+                              decoration: const InputDecoration(
+                                hintText: '搜索祝福...',
+                                hintStyle: TextStyle(
+                                  fontSize: 11,
+                                  color: EndfieldColors.textMuted,
+                                ),
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.zero,
+                                  borderSide: BorderSide(
+                                    color: EndfieldColors.borderBright,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                    const SizedBox(height: 8),
 
-                Expanded(child: _buildTabContent()),
-              ],
-            ),
-          ),
+                    // Source & archetype filter strips
+                    if (_tab == 0) ...[
+                      Builder(
+                        builder: (_) {
+                          final sourcePool = _sourceFilteredBlessings();
+                          final uniqueSourceCount = sourcePool
+                              .map((b) => b.id)
+                              .toSet()
+                              .length;
+                          return Column(
+                            children: [
+                              SizedBox(
+                                height: 26,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    _filterGroupTag('来源'),
+                                    const SizedBox(width: 6),
+                                    _sourceFilter(
+                                      null,
+                                      '全部 (${BlessingCatalog.all.length})',
+                                      key: const Key('codex_source_filter_all'),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _sourceFilter(
+                                      BlessingSource.official,
+                                      '原版 (${BlessingCatalog.officialBlessings.length})',
+                                      key: const Key(
+                                        'codex_source_filter_official',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _sourceFilter(
+                                      BlessingSource.expanded,
+                                      '狂想 (${BlessingCatalog.expandedBlessings.length})',
+                                      key: const Key(
+                                        'codex_source_filter_expanded',
+                                      ),
+                                      highlightCyan: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                height: 26,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    _filterGroupTag('流派'),
+                                    const SizedBox(width: 6),
+                                    _archetypeFilter(
+                                      null,
+                                      '全部流派 ($uniqueSourceCount)',
+                                      key: const Key(
+                                        'codex_archetype_filter_all',
+                                      ),
+                                    ),
+                                    for (final arch
+                                        in BlessingArchetype.values) ...[
+                                      const SizedBox(width: 6),
+                                      _archetypeFilter(
+                                        arch,
+                                        '${arch.label} (${sourcePool.where((b) => _matchesArchetype(b, arch)).map((b) => b.id).toSet().length})',
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+
+                    Expanded(child: _buildTabContent()),
+                  ],
+                ),
+              ),
               if (_previewEvent != null)
                 Positioned.fill(
                   child: GestureDetector(
@@ -218,12 +290,68 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
     );
   }
 
-  Widget _archetypeFilter(BlessingArchetype? arch, String label) {
+  Widget _filterGroupTag(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      alignment: Alignment.center,
+      color: EndfieldColors.dialDark,
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+          color: EndfieldColors.dialInk,
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceFilter(
+    BlessingSource? source,
+    String label, {
+    Key? key,
+    bool highlightCyan = false,
+  }) {
+    final active = _selectedSource == source;
+    final activeBg = highlightCyan
+        ? EndfieldColors.cyanInk
+        : EndfieldColors.dialDark;
+    return GestureDetector(
+      key: key,
+      onTap: () => setState(() => _selectedSource = source),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? activeBg : EndfieldColors.bgSubtle,
+          border: Border.all(
+            color: active ? EndfieldColors.ink : EndfieldColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: active
+                ? Colors.white
+                : (highlightCyan
+                      ? EndfieldColors.cyanInk
+                      : EndfieldColors.textBody),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _archetypeFilter(BlessingArchetype? arch, String label, {Key? key}) {
     final active = _selectedArchetype == arch;
     return GestureDetector(
+      key: key,
       onTap: () => setState(() => _selectedArchetype = arch),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active ? EndfieldColors.yellow : EndfieldColors.bgSubtle,
           border: Border.all(
@@ -244,17 +372,23 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
 
   Widget _buildTabContent() {
     if (_tab == 0) {
-      final list = BlessingCatalog.all.where((b) {
-        if (_selectedArchetype != null && b.archetype != _selectedArchetype) {
-          return false;
+      final seen = <BlessingId>{};
+      final list = <BlessingDef>[];
+      for (final b in _sourceFilteredBlessings()) {
+        if (_selectedArchetype != null &&
+            !_matchesArchetype(b, _selectedArchetype!)) {
+          continue;
         }
-        if (_query.isNotEmpty) {
-          return b.name.contains(_query) ||
-              b.description.contains(_query) ||
-              b.synergyHint.contains(_query);
+        if (_query.isNotEmpty &&
+            !(b.name.contains(_query) ||
+                b.description.contains(_query) ||
+                b.synergyHint.contains(_query))) {
+          continue;
         }
-        return true;
-      }).toList();
+        if (seen.add(b.id)) {
+          list.add(b);
+        }
+      }
 
       return GridView.builder(
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -267,7 +401,9 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
         itemBuilder: (ctx, idx) {
           final def = list[idx];
           final color = EndfieldColors.archetypeColor(def.archetype);
-          final hasUltimateVfx = MatchAnimationTimings.isUltimateBlessing(def.id);
+          final hasUltimateVfx = MatchAnimationTimings.isUltimateBlessing(
+            def.id,
+          );
           return GestureDetector(
             onTap: () => showBlessingDetailDialog(
               ctx,
@@ -276,7 +412,9 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
             ),
             child: Container(
               decoration: BoxDecoration(
-                color: def.isSlotlessExtra ? EndfieldColors.dialDark : Colors.white,
+                color: def.isSlotlessExtra
+                    ? EndfieldColors.dialDark
+                    : Colors.white,
                 border: Border(
                   top: const BorderSide(color: EndfieldColors.border),
                   left: BorderSide(
@@ -321,6 +459,18 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                                 ),
                               ),
                             ),
+                            if (def.isExpanded) ...[
+                              ReverieBadge(
+                                key: ValueKey(
+                                  'codex_blessing_reverie_${def.id.name}',
+                                ),
+                                fontSize: 8.5,
+                                horizontalPadding: 4,
+                                verticalPadding: 1,
+                                onDark: def.isSlotlessExtra,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
                             if (hasUltimateVfx) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -348,7 +498,9 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                                   ? EndfieldColors.yellow
                                   : EndfieldColors.bgSubtle,
                               child: Text(
-                                def.isSlotlessExtra ? '附加·10金' : def.archetype.label,
+                                def.isSlotlessExtra
+                                    ? '附加·10金'
+                                    : def.archetype.label,
                                 style: TextStyle(
                                   fontSize: 8.5,
                                   fontWeight: FontWeight.w900,
@@ -396,7 +548,10 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
               children: [
                 Container(
                   color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   child: const Text(
                     '卡牌包（8种 · 1 金块 · 3 选 1 加入牌库）',
                     style: TextStyle(
@@ -409,12 +564,13 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                 const SizedBox(height: 6),
                 Expanded(
                   child: GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 2.4,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 2.4,
+                        ),
                     itemCount: PackCatalog.allCardPacks.length,
                     itemBuilder: (_, i) {
                       final pack = PackCatalog.allCardPacks[i];
@@ -472,7 +628,10 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
               children: [
                 Container(
                   color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   child: const Text(
                     '变化包（3种 · 2 金块 · 7 选 1 改造/删牌）',
                     style: TextStyle(
@@ -633,7 +792,10 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                           ),
                           child: LayoutBuilder(
                             builder: (ctx, box) {
-                              final cardH = (box.maxHeight * 0.78).clamp(64.0, 140.0);
+                              final cardH = (box.maxHeight * 0.78).clamp(
+                                64.0,
+                                140.0,
+                              );
                               final cardW = cardH * 0.71;
                               return Stack(
                                 alignment: Alignment.center,

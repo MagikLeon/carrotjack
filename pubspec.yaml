@@ -70,6 +70,7 @@ flutter:
     - assets/cards/
     - assets/audio/
     - assets/icons/blessings/
+    - assets/icons/reverie/
     - assets/icons/packs/
     - assets/icons/changes/
     - assets/icons/enchantments/

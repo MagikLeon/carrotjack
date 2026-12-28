@@ -131,14 +131,14 @@ void main() {
       }
     });
 
-    test('preserves official 777 build and registers reverie 五七二十一 build', () {
+    test('preserves official 777 build and registers reverie 不管三七二十一 build', () {
       final officialSeven = BlessingBuildCatalog.byId('777');
       expect(officialSeven.archetype, BlessingArchetype.seven);
       expect(officialSeven.isCore(BlessingId.qiDeJieFang), isTrue);
       expect(officialSeven.isCore(BlessingId.qiDeWanGe), isTrue);
       expect(officialSeven.recommendedExtras, [BlessingId.caiJun]);
 
-      final reverieSeven = BlessingBuildCatalog.byId('五七二十一');
+      final reverieSeven = BlessingBuildCatalog.byId('不管三七二十一');
       expect(reverieSeven.archetype, BlessingArchetype.seven);
       expect(reverieSeven.isCore(BlessingId.qiDeJieFang), isTrue);
       expect(reverieSeven.isCore(BlessingId.qiDeGongMing), isTrue);

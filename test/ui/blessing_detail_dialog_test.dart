@@ -40,12 +40,40 @@ class _RecordingShopController extends MatchController {
 GameState _buildTestShopState({
   List<OwnedBlessing> humanBlessings = const [],
   List<OwnedBlessing> aiBlessings = const [],
+  List<ShopSlot>? shopSlots,
+  bool blessingDiscountActive = false,
 }) {
   const sampleDeck = [
     PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.king),
     PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.queen),
     PlayingCard(id: 'c3', suit: CardSuit.diamond, rank: CardRank.jack),
   ];
+
+  final effectiveSlots =
+      shopSlots ??
+      const [
+        ShopSlot(
+          slotIndex: 0,
+          kind: ShopItemKind.blessing,
+          blessingId: BlessingId.lieWang,
+          basePrice: 5,
+          purchased: false,
+        ),
+        ShopSlot(
+          slotIndex: 1,
+          kind: ShopItemKind.blessing,
+          blessingId: BlessingId.sanWeiMoWang,
+          basePrice: 5,
+          purchased: false,
+        ),
+        ShopSlot(
+          slotIndex: 2,
+          kind: ShopItemKind.cardPack,
+          cardPackType: CardPackType.face,
+          basePrice: 1,
+          purchased: false,
+        ),
+      ];
 
   return GameState(
     config: GameBalanceConfig.standard,
@@ -66,33 +94,11 @@ GameState _buildTestShopState({
         permanentDeck: sampleDeck,
         drawPile: sampleDeck,
         blessings: humanBlessings,
-        shopState: const ShopState(
-          blessingDiscountActive: false,
+        shopState: ShopState(
+          blessingDiscountActive: blessingDiscountActive,
           refreshesDone: 0,
           ready: false,
-          slots: [
-            ShopSlot(
-              slotIndex: 0,
-              kind: ShopItemKind.blessing,
-              blessingId: BlessingId.lieWang,
-              basePrice: 5,
-              purchased: false,
-            ),
-            ShopSlot(
-              slotIndex: 1,
-              kind: ShopItemKind.blessing,
-              blessingId: BlessingId.sanWeiMoWang,
-              basePrice: 5,
-              purchased: false,
-            ),
-            ShopSlot(
-              slotIndex: 2,
-              kind: ShopItemKind.cardPack,
-              cardPackType: CardPackType.face,
-              basePrice: 1,
-              purchased: false,
-            ),
-          ],
+          slots: effectiveSlots,
         ),
       ),
       PlayerState(
@@ -208,7 +214,10 @@ void main() {
             );
 
             // Jump in-place to 昭示赤诚 via chip tap (no stacked dialogs)
-            expect(find.byKey(const Key('blessing_detail_back_button')), findsNothing);
+            expect(
+              find.byKey(const Key('blessing_detail_back_button')),
+              findsNothing,
+            );
             await tester.ensureVisible(
               find.byKey(const ValueKey('blessing_build_chip_zhaoShiChiCheng')),
             );
@@ -223,10 +232,7 @@ void main() {
               find.byKey(const Key('blessing_detail_back_button')),
               findsOneWidget,
             );
-            expect(
-              find.textContaining('若这张牌为红桃'),
-              findsOneWidget,
-            );
+            expect(find.textContaining('若这张牌为红桃'), findsOneWidget);
             // 昭示赤诚 is not owned, so title owned badge is absent
             expect(
               find.byKey(const Key('blessing_detail_owned_badge')),
@@ -246,10 +252,7 @@ void main() {
               find.byKey(const Key('blessing_detail_owned_badge')),
               findsOneWidget,
             );
-            expect(
-              find.textContaining('每有 1 种花色'),
-              findsOneWidget,
-            );
+            expect(find.textContaining('每有 1 种花色'), findsOneWidget);
 
             // Close dialog cleanly
             await tester.tap(
@@ -323,7 +326,9 @@ void main() {
         );
 
         // Tap 试看动效 -> closes dialog and triggers preview overlay
-        await tester.tap(find.byKey(const Key('codex_preview_ultimate_button')));
+        await tester.tap(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
@@ -352,9 +357,7 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [
-              matchControllerProvider.overrideWith(() => controller),
-            ],
+            overrides: [matchControllerProvider.overrideWith(() => controller)],
             child: MaterialApp(
               theme: buildEndfieldTheme(),
               home: const MatchScreen(),
@@ -376,7 +379,10 @@ void main() {
         ).first.name;
         expect(find.byType(Dialog), findsOneWidget);
         expect(find.text(expectedBuildName), findsOneWidget);
-        expect(find.byKey(const Key('blessing_build_placement_badge')), findsOneWidget);
+        expect(
+          find.byKey(const Key('blessing_build_placement_badge')),
+          findsOneWidget,
+        );
         expect(find.text('已拥有 2'), findsOneWidget);
         expect(
           find.byKey(const Key('codex_preview_ultimate_button')),
@@ -501,6 +507,365 @@ void main() {
           find.byKey(const Key('codex_preview_ultimate_button')),
           findsNothing,
         );
+      },
+    );
+
+    testWidgets(
+      'CodexScreen displays 55 + 2 counts, source filters, seven awakening cross-listing, and deduplicated total without overflow',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: MaterialApp(
+                  theme: buildEndfieldTheme(),
+                  home: const CodexScreen(),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            expect(find.text('巫术祝福 (55 + 2)'), findsOneWidget);
+            expect(find.text('全部 (57)'), findsOneWidget);
+            expect(find.text('原版 (55)'), findsOneWidget);
+            expect(find.text('狂想 (2)'), findsOneWidget);
+            expect(find.text('全部流派 (57)'), findsOneWidget);
+            expect(find.text('三七二十一 (8)'), findsOneWidget);
+
+            // Switch to 狂想 source filter -> only 2 expanded blessings shown with 狂想 badges
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_expanded')),
+            );
+            await tester.pump();
+            expect(find.text('全部流派 (2)'), findsOneWidget);
+            expect(find.text('7的共鸣'), findsOneWidget);
+            expect(find.text('7的僭越'), findsOneWidget);
+            expect(find.text('众魂'), findsNothing);
+            expect(
+              find.byKey(const ValueKey('codex_blessing_reverie_qiDeGongMing')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('codex_blessing_reverie_qiDeJianYue')),
+              findsOneWidget,
+            );
+
+            // Switch to 原版 source filter -> expanded blessings hidden, official visible
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_official')),
+            );
+            await tester.pump();
+            expect(find.text('全部流派 (55)'), findsOneWidget);
+            expect(find.text('众魂'), findsOneWidget);
+            expect(find.text('7的共鸣'), findsNothing);
+            expect(find.text('7的僭越'), findsNothing);
+
+            // Switch back to 全部 -> 三七二十一 includes both 7的共鸣 and 7的僭越 (unlockArchetype == seven)
+            await tester.tap(find.byKey(const Key('codex_source_filter_all')));
+            await tester.pump();
+            await tester.tap(find.text('三七二十一 (8)'));
+            await tester.pump();
+            final grid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (grid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              8,
+            );
+            await tester.drag(find.byType(GridView), const Offset(0, -300));
+            await tester.pump();
+            expect(find.text('7的共鸣'), findsOneWidget);
+            expect(find.text('7的僭越'), findsOneWidget);
+
+            // Switch to 附加祝福 -> 7的僭越 is listed, total 5
+            final extraChip = find.text('附加祝福 (5)');
+            await tester.drag(
+              find.byType(ListView).at(1),
+              const Offset(-500, 0),
+            );
+            await tester.pump();
+            await tester.tap(extraChip);
+            await tester.pump();
+            final extraGrid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (extraGrid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              5,
+            );
+            expect(find.text('7的僭越'), findsOneWidget);
+
+            // Switch back to 全部流派 -> deduplicated unique count remains 57
+            await tester.drag(
+              find.byType(ListView).at(1),
+              const Offset(500, 0),
+            );
+            await tester.pump();
+            await tester.tap(
+              find.byKey(const Key('codex_archetype_filter_all')),
+            );
+            await tester.pump();
+            final allGrid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (allGrid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              57,
+            );
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on CodexScreen ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Reverie blessing detail dialog renders 不管三七二十一 build, awakening & 狂想 badges without overflow on 800x360 and 915x412',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: buildEndfieldTheme(),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (ctx) => Center(
+                      child: EndfieldButton(
+                        label: '打开7的僭越',
+                        onPressed: () => showBlessingDetailDialog(
+                          ctx,
+                          BlessingCatalog.byId(BlessingId.qiDeJianYue),
+                          ownedBlessingIds: const {
+                            BlessingId.qiDeJianYue,
+                            BlessingId.qiDeGongMing,
+                            BlessingId.qiDeJieFang,
+                          },
+                          ownedLabel: '已拥有',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            await tester.tap(find.text('打开7的僭越'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            expect(find.text('附加祝福 · 不占槽位'), findsOneWidget);
+            expect(find.text('三七二十一觉醒'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_detail_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(find.text('不管三七二十一'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('blessing_build_chip_reverie_qiDeGongMing'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('blessing_build_chip_reverie_qiDeJianYue'),
+              ),
+              findsOneWidget,
+            );
+
+            // Jump in-place to 7的解放 -> multi-build tabs include both 777 and 不管三七二十一
+            final liberationChip = find.byKey(
+              const ValueKey('blessing_build_chip_qiDeJieFang'),
+            );
+            await tester.ensureVisible(liberationChip);
+            await tester.pump();
+            await tester.tap(liberationChip);
+            await tester.pump();
+
+            expect(
+              find.byKey(const Key('blessing_detail_back_button')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('blessing_build_tab_777')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('blessing_build_tab_不管三七二十一')),
+              findsOneWidget,
+            );
+
+            // Switch to 不管三七二十一 tab and jump to 7的共鸣
+            await tester.tap(
+              find.byKey(const ValueKey('blessing_build_tab_不管三七二十一')),
+            );
+            await tester.pump();
+            final resonanceChip = find.byKey(
+              const ValueKey('blessing_build_chip_qiDeGongMing'),
+            );
+            await tester.ensureVisible(resonanceChip);
+            await tester.pump();
+            await tester.tap(resonanceChip);
+            await tester.pump();
+
+            expect(
+              find.byKey(const Key('blessing_detail_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(find.text('三七二十一'), findsOneWidget);
+
+            await tester.tap(
+              find.byKey(const Key('blessing_detail_close_button')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on Reverie detail dialog ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Shop blessing cards render 狂想 badge cleanly without overlapping 锁定/已锁 or 折 on 800x360 and 915x412',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            final state = _buildTestShopState(
+              blessingDiscountActive: true,
+              shopSlots: const [
+                ShopSlot(
+                  slotIndex: 0,
+                  kind: ShopItemKind.blessing,
+                  blessingId: BlessingId.qiDeGongMing,
+                  basePrice: 5,
+                  purchased: false,
+                  locked: true,
+                ),
+                ShopSlot(
+                  slotIndex: 1,
+                  kind: ShopItemKind.blessing,
+                  blessingId: BlessingId.qiDeJianYue,
+                  basePrice: 10,
+                  purchased: false,
+                  locked: false,
+                ),
+                ShopSlot(
+                  slotIndex: 2,
+                  kind: ShopItemKind.cardPack,
+                  cardPackType: CardPackType.face,
+                  basePrice: 1,
+                  purchased: false,
+                ),
+              ],
+            );
+            final controller = _RecordingShopController(state);
+
+            await tester.pumpWidget(
+              ProviderScope(
+                overrides: [
+                  matchControllerProvider.overrideWith(() => controller),
+                ],
+                child: MaterialApp(
+                  theme: buildEndfieldTheme(),
+                  home: const MatchScreen(),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 250));
+
+            final gongMingBadge = find.byKey(
+              const ValueKey('shop_blessing_reverie_qiDeGongMing'),
+            );
+            final jianYueBadge = find.byKey(
+              const ValueKey('shop_blessing_reverie_qiDeJianYue'),
+            );
+            expect(gongMingBadge, findsOneWidget);
+            expect(jianYueBadge, findsOneWidget);
+
+            final lockedTag = find.text('已锁');
+            final unlockTag = find.text('锁定');
+            final discountTags = find.text('折');
+            expect(lockedTag, findsOneWidget);
+            expect(unlockTag, findsAtLeastNWidgets(1));
+            expect(discountTags, findsNWidgets(2));
+
+            // Verify 狂想 badge rects do not overlap with 锁定/已锁 or 折 rects
+            final badgeRects = [
+              tester.getRect(gongMingBadge),
+              tester.getRect(jianYueBadge),
+            ];
+            final topTagRects = [
+              tester.getRect(lockedTag),
+              tester.getRect(unlockTag.first),
+              tester.getRect(discountTags.at(0)),
+              tester.getRect(discountTags.at(1)),
+            ];
+            for (final bRect in badgeRects) {
+              for (final tRect in topTagRects) {
+                expect(
+                  bRect.overlaps(tRect),
+                  isFalse,
+                  reason:
+                      'Reverie badge $bRect overlaps top bar badge $tRect on ${size.width.toInt()}x${size.height.toInt()}',
+                );
+              }
+            }
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on Shop reverie cards ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
       },
     );
   });

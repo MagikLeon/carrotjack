@@ -7,12 +7,52 @@ import '../../state/animation_timings.dart';
 import '../theme/endfield_theme.dart';
 import 'wushu_icon.dart';
 
-class BlessingBadge extends StatelessWidget {
-  const BlessingBadge({
+/// Restrained YHMX `狂想` tag for expanded reverie blessings & build recipes.
+class ReverieBadge extends StatelessWidget {
+  const ReverieBadge({
     super.key,
-    required this.owned,
-    this.compact = false,
+    this.fontSize = 8.5,
+    this.horizontalPadding = 4.5,
+    this.verticalPadding = 1.0,
+    this.onDark = false,
   });
+
+  final double fontSize;
+  final double horizontalPadding;
+  final double verticalPadding;
+  final bool onDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: verticalPadding,
+      ),
+      decoration: BoxDecoration(
+        color: EndfieldColors.cyanInk,
+        border: onDark
+            ? Border.all(
+                color: EndfieldColors.cyan.withValues(alpha: 0.85),
+                width: 0.8,
+              )
+            : null,
+      ),
+      child: Text(
+        '狂想',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w900,
+          height: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+class BlessingBadge extends StatelessWidget {
+  const BlessingBadge({super.key, required this.owned, this.compact = false});
 
   final OwnedBlessing owned;
   final bool compact;
@@ -30,9 +70,13 @@ class BlessingBadge extends StatelessWidget {
           vertical: compact ? 3 : 4,
         ),
         decoration: BoxDecoration(
-          color: def.isSlotlessExtra ? EndfieldColors.ink : EndfieldColors.bgPanel,
+          color: def.isSlotlessExtra
+              ? EndfieldColors.ink
+              : EndfieldColors.bgPanel,
           border: Border.all(
-            color: def.isSlotlessExtra ? EndfieldColors.ink : EndfieldColors.borderBright,
+            color: def.isSlotlessExtra
+                ? EndfieldColors.ink
+                : EndfieldColors.borderBright,
             width: 1.0,
           ),
         ),
@@ -62,11 +106,20 @@ class BlessingBadge extends StatelessWidget {
                   color: owned.chosenSuit!.isRed
                       ? EndfieldColors.magenta
                       : (def.isSlotlessExtra
-                          ? EndfieldColors.cyan
-                          : EndfieldColors.cyanInk),
+                            ? EndfieldColors.cyan
+                            : EndfieldColors.cyanInk),
                   fontSize: compact ? 10 : 12,
                   fontWeight: FontWeight.w900,
                 ),
+              ),
+            ],
+            if (def.isExpanded && !compact) ...[
+              const SizedBox(width: 5),
+              ReverieBadge(
+                fontSize: 8.5,
+                horizontalPadding: 4,
+                verticalPadding: 1,
+                onDark: def.isSlotlessExtra,
               ),
             ],
             if (def.isSlotlessExtra && !compact) ...[
@@ -113,10 +166,7 @@ void showBlessingDetailDialog(
 }
 
 class _BlessingHistoryEntry {
-  const _BlessingHistoryEntry({
-    required this.id,
-    required this.buildIndex,
-  });
+  const _BlessingHistoryEntry({required this.id, required this.buildIndex});
 
   final BlessingId id;
   final int buildIndex;
@@ -183,6 +233,9 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
   bool _isOwned(BlessingId id) =>
       _showOwnership && _effectiveOwnedIds.contains(id);
 
+  bool _isExpandedBuild(BlessingBuildDef build) =>
+      build.allBlessings.any((id) => BlessingCatalog.byId(id).isExpanded);
+
   VoidCallback? _resolvePreviewCallback(BlessingDef def) {
     if (widget.onPreviewUltimateById != null) {
       if (MatchAnimationTimings.isUltimateBlessing(def.id)) {
@@ -200,10 +253,7 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
     if (nextId == _currentId) return;
     setState(() {
       _history.add(
-        _BlessingHistoryEntry(
-          id: _currentId,
-          buildIndex: _selectedBuildIndex,
-        ),
+        _BlessingHistoryEntry(id: _currentId, buildIndex: _selectedBuildIndex),
       );
       _currentId = nextId;
       _selectedBuildIndex = 0;
@@ -380,6 +430,7 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
         vertical: isCompact ? 7 : 9,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (_history.isNotEmpty) ...[
             GestureDetector(
@@ -390,10 +441,7 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFF282F37),
-                  border: Border.all(
-                    color: EndfieldColors.yellow,
-                    width: 0.9,
-                  ),
+                  border: Border.all(color: EndfieldColors.yellow, width: 0.9),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
@@ -418,43 +466,79 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
             ),
             const SizedBox(width: 8),
           ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            color: def.isSlotlessExtra ? EndfieldColors.yellow : color,
-            child: Text(
-              def.isSlotlessExtra ? '附加祝福 · 不占槽位' : def.archetype.label,
-              style: TextStyle(
-                color: def.isSlotlessExtra ? EndfieldColors.ink : Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          if (currentOwned?.chosenSuit != null) ...[
-            const SizedBox(width: 8),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
               children: [
-                Text(
-                  '已选：${currentOwned!.chosenSuit!.label}',
-                  style: const TextStyle(
-                    color: EndfieldColors.yellow,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  color: def.isSlotlessExtra ? EndfieldColors.yellow : color,
+                  child: Text(
+                    def.isSlotlessExtra ? '附加祝福 · 不占槽位' : def.archetype.label,
+                    style: TextStyle(
+                      color: def.isSlotlessExtra
+                          ? EndfieldColors.ink
+                          : Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 3),
-                ChangeGlyphIcon.suit(
-                  currentOwned.chosenSuit!,
-                  size: 11,
-                  color: currentOwned.chosenSuit!.isRed
-                      ? EndfieldColors.magenta
-                      : EndfieldColors.yellow,
-                ),
+                if (def.isAwakeningExtra)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5.5,
+                      vertical: 2,
+                    ),
+                    color: EndfieldColors.archetypeColor(def.unlockArchetype!),
+                    child: Text(
+                      '${def.unlockArchetype!.label}觉醒',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                if (def.isExpanded)
+                  const ReverieBadge(
+                    key: Key('blessing_detail_reverie_badge'),
+                    fontSize: 9.5,
+                    horizontalPadding: 5.5,
+                    verticalPadding: 2,
+                    onDark: true,
+                  ),
+                if (currentOwned?.chosenSuit != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '已选：${currentOwned!.chosenSuit!.label}',
+                        style: const TextStyle(
+                          color: EndfieldColors.yellow,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      ChangeGlyphIcon.suit(
+                        currentOwned.chosenSuit!,
+                        size: 11,
+                        color: currentOwned.chosenSuit!.isRed
+                            ? EndfieldColors.magenta
+                            : EndfieldColors.yellow,
+                      ),
+                    ],
+                  ),
               ],
             ),
-          ],
-          const Spacer(),
+          ),
+          const SizedBox(width: 6),
           GestureDetector(
             key: const Key('blessing_detail_close_button'),
             onTap: () => Navigator.of(context).pop(),
@@ -686,6 +770,13 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
                               color: EndfieldColors.ink,
                             ),
                           ),
+                          if (_isExpandedBuild(activeBuild))
+                            const ReverieBadge(
+                              key: Key('blessing_build_header_reverie_badge'),
+                              fontSize: 8.5,
+                              horizontalPadding: 4.5,
+                              verticalPadding: 1.5,
+                            ),
                           if (placement != null)
                             _buildPlacementBadge(placement),
                         ],
@@ -802,25 +893,25 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
   Widget _buildPlacementBadge(BlessingBuildPlacement placement) {
     final (Color bg, Color fg, Color border) = switch (placement.tier) {
       BlessingBuildTier.core => (
-          EndfieldColors.dialDark,
-          EndfieldColors.yellow,
-          EndfieldColors.ink,
-        ),
+        EndfieldColors.dialDark,
+        EndfieldColors.yellow,
+        EndfieldColors.ink,
+      ),
       BlessingBuildTier.subCore => (
-          const Color(0xFF3A4652),
-          Colors.white,
-          const Color(0xFF3A4652),
-        ),
+        const Color(0xFF3A4652),
+        Colors.white,
+        const Color(0xFF3A4652),
+      ),
       BlessingBuildTier.flex => (
-          EndfieldColors.bgSubtle,
-          EndfieldColors.ink,
-          EndfieldColors.borderBright,
-        ),
+        EndfieldColors.bgSubtle,
+        EndfieldColors.ink,
+        EndfieldColors.borderBright,
+      ),
       BlessingBuildTier.extra => (
-          EndfieldColors.dialDark,
-          EndfieldColors.yellow,
-          EndfieldColors.yellow,
-        ),
+        EndfieldColors.dialDark,
+        EndfieldColors.yellow,
+        EndfieldColors.yellow,
+      ),
     };
 
     return Container(
@@ -832,11 +923,7 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
       ),
       child: Text(
         '本卡：${placement.groupLabel}',
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w900,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: fg),
       ),
     );
   }
@@ -855,11 +942,13 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
         : (isSubCore ? const Color(0xFFF6F8FA) : Colors.white);
 
     final (Color badgeBg, Color badgeFg) = switch (group.tier) {
-      BlessingBuildTier.core => (EndfieldColors.dialDark, EndfieldColors.yellow),
+      BlessingBuildTier.core => (
+        EndfieldColors.dialDark,
+        EndfieldColors.yellow,
+      ),
       BlessingBuildTier.subCore => (const Color(0xFF3A4652), Colors.white),
       BlessingBuildTier.flex ||
-      BlessingBuildTier.extra =>
-        (EndfieldColors.bgSubtle, EndfieldColors.ink),
+      BlessingBuildTier.extra => (EndfieldColors.bgSubtle, EndfieldColors.ink),
     };
 
     return Container(
@@ -917,10 +1006,7 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
               runSpacing: 5,
               children: [
                 for (final id in group.blessings)
-                  _buildBlessingChip(
-                    blessingId: id,
-                    currentId: currentId,
-                  ),
+                  _buildBlessingChip(blessingId: id, currentId: currentId),
               ],
             ),
           ),
@@ -1060,6 +1146,14 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
                 color: active ? EndfieldColors.ink : EndfieldColors.textBody,
               ),
             ),
+            if (_isExpandedBuild(build)) ...[
+              const SizedBox(width: 4),
+              const ReverieBadge(
+                fontSize: 8,
+                horizontalPadding: 3.5,
+                verticalPadding: 0.5,
+              ),
+            ],
           ],
         ),
       ),
@@ -1139,6 +1233,16 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
                 color: textColor,
               ),
             ),
+            if (def.isExpanded) ...[
+              const SizedBox(width: 4),
+              ReverieBadge(
+                key: ValueKey('blessing_build_chip_reverie_${blessingId.name}'),
+                fontSize: 8,
+                horizontalPadding: 3.5,
+                verticalPadding: 0.5,
+                onDark: isExtra,
+              ),
+            ],
             if (owned) ...[
               const SizedBox(width: 3.5),
               Icon(
@@ -1150,7 +1254,10 @@ class _BlessingDetailDialogState extends State<_BlessingDetailDialog> {
             if (isCurrent) ...[
               const SizedBox(width: 4),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 3,
+                  vertical: 0.5,
+                ),
                 color: isExtra ? EndfieldColors.yellow : EndfieldColors.ink,
                 child: Text(
                   '当前',

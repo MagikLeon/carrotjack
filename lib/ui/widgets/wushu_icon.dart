@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/shop_model.dart';
@@ -21,11 +22,28 @@ class BlessingIconWidget extends StatelessWidget {
   final Color? accentColor;
   final bool isExtra;
 
-  static String assetPath(BlessingId id) =>
-      'assets/icons/blessings/${id.name}.webp';
+  static const String reverieFallbackAssetPath =
+      'assets/icons/reverie/default.webp';
+
+  static String assetPath(BlessingId id) {
+    final def = BlessingCatalog.byId(id);
+    if (def.isExpanded) {
+      return 'assets/icons/reverie/${id.name}.webp';
+    }
+    return 'assets/icons/blessings/${id.name}.webp';
+  }
+
+  Widget _buildCodeFallback() {
+    return Icon(
+      Icons.auto_awesome,
+      size: size * 0.56,
+      color: isExtra ? EndfieldColors.yellow : Colors.white,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final def = BlessingCatalog.byId(id);
     final border = isExtra
         ? EndfieldColors.yellow
         : (accentColor ?? EndfieldColors.borderBright);
@@ -35,20 +53,23 @@ class BlessingIconWidget extends StatelessWidget {
       padding: EdgeInsets.all((size * 0.1).clamp(1.5, 4.0)),
       decoration: BoxDecoration(
         color: EndfieldColors.dialDark,
-        border: Border.all(
-          color: border,
-          width: isExtra ? 1.4 : 1.0,
-        ),
+        border: Border.all(color: border, width: isExtra ? 1.4 : 1.0),
       ),
       child: Image.asset(
         assetPath(id),
         fit: BoxFit.contain,
         filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => Icon(
-          Icons.auto_awesome,
-          size: size * 0.56,
-          color: isExtra ? EndfieldColors.yellow : Colors.white,
-        ),
+        errorBuilder: (_, _, _) {
+          if (!def.isExpanded) {
+            return _buildCodeFallback();
+          }
+          return Image.asset(
+            reverieFallbackAssetPath,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => _buildCodeFallback(),
+          );
+        },
       ),
     );
   }
@@ -128,11 +149,7 @@ class EnchantmentIconWidget extends StatelessWidget {
         fit: BoxFit.cover,
         filterQuality: FilterQuality.medium,
         errorBuilder: (_, _, _) => Center(
-          child: Icon(
-            Icons.auto_fix_high,
-            size: width * 0.6,
-            color: color,
-          ),
+          child: Icon(Icons.auto_fix_high, size: width * 0.6, color: color),
         ),
       ),
     );
@@ -158,28 +175,26 @@ class ChangeGlyphIcon extends StatelessWidget {
     Key? key,
     double size = 20,
     Color color = EndfieldColors.ink,
-  }) =>
-      ChangeGlyphIcon(
-        key: key,
-        assetPath: 'assets/icons/changes/${enchantment.name}.webp',
-        fallbackIcon: Icons.auto_awesome,
-        size: size,
-        color: color,
-      );
+  }) => ChangeGlyphIcon(
+    key: key,
+    assetPath: 'assets/icons/changes/${enchantment.name}.webp',
+    fallbackIcon: Icons.auto_awesome,
+    size: size,
+    color: color,
+  );
 
   factory ChangeGlyphIcon.suit(
     CardSuit suit, {
     Key? key,
     double size = 20,
     Color color = EndfieldColors.ink,
-  }) =>
-      ChangeGlyphIcon(
-        key: key,
-        assetPath: 'assets/icons/changes/${suit.name}.webp',
-        fallbackIcon: Icons.palette_outlined,
-        size: size,
-        color: color,
-      );
+  }) => ChangeGlyphIcon(
+    key: key,
+    assetPath: 'assets/icons/changes/${suit.name}.webp',
+    fallbackIcon: Icons.palette_outlined,
+    size: size,
+    color: color,
+  );
 
   final String assetPath;
   final IconData fallbackIcon;
@@ -190,10 +205,26 @@ class ChangeGlyphIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = color.a;
     final filter = ColorFilter.matrix(<double>[
-      0, 0, 0, 0, color.r * 255.0,
-      0, 0, 0, 0, color.g * 255.0,
-      0, 0, 0, 0, color.b * 255.0,
-      0.3333 * a, 0.3333 * a, 0.3333 * a, a, -255.0 * a,
+      0,
+      0,
+      0,
+      0,
+      color.r * 255.0,
+      0,
+      0,
+      0,
+      0,
+      color.g * 255.0,
+      0,
+      0,
+      0,
+      0,
+      color.b * 255.0,
+      0.3333 * a,
+      0.3333 * a,
+      0.3333 * a,
+      a,
+      -255.0 * a,
     ]);
     return SizedBox(
       width: size,
@@ -202,15 +233,10 @@ class ChangeGlyphIcon extends StatelessWidget {
         assetPath,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.medium,
-        frameBuilder: (_, child, _, _) => ColorFiltered(
-          colorFilter: filter,
-          child: child,
-        ),
-        errorBuilder: (_, _, _) => Icon(
-          fallbackIcon,
-          size: size * 0.8,
-          color: color,
-        ),
+        frameBuilder: (_, child, _, _) =>
+            ColorFiltered(colorFilter: filter, child: child),
+        errorBuilder: (_, _, _) =>
+            Icon(fallbackIcon, size: size * 0.8, color: color),
       ),
     );
   }
@@ -234,12 +260,14 @@ class ChangeEffectIconWidget extends StatelessWidget {
       ChangeEffectKind.toSeven => 'assets/icons/changes/toSeven.webp',
       ChangeEffectKind.toAce => 'assets/icons/changes/toAce.webp',
       ChangeEffectKind.deleteCard => 'assets/icons/changes/deleteCard.webp',
-      ChangeEffectKind.toSuit => option.suit == null
-          ? null
-          : 'assets/icons/changes/${option.suit!.name}.webp',
-      ChangeEffectKind.toEnchantment => option.enchantment == null
-          ? null
-          : 'assets/icons/changes/${option.enchantment!.name}.webp',
+      ChangeEffectKind.toSuit =>
+        option.suit == null
+            ? null
+            : 'assets/icons/changes/${option.suit!.name}.webp',
+      ChangeEffectKind.toEnchantment =>
+        option.enchantment == null
+            ? null
+            : 'assets/icons/changes/${option.enchantment!.name}.webp',
     };
   }
 

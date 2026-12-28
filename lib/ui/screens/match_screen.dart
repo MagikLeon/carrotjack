@@ -1332,12 +1332,12 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         scale: s,
         onInspect: interactive
             ? () => showBlessingDetailDialog(
-                  context,
-                  BlessingCatalog.byId(slot.blessingId!),
-                  ownedById: ownedById,
-                  ownedBlessingIds: ownedIds,
-                  ownedLabel: '已拥有',
-                )
+                context,
+                BlessingCatalog.byId(slot.blessingId!),
+                ownedById: ownedById,
+                ownedBlessingIds: ownedIds,
+                ownedLabel: '已拥有',
+              )
             : () {},
         onBuy: interactive
             ? () {
@@ -1566,8 +1566,9 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                                 prevCardSnapshot,
                                 if (punchWave > 0.0)
                                   ColoredBox(
-                                    color: EndfieldColors.yellow
-                                        .withValues(alpha: 0.48 * punchWave),
+                                    color: EndfieldColors.yellow.withValues(
+                                      alpha: 0.48 * punchWave,
+                                    ),
                                   ),
                               ],
                             ),
@@ -2135,10 +2136,26 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
 }
 
 const ColorFilter _kSoldGrayscaleFilter = ColorFilter.matrix(<double>[
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0,      0,      0,      1, 0,
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0.2126,
+  0.7152,
+  0.0722,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
 ]);
 
 /// Grayscaled original card silhouette topped with a crisp tilted YHMX stamp.
@@ -2165,8 +2182,9 @@ class _ShopPurchasedSlot extends StatelessWidget {
     final slamScale = p < 0.72
         ? 1.40 - 0.44 * Curves.easeOutCubic.transform(p / 0.72)
         : 0.96 + 0.04 * Curves.easeOut.transform((p - 0.72) / 0.28);
-    final ringAlpha =
-        p > 0.15 && p < 0.95 ? (1.0 - ((p - 0.15) / 0.80)) * 0.75 : 0.0;
+    final ringAlpha = p > 0.15 && p < 0.95
+        ? (1.0 - ((p - 0.15) / 0.80)) * 0.75
+        : 0.0;
     final ringScale = 1.0 + 0.22 * p;
 
     return Stack(
@@ -2199,8 +2217,9 @@ class _ShopPurchasedSlot extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           border: Border.all(
-                            color: EndfieldColors.yellow
-                                .withValues(alpha: ringAlpha),
+                            color: EndfieldColors.yellow.withValues(
+                              alpha: ringAlpha,
+                            ),
                             width: 2.0 * s,
                           ),
                         ),
@@ -2606,217 +2625,230 @@ class _BlessingShopCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: isExtra ? EndfieldColors.dialDark : Colors.white,
-          border: Border(
-            left: BorderSide(
-              color: isLocked
-                  ? EndfieldColors.yellow
-                  : (isExtra ? EndfieldColors.yellow : archColor),
-              width: (isLocked || isExtra) ? 4.0 : 3.0,
-            ),
-            top: BorderSide(
-              color: isLocked
-                  ? EndfieldColors.yellow
-                  : (buyable ? EndfieldColors.ink : EndfieldColors.border),
-              width: isLocked ? 1.8 : 1.0,
-            ),
-            right: BorderSide(
-              color: isLocked
-                  ? EndfieldColors.yellow
-                  : (buyable ? EndfieldColors.ink : EndfieldColors.border),
-              width: isLocked ? 1.8 : 1.0,
-            ),
-            bottom: BorderSide(
-              color: isLocked
-                  ? EndfieldColors.yellow
-                  : (buyable ? EndfieldColors.ink : EndfieldColors.border),
-              width: isLocked ? 1.8 : 1.0,
-            ),
+        border: Border(
+          left: BorderSide(
+            color: isLocked
+                ? EndfieldColors.yellow
+                : (isExtra ? EndfieldColors.yellow : archColor),
+            width: (isLocked || isExtra) ? 4.0 : 3.0,
+          ),
+          top: BorderSide(
+            color: isLocked
+                ? EndfieldColors.yellow
+                : (buyable ? EndfieldColors.ink : EndfieldColors.border),
+            width: isLocked ? 1.8 : 1.0,
+          ),
+          right: BorderSide(
+            color: isLocked
+                ? EndfieldColors.yellow
+                : (buyable ? EndfieldColors.ink : EndfieldColors.border),
+            width: isLocked ? 1.8 : 1.0,
+          ),
+          bottom: BorderSide(
+            color: isLocked
+                ? EndfieldColors.yellow
+                : (buyable ? EndfieldColors.ink : EndfieldColors.border),
+            width: isLocked ? 1.8 : 1.0,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              color: isExtra
-                  ? const Color(0xFF0E1116)
-                  : EndfieldColors.dialDark,
-              padding: EdgeInsets.symmetric(
-                horizontal: 6 * s,
-                vertical: 3.5 * s,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.auto_awesome,
-                    size: 10.5 * s,
-                    color: isExtra ? EndfieldColors.yellow : Colors.white,
-                  ),
-                  SizedBox(width: 3 * s),
-                  Expanded(
-                    child: Text(
-                      isExtra ? '附加·不占格' : def.archetype.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 9 * s,
-                        fontWeight: FontWeight.w900,
-                        color: isExtra
-                            ? EndfieldColors.yellow
-                            : EndfieldColors.dialInk,
-                      ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: isExtra ? const Color(0xFF0E1116) : EndfieldColors.dialDark,
+            padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 3.5 * s),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome,
+                  size: 10.5 * s,
+                  color: isExtra ? EndfieldColors.yellow : Colors.white,
+                ),
+                SizedBox(width: 3 * s),
+                Expanded(
+                  child: Text(
+                    isExtra ? '附加·不占格' : def.archetype.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 9 * s,
+                      fontWeight: FontWeight.w900,
+                      color: isExtra
+                          ? EndfieldColors.yellow
+                          : EndfieldColors.dialInk,
                     ),
-                  ),
-                  if (!slot.purchased) ...[
-                    SizedBox(width: 3 * s),
-                    _ShopLockToggle(
-                      locked: slot.locked,
-                      scale: s,
-                      onTap: onToggleLock,
-                    ),
-                  ],
-                  if (discountActive && !slot.purchased) ...[
-                    SizedBox(width: 3 * s),
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 4 * s,
-                        vertical: 1 * s,
-                      ),
-                      color: EndfieldColors.yellow,
-                      child: Text(
-                        '折',
-                        style: TextStyle(
-                          fontSize: 8.5 * s,
-                          fontWeight: FontWeight.w900,
-                          color: EndfieldColors.ink,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                key: ValueKey('shop_blessing_body_${def.id.name}'),
-                onTap: onInspect,
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 6 * s),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          BlessingIconWidget(
-                            id: def.id,
-                            size: 30 * s,
-                            accentColor: EndfieldColors.archetypeColor(
-                              def.archetype,
-                            ),
-                            isExtra: isExtra,
-                          ),
-                          SizedBox(width: 7 * s),
-                          Expanded(
-                            child: Text(
-                              def.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13 * s,
-                                fontWeight: FontWeight.w900,
-                                color: isExtra
-                                    ? Colors.white
-                                    : EndfieldColors.ink,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 5 * s),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          child: Text(
-                            def.description,
-                            style: TextStyle(
-                              fontSize: 10.5 * s,
-                              color: isExtra
-                                  ? EndfieldColors.dialMuted
-                                  : EndfieldColors.textBody,
-                              height: 1.32,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
-              ),
+                if (!slot.purchased) ...[
+                  SizedBox(width: 3 * s),
+                  _ShopLockToggle(
+                    locked: slot.locked,
+                    scale: s,
+                    onTap: onToggleLock,
+                  ),
+                ],
+                if (discountActive && !slot.purchased) ...[
+                  SizedBox(width: 3 * s),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 4 * s,
+                      vertical: 1 * s,
+                    ),
+                    color: EndfieldColors.yellow,
+                    child: Text(
+                      '折',
+                      style: TextStyle(
+                        fontSize: 8.5 * s,
+                        fontWeight: FontWeight.w900,
+                        color: EndfieldColors.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(6 * s, 0, 6 * s, 6 * s),
-              child: GestureDetector(
-                onTap: buyable ? onBuy : null,
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 5 * s),
-                  alignment: Alignment.center,
-                  color: slot.purchased
-                      ? EndfieldColors.bgSubtle
-                      : (buyable
-                            ? EndfieldColors.yellow
-                            : EndfieldColors.bgSubtle),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (slot.purchased)
-                        Text(
-                          '---',
-                          style: TextStyle(
-                            fontSize: 11 * s,
-                            fontWeight: FontWeight.w800,
-                            color: EndfieldColors.textMuted,
+          ),
+          Expanded(
+            child: GestureDetector(
+              key: ValueKey('shop_blessing_body_${def.id.name}'),
+              onTap: onInspect,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(8 * s, 6 * s, 8 * s, 6 * s),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        BlessingIconWidget(
+                          id: def.id,
+                          size: 30 * s,
+                          accentColor: EndfieldColors.archetypeColor(
+                            def.archetype,
                           ),
-                        )
-                      else if (blockedByCap)
-                        Text(
-                          '槽位已满',
-                          style: TextStyle(
-                            fontSize: 11 * s,
-                            fontWeight: FontWeight.w800,
-                            color: EndfieldColors.magenta,
-                          ),
-                        )
-                      else ...[
-                        if (discountActive) ...[
-                          Text(
-                            '${slot.basePrice}',
-                            style: TextStyle(
-                              fontSize: 10 * s,
-                              decoration: TextDecoration.lineThrough,
-                              color: buyable
-                                  ? EndfieldColors.textSecondary
-                                  : EndfieldColors.textMuted,
-                            ),
-                          ),
-                          SizedBox(width: 4 * s),
-                        ],
-                        Text(
-                          '$price 金块',
-                          style: TextStyle(
-                            fontSize: 11.5 * s,
-                            fontWeight: FontWeight.w900,
-                            color: buyable
-                                ? EndfieldColors.ink
-                                : EndfieldColors.magenta,
+                          isExtra: isExtra,
+                        ),
+                        SizedBox(width: 7 * s),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                def.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13 * s,
+                                  fontWeight: FontWeight.w900,
+                                  color: isExtra
+                                      ? Colors.white
+                                      : EndfieldColors.ink,
+                                ),
+                              ),
+                              if (def.isExpanded) ...[
+                                SizedBox(height: 2 * s),
+                                ReverieBadge(
+                                  key: ValueKey(
+                                    'shop_blessing_reverie_${def.id.name}',
+                                  ),
+                                  fontSize: 8 * s,
+                                  horizontalPadding: 4 * s,
+                                  verticalPadding: 0.8 * s,
+                                  onDark: isExtra,
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
-                    ],
-                  ),
+                    ),
+                    SizedBox(height: 5 * s),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Text(
+                          def.description,
+                          style: TextStyle(
+                            fontSize: 10.5 * s,
+                            color: isExtra
+                                ? EndfieldColors.dialMuted
+                                : EndfieldColors.textBody,
+                            height: 1.32,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(6 * s, 0, 6 * s, 6 * s),
+            child: GestureDetector(
+              onTap: buyable ? onBuy : null,
+              child: Container(
+                padding: EdgeInsets.symmetric(vertical: 5 * s),
+                alignment: Alignment.center,
+                color: slot.purchased
+                    ? EndfieldColors.bgSubtle
+                    : (buyable
+                          ? EndfieldColors.yellow
+                          : EndfieldColors.bgSubtle),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (slot.purchased)
+                      Text(
+                        '---',
+                        style: TextStyle(
+                          fontSize: 11 * s,
+                          fontWeight: FontWeight.w800,
+                          color: EndfieldColors.textMuted,
+                        ),
+                      )
+                    else if (blockedByCap)
+                      Text(
+                        '槽位已满',
+                        style: TextStyle(
+                          fontSize: 11 * s,
+                          fontWeight: FontWeight.w800,
+                          color: EndfieldColors.magenta,
+                        ),
+                      )
+                    else ...[
+                      if (discountActive) ...[
+                        Text(
+                          '${slot.basePrice}',
+                          style: TextStyle(
+                            fontSize: 10 * s,
+                            decoration: TextDecoration.lineThrough,
+                            color: buyable
+                                ? EndfieldColors.textSecondary
+                                : EndfieldColors.textMuted,
+                          ),
+                        ),
+                        SizedBox(width: 4 * s),
+                      ],
+                      Text(
+                        '$price 金块',
+                        style: TextStyle(
+                          fontSize: 11.5 * s,
+                          fontWeight: FontWeight.w900,
+                          color: buyable
+                              ? EndfieldColors.ink
+                              : EndfieldColors.magenta,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2870,17 +2902,10 @@ class _PackShopCard extends StatelessWidget {
         children: [
           Container(
             color: bandColor,
-            padding: EdgeInsets.symmetric(
-              horizontal: 6 * s,
-              vertical: 3.5 * s,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: 6 * s, vertical: 3.5 * s),
             child: Row(
               children: [
-                YhDiagonalStripes(
-                  width: 10 * s,
-                  height: 8 * s,
-                  color: bandInk,
-                ),
+                YhDiagonalStripes(width: 10 * s, height: 8 * s, color: bandInk),
                 SizedBox(width: 4 * s),
                 Expanded(
                   child: Text(
