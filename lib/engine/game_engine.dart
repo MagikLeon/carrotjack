@@ -941,7 +941,15 @@ class GameEngine {
       final keptLocked = shop.slots
           .where((s) => s.locked && !s.purchased)
           .toList(growable: false);
-      p = p.copyWith(shopState: shop, lockedShopSlots: keptLocked);
+      final nextSeenCounts = _recordNewlyGeneratedShopBlessings(
+        p.shopSeenBlessingCounts,
+        shop,
+      );
+      p = p.copyWith(
+        shopState: shop,
+        lockedShopSlots: keptLocked,
+        shopSeenBlessingCounts: nextSeenCounts,
+      );
       players[i] = p;
     }
 
@@ -1172,6 +1180,14 @@ class GameEngine {
     final keptLocked = shop.slots
         .where((s) => s.locked && !s.purchased)
         .toList(growable: false);
+    final excludeOnRefresh = {
+      for (final s in shop.slots)
+        if (!s.locked &&
+            !s.purchased &&
+            s.kind == ShopItemKind.blessing &&
+            s.blessingId != null)
+          s.blessingId!,
+    };
     final newShop = ShopGenerator.generateShop(
       player: p,
       roundNumber: _state.roundNumber,
@@ -1180,6 +1196,11 @@ class GameEngine {
       preserveDiscountActive: shop.blessingDiscountActive,
       refreshesDone: shop.refreshesDone + 1,
       lockedSlots: keptLocked,
+      excludeOnRefresh: excludeOnRefresh,
+    );
+    final nextSeenCounts = _recordNewlyGeneratedShopBlessings(
+      p.shopSeenBlessingCounts,
+      newShop,
     );
 
     final players = [..._state.players];
@@ -1188,6 +1209,7 @@ class GameEngine {
       lockedShopSlots: newShop.slots
           .where((s) => s.locked && !s.purchased)
           .toList(growable: false),
+      shopSeenBlessingCounts: nextSeenCounts,
     );
     _state = _state.copyWith(
       players: players,
@@ -1196,6 +1218,24 @@ class GameEngine {
         '[R${_state.roundNumber}·商店] ${p.name} 刷新商店（-$cost金，剩${p.gold}金）',
       ],
     );
+  }
+
+  Map<BlessingId, int> _recordNewlyGeneratedShopBlessings(
+    Map<BlessingId, int> current,
+    ShopState shop,
+  ) {
+    Map<BlessingId, int>? next;
+    for (final slot in shop.slots) {
+      if (slot.locked ||
+          slot.kind != ShopItemKind.blessing ||
+          slot.blessingId == null) {
+        continue;
+      }
+      next ??= Map<BlessingId, int>.from(current);
+      final id = slot.blessingId!;
+      next[id] = (next[id] ?? 0) + 1;
+    }
+    return next == null ? current : Map<BlessingId, int>.unmodifiable(next);
   }
 
   void _handleResolveBlessingSuit(String playerId, CardSuit suit) {

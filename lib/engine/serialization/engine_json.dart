@@ -46,6 +46,15 @@ abstract final class EngineJson {
     return Map<String, dynamic>.from(raw! as Map);
   }
 
+  static Map<BlessingId, int> _blessingCountMap(Object? raw) {
+    if (raw is! Map || raw.isEmpty) return const {};
+    return Map<BlessingId, int>.unmodifiable({
+      for (final entry in raw.entries)
+        _enumByName(BlessingId.values, entry.key, 'shopSeenBlessingCounts'):
+            (entry.value as num).toInt(),
+    });
+  }
+
   // ===========================================================================
   // GameBalanceConfig
   // ===========================================================================
@@ -347,6 +356,11 @@ abstract final class EngineJson {
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
     if (p.shopState != null) 'shopState': shopStateToJson(p.shopState!),
     'lockedShopSlots': [for (final s in p.lockedShopSlots) shopSlotToJson(s)],
+    if (p.shopSeenBlessingCounts.isNotEmpty)
+      'shopSeenBlessingCounts': {
+        for (final entry in p.shopSeenBlessingCounts.entries)
+          entry.key.name: entry.value,
+      },
     'pendingInteractions': [
       for (final i in p.pendingInteractions) pendingInteractionToJson(i),
     ],
@@ -418,6 +432,7 @@ abstract final class EngineJson {
         (e) => shopSlotFromJson(_map(e)),
       ),
     ),
+    shopSeenBlessingCounts: _blessingCountMap(m['shopSeenBlessingCounts']),
     pendingInteractions: List<PendingInteraction>.unmodifiable(
       (m['pendingInteractions'] as List? ?? const []).map(
         (e) => pendingInteractionFromJson(_map(e)),

@@ -1142,6 +1142,572 @@ void main() {
       expect(humanB.shopState!.slots[0].purchased, isFalse);
     });
 
+    test('Manual shop refresh excludes prior unlocked normal blessings and safely falls back when candidates run out', () {
+      // 1. Engine-level repeated manual refreshes never repeat previous unlocked normal blessings
+      final engine = GameEngine(
+        config: const GameBalanceConfig(initialGold: 60),
+        seed: 505,
+      );
+      var s = engine.state;
+      int guard = 0;
+      while (s.phase != GamePhase.shop && guard < 120) {
+        guard++;
+        if (s.phase == GamePhase.resolvingStep) {
+          s = engine.dispatch(const AdvanceStepRevealAction());
+        } else if (s.phase == GamePhase.stepDecision) {
+          for (final p in s.alivePlayers) {
+            if (!p.stood && !p.busted && p.stepDecision == StepDecision.none) {
+              s = engine.dispatch(StandAction(playerId: p.id));
+            }
+          }
+        } else if (s.phase == GamePhase.settlingEffects) {
+          s = engine.dispatch(const AdvanceSettlementStepAction());
+        } else if (s.phase == GamePhase.roundSettlement) {
+          s = engine.dispatch(
+            const ProceedFromSettlementAction(playerId: 'human'),
+          );
+        } else {
+          break;
+        }
+      }
+      expect(s.phase, GamePhase.shop);
+
+      for (int r = 0; r < 15; r++) {
+        final prevUnlocked = {
+          for (final slot in s.playerById('human').shopState!.slots)
+            if (!slot.locked &&
+                !slot.purchased &&
+                slot.kind == ShopItemKind.blessing &&
+                slot.blessingId != null)
+              slot.blessingId!,
+        };
+        expect(prevUnlocked.length, 3);
+
+        s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+        final nextUnlocked = {
+          for (final slot in s.playerById('human').shopState!.slots)
+            if (!slot.locked &&
+                !slot.purchased &&
+                slot.kind == ShopItemKind.blessing &&
+                slot.blessingId != null)
+              slot.blessingId!,
+        };
+        expect(nextUnlocked.length, 3);
+        expect(nextUnlocked.intersection(prevUnlocked), isEmpty);
+      }
+
+      // 2. Fallback when remaining unowned normal pool is smaller than slot count or fully excluded
+      const highCapConfig = GameBalanceConfig(maxNormalBlessings: 55);
+      final allClassicNormals = BlessingCatalog.normalBlessingsFor(
+        CardPoolMode.classic,
+      );
+      final keptTwo = allClassicNormals.sublist(0, 2);
+      final ownedRest = allClassicNormals
+          .sublist(2)
+          .map((b) => OwnedBlessing(id: b.id))
+          .toList();
+      final scarcePlayer = PlayerState(
+        id: 'human',
+        name: 'Scarce',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: const [],
+        blessings: ownedRest,
+      );
+      final rng = Random(77);
+
+      // Partial exclusion: non-excluded card appears first, then safely falls back to excluded card
+      final partialShop = ShopGenerator.generateShop(
+        player: scarcePlayer,
+        roundNumber: 1,
+        config: highCapConfig,
+        rng: rng,
+        excludeOnRefresh: {keptTwo[0].id},
+      );
+      expect(partialShop.slots[0].blessingId, keptTwo[1].id);
+      expect(partialShop.slots[1].blessingId, keptTwo[0].id);
+      expect(partialShop.slots[2].kind, isNot(ShopItemKind.blessing));
+
+      // Full exclusion: safely falls back to all remaining candidates without throwing
+      final fullExcludeShop = ShopGenerator.generateShop(
+        player: scarcePlayer,
+        roundNumber: 1,
+        config: highCapConfig,
+        rng: rng,
+        excludeOnRefresh: {keptTwo[0].id, keptTwo[1].id},
+      );
+      final rolledIds = fullExcludeShop.slots
+          .where((sl) => sl.kind == ShopItemKind.blessing)
+          .map((sl) => sl.blessingId!)
+          .toSet();
+      expect(rolledIds, {keptTwo[0].id, keptTwo[1].id});
+
+      // Single-archetype exhaustion: Step 1 skips archetype whose only card is excluded
+      // while another archetype still has non-excluded cards, then falls back on slot 3.
+      final oneSeven = BlessingCatalog.byId(BlessingId.qiDeJieFang);
+      final twoRoyals = [
+        BlessingCatalog.byId(BlessingId.baoJun),
+        BlessingCatalog.byId(BlessingId.lieWang),
+      ];
+      final keepSet = {oneSeven.id, twoRoyals[0].id, twoRoyals[1].id};
+      final archExhaustPlayer = scarcePlayer.copyWith(
+        blessings: allClassicNormals
+            .where((b) => !keepSet.contains(b.id))
+            .map((b) => OwnedBlessing(id: b.id))
+            .toList(),
+      );
+      for (int trial = 0; trial < 20; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: archExhaustPlayer,
+          roundNumber: 1,
+          config: highCapConfig,
+          rng: rng,
+          excludeOnRefresh: {oneSeven.id},
+        );
+        expect(
+          {shop.slots[0].blessingId, shop.slots[1].blessingId},
+          {twoRoyals[0].id, twoRoyals[1].id},
+        );
+        expect(shop.slots[2].blessingId, oneSeven.id);
+      }
+    });
+
+    test('Locked shop blessings do not double-count shopSeenBlessingCounts across refreshes or rounds', () {
+      final engine = GameEngine(
+        config: const GameBalanceConfig(initialGold: 40),
+        seed: 321,
+      );
+      var s = engine.state;
+
+      void advanceToShop() {
+        int guard = 0;
+        while (s.phase != GamePhase.shop && guard < 120) {
+          guard++;
+          if (s.phase == GamePhase.resolvingStep) {
+            s = engine.dispatch(const AdvanceStepRevealAction());
+          } else if (s.phase == GamePhase.stepDecision) {
+            for (final p in s.alivePlayers) {
+              if (!p.stood &&
+                  !p.busted &&
+                  p.stepDecision == StepDecision.none) {
+                s = engine.dispatch(StandAction(playerId: p.id));
+              }
+            }
+          } else if (s.phase == GamePhase.settlingEffects) {
+            s = engine.dispatch(const AdvanceSettlementStepAction());
+          } else if (s.phase == GamePhase.roundSettlement) {
+            s = engine.dispatch(
+              const ProceedFromSettlementAction(playerId: 'human'),
+            );
+          } else {
+            break;
+          }
+        }
+      }
+
+      int totalSeen(PlayerState p) =>
+          p.shopSeenBlessingCounts.values.fold(0, (a, b) => a + b);
+
+      // Enter Round 1 shop: 3 newly generated normal blessings -> each recorded once
+      advanceToShop();
+      expect(s.phase, GamePhase.shop);
+      var human = s.playerById('human');
+      final round1Slots = human.shopState!.slots;
+      expect(round1Slots.length, 3);
+      expect(totalSeen(human), 3);
+      for (final slot in round1Slots) {
+        expect(human.shopSeenBlessingCounts[slot.blessingId!], 1);
+      }
+
+      // Lock slot 0 and refresh twice in Round 1
+      final lockedId = round1Slots[0].blessingId!;
+      s = engine.dispatch(
+        const ShopToggleLockAction(playerId: 'human', slotIndex: 0),
+      );
+      for (int refreshIdx = 0; refreshIdx < 2; refreshIdx++) {
+        final beforeCounts = Map<BlessingId, int>.from(
+          s.playerById('human').shopSeenBlessingCounts,
+        );
+        final beforeSum = totalSeen(s.playerById('human'));
+
+        s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+        human = s.playerById('human');
+
+        expect(human.shopState!.slots[0].locked, isTrue);
+        expect(human.shopState!.slots[0].blessingId, lockedId);
+        // Locked blessing must NOT increment on refresh
+        expect(human.shopSeenBlessingCounts[lockedId], 1);
+        // Only the 2 newly generated unlocked blessings increment
+        expect(totalSeen(human), beforeSum + 2);
+        for (int i = 1; i < human.shopState!.slots.length; i++) {
+          final id = human.shopState!.slots[i].blessingId!;
+          expect(human.shopSeenBlessingCounts[id], (beforeCounts[id] ?? 0) + 1);
+        }
+      }
+
+      // Advance to Round 2 shop while slot 0 remains locked
+      final sumBeforeRound2 = totalSeen(s.playerById('human'));
+      final countsBeforeRound2 = Map<BlessingId, int>.from(
+        s.playerById('human').shopSeenBlessingCounts,
+      );
+      for (final p in s.alivePlayers) {
+        s = engine.dispatch(ShopReadyAction(playerId: p.id));
+      }
+      expect(s.roundNumber, 2);
+      advanceToShop();
+      expect(s.phase, GamePhase.shop);
+
+      human = s.playerById('human');
+      expect(human.shopState!.slots[0].locked, isTrue);
+      expect(human.shopState!.slots[0].blessingId, lockedId);
+      // Locked blessing carried across rounds must STILL stay at 1
+      expect(human.shopSeenBlessingCounts[lockedId], 1);
+
+      final newlyGeneratedRound2Blessings = human.shopState!.slots
+          .where(
+            (sl) =>
+                !sl.locked &&
+                sl.kind == ShopItemKind.blessing &&
+                sl.blessingId != null,
+          )
+          .map((sl) => sl.blessingId!)
+          .toList();
+      expect(
+        totalSeen(human),
+        sumBeforeRound2 + newlyGeneratedRound2Blessings.length,
+      );
+      for (final id in newlyGeneratedRound2Blessings) {
+        expect(
+          human.shopSeenBlessingCounts[id],
+          (countsBeforeRound2[id] ?? 0) + 1,
+        );
+      }
+    });
+
+    test('Two-step normal sampling conserves Step 1 archetype probability, applies 0.15x intra-archetype decay, and auto-resets once all seen', () {
+      // Player owns 2 classic seven blessings -> 4 seven blessings remain (each weight 3.0 -> sum 12.0),
+      // 45 non-seven blessings remain (each weight 1.0 -> sum 45.0), total = 57.0.
+      // Expected slot-0 seven probability = 12 / 57 ≈ 0.2105.
+      const remainingSevens = [
+        BlessingId.qiDeZhiZhuo,
+        BlessingId.qiDeZengWu,
+        BlessingId.qiDeWanGe,
+        BlessingId.qiDePengZhang,
+      ];
+      const baseSevenPlayer = PlayerState(
+        id: 'human',
+        name: 'SevenBuilder',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeYinLi),
+        ],
+      );
+
+      Map<BlessingId, int> sampleSlot0({
+        required PlayerState player,
+        Set<BlessingId> excludeOnRefresh = const {},
+        int trials = 6000,
+        int seed = 2029,
+      }) {
+        final rng = Random(seed);
+        final hits = <BlessingId, int>{};
+        for (int i = 0; i < trials; i++) {
+          final shop = ShopGenerator.generateShop(
+            player: player,
+            roundNumber: 1,
+            config: GameBalanceConfig.standard,
+            rng: rng,
+            excludeOnRefresh: excludeOnRefresh,
+          );
+          final id = shop.slots.first.blessingId!;
+          hits[id] = (hits[id] ?? 0) + 1;
+        }
+        return hits;
+      }
+
+      const expectedSevenRate = 12.0 / 57.0;
+      const trials = 6000;
+
+      // 1. Seen counts skew intra-archetype weights by 0.15x while keeping Step 1 seven rate invariant
+      final skewedPlayer = baseSevenPlayer.copyWith(
+        shopSeenBlessingCounts: const {
+          BlessingId.qiDeZhiZhuo: 1,
+          BlessingId.qiDeZengWu: 1,
+          BlessingId.qiDeWanGe: 1,
+        },
+      );
+      final skewedHits = sampleSlot0(player: skewedPlayer, seed: 2030);
+      final skewedSevenTotal = remainingSevens.fold<int>(
+        0,
+        (sum, id) => sum + (skewedHits[id] ?? 0),
+      );
+      expect(skewedSevenTotal / trials, closeTo(expectedSevenRate, 0.02));
+
+      // Within seven: unseen qiDePengZhang weight = 1.0, each of 3 seen=1 cards = 0.15 -> 1.0 / 1.45 ≈ 68.97%
+      final unseenHits = skewedHits[BlessingId.qiDePengZhang] ?? 0;
+      final avgSeenHits =
+          ((skewedHits[BlessingId.qiDeZhiZhuo] ?? 0) +
+              (skewedHits[BlessingId.qiDeZengWu] ?? 0) +
+              (skewedHits[BlessingId.qiDeWanGe] ?? 0)) /
+          3.0;
+      expect(
+        unseenHits / skewedSevenTotal,
+        closeTo(1.0 / (1.0 + 3 * kIntraArchetypeSeenWeightDecay), 0.035),
+      );
+      expect(
+        unseenHits / avgSeenHits,
+        closeTo(1.0 / kIntraArchetypeSeenWeightDecay, 1.5),
+      );
+
+      // 2. Refresh exclusion removes excluded cards from Step 2 WITHOUT weakening Step 1 seven rate
+      final excludedHits = sampleSlot0(
+        player: baseSevenPlayer,
+        excludeOnRefresh: const {BlessingId.qiDeZhiZhuo, BlessingId.qiDeZengWu},
+        seed: 2031,
+      );
+      expect(excludedHits[BlessingId.qiDeZhiZhuo] ?? 0, 0);
+      expect(excludedHits[BlessingId.qiDeZengWu] ?? 0, 0);
+      final excludedSevenTotal = remainingSevens.fold<int>(
+        0,
+        (sum, id) => sum + (excludedHits[id] ?? 0),
+      );
+      expect(excludedSevenTotal / trials, closeTo(expectedSevenRate, 0.02));
+
+      // 3. Auto-reset: once all 4 remaining seven blessings have been seen equally, delta == 0 -> uniform 25% each
+      final allSeenPlayer = baseSevenPlayer.copyWith(
+        shopSeenBlessingCounts: const {
+          BlessingId.qiDeZhiZhuo: 2,
+          BlessingId.qiDeZengWu: 2,
+          BlessingId.qiDeWanGe: 2,
+          BlessingId.qiDePengZhang: 2,
+        },
+      );
+      final allSeenHits = sampleSlot0(player: allSeenPlayer, seed: 2032);
+      final allSeenSevenTotal = remainingSevens.fold<int>(
+        0,
+        (sum, id) => sum + (allSeenHits[id] ?? 0),
+      );
+      expect(allSeenSevenTotal / trials, closeTo(expectedSevenRate, 0.02));
+      for (final id in remainingSevens) {
+        expect((allSeenHits[id] ?? 0) / allSeenSevenTotal, closeTo(0.25, 0.04));
+      }
+    });
+
+    test('Full-cap extra blessing pool applies refresh exclusion with safe fallback and 0.15x seen decay', () {
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      const fullTwoSevenPlayer = PlayerState(
+        id: 'human',
+        name: 'ExtraTester',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.qiDeGongMing),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+        ],
+      );
+      final rng = Random(2040);
+
+      // 1. Refresh exclusion prevents repeating excluded extra blessings
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: fullTwoSevenPlayer,
+          roundNumber: 5,
+          config: reverieConfig,
+          rng: rng,
+          excludeOnRefresh: const {BlessingId.caiJun, BlessingId.qiDeJianYue},
+        );
+        final extraSlot = shop.slots.firstWhere(
+          (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+        );
+        expect(extraSlot.blessingId, isNot(BlessingId.caiJun));
+        expect(extraSlot.blessingId, isNot(BlessingId.qiDeJianYue));
+      }
+
+      // 2. Fallback when the only remaining unowned extra blessing is in excludeOnRefresh
+      final oneExtraLeftPlayer = fullTwoSevenPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.duoCheng),
+          OwnedBlessing(id: BlessingId.caiJun),
+          OwnedBlessing(id: BlessingId.mingJie),
+          OwnedBlessing(id: BlessingId.guZhuYiZhi),
+        ],
+      );
+      final fallbackExtraShop = ShopGenerator.generateShop(
+        player: oneExtraLeftPlayer,
+        roundNumber: 5,
+        config: GameBalanceConfig.standard,
+        rng: rng,
+        excludeOnRefresh: const {BlessingId.xiaoFeiZhuYi},
+      );
+      final fallbackExtraSlot = fallbackExtraShop.slots.firstWhere(
+        (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+      );
+      expect(fallbackExtraSlot.blessingId, BlessingId.xiaoFeiZhuYi);
+
+      // 3. Soft 0.15x decay on seen extra blessings (preserving awakening 2.0x base weight)
+      // Weights: qiDeJianYue = 2.0 * 0.15 = 0.30, caiJun = 1.0 * 0.15 = 0.15,
+      //          mingJie / guZhuYiZhi / xiaoFeiZhuYi = 1.0 each => total = 3.45.
+      final seenExtraPlayer = fullTwoSevenPlayer.copyWith(
+        shopSeenBlessingCounts: const {
+          BlessingId.qiDeJianYue: 1,
+          BlessingId.caiJun: 1,
+        },
+      );
+      const trials = 6000;
+      final counts = <BlessingId, int>{};
+      for (int trial = 0; trial < trials; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: seenExtraPlayer,
+          roundNumber: 5,
+          config: reverieConfig,
+          rng: rng,
+        );
+        final id = shop.slots
+            .firstWhere(
+              (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+            )
+            .blessingId!;
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+      const totalWeight =
+          2.0 * kIntraArchetypeSeenWeightDecay +
+          1.0 * kIntraArchetypeSeenWeightDecay +
+          3.0;
+      expect(
+        (counts[BlessingId.qiDeJianYue] ?? 0) / trials,
+        closeTo((2.0 * kIntraArchetypeSeenWeightDecay) / totalWeight, 0.02),
+      );
+      expect(
+        (counts[BlessingId.caiJun] ?? 0) / trials,
+        closeTo(kIntraArchetypeSeenWeightDecay / totalWeight, 0.015),
+      );
+      final unseenGenericCount =
+          (counts[BlessingId.mingJie] ?? 0) +
+          (counts[BlessingId.guZhuYiZhi] ?? 0) +
+          (counts[BlessingId.xiaoFeiZhuYi] ?? 0);
+      expect(unseenGenericCount / trials, closeTo(3.0 / totalWeight, 0.02));
+
+      // 4. Auto-reset when all eligible extra blessings have been seen equally
+      final allSeenExtraPlayer = fullTwoSevenPlayer.copyWith(
+        shopSeenBlessingCounts: const {
+          BlessingId.caiJun: 2,
+          BlessingId.mingJie: 2,
+          BlessingId.guZhuYiZhi: 2,
+          BlessingId.xiaoFeiZhuYi: 2,
+          BlessingId.qiDeJianYue: 2,
+        },
+      );
+      int resetAwakeningHits = 0;
+      for (int trial = 0; trial < trials; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: allSeenExtraPlayer,
+          roundNumber: 5,
+          config: reverieConfig,
+          rng: rng,
+        );
+        final id = shop.slots
+            .firstWhere(
+              (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+            )
+            .blessingId!;
+        if (id == BlessingId.qiDeJianYue) resetAwakeningHits++;
+      }
+      expect(resetAwakeningHits / trials, closeTo(2.0 / 6.0, 0.025));
+
+      // 5. Engine-level refresh at 4/4 excludes previous unlocked extra blessing and tracks seen count
+      final engine = GameEngine.fromState(
+        GameState(
+          config: reverieConfig,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 5,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.shop,
+          players: [
+            fullTwoSevenPlayer.copyWith(
+              shopState: const ShopState(
+                slots: [
+                  ShopSlot(
+                    slotIndex: 0,
+                    kind: ShopItemKind.blessing,
+                    basePrice: 10,
+                    purchased: false,
+                    blessingId: BlessingId.caiJun,
+                    isExtraBlessing: true,
+                  ),
+                ],
+                blessingDiscountActive: false,
+                refreshesDone: 0,
+                ready: false,
+              ),
+              shopSeenBlessingCounts: const {BlessingId.caiJun: 1},
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: 'AI1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: 'AI2',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: 'AI3',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 10,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        ),
+        seed: 2041,
+      );
+      final afterRefresh = engine.dispatch(
+        const ShopRefreshAction(playerId: 'human'),
+      );
+      final refreshedHuman = afterRefresh.playerById('human');
+      final refreshedExtraId = refreshedHuman.shopState!.slots
+          .firstWhere(
+            (s) => s.kind == ShopItemKind.blessing && s.isExtraBlessing,
+          )
+          .blessingId!;
+      expect(refreshedExtraId, isNot(BlessingId.caiJun));
+      expect(refreshedHuman.shopSeenBlessingCounts[BlessingId.caiJun], 1);
+      expect(refreshedHuman.shopSeenBlessingCounts[refreshedExtraId], 1);
+    });
+
     test('Raw bust probability calculates exact percentage from drawPile without blessings', () {
       const hand = [
         PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.three),

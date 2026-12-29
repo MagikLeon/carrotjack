@@ -16,6 +16,8 @@ import '../models/shop_model.dart';
 /// 4. Public round state — including [PlayerState.sevenTransgressionCount] — is
 ///    preserved verbatim for all viewers so opponent clients evaluate visible
 ///    hands (e.g. 4–5 sevens locked at 21) consistently with the server.
+/// 5. [PlayerState.shopSeenBlessingCounts] is internal anti-repeat sampling
+///    state and is always cleared on projected snapshots for every seat.
 abstract final class StateProjector {
   static int _compareCardsDeterministically(PlayingCard a, PlayingCard b) {
     final suitCmp = a.suit.index.compareTo(b.suit.index);
@@ -57,6 +59,7 @@ abstract final class StateProjector {
         topDrawEnchantment: topEnch,
         clearTopDrawEnchantment: topEnch == null,
         drawPileProjected: true,
+        shopSeenBlessingCounts: const {},
       );
     }
 
@@ -86,6 +89,7 @@ abstract final class StateProjector {
       shopState: projectedShop,
       clearShopState: projectedShop == null,
       lockedShopSlots: const [],
+      shopSeenBlessingCounts: const {},
       pendingInteractions: const [],
     );
   }

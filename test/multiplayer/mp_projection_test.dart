@@ -228,7 +228,13 @@ void main() {
       );
 
       final richPlayers = [...engine.state.players];
-      richPlayers[1] = richPlayers[1].copyWith(sevenTransgressionCount: 2);
+      richPlayers[1] = richPlayers[1].copyWith(
+        sevenTransgressionCount: 2,
+        shopSeenBlessingCounts: const {
+          BlessingId.baoJun: 3,
+          BlessingId.qiDeJieFang: 1,
+        },
+      );
       final richState = engine.state.copyWith(
         players: richPlayers,
         lastDispatchEvents: [sampleEvent],
@@ -257,18 +263,29 @@ void main() {
       expect(restored.config.cardPoolMode, CardPoolMode.reverie);
       expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
       expect(restored.players[1].sevenTransgressionCount, 2);
+      expect(restored.players[1].shopSeenBlessingCounts, const {
+        BlessingId.baoJun: 3,
+        BlessingId.qiDeJieFang: 1,
+      });
       expect(
         restored.activePlaybackEvent?.discardedCard?.numberValueOverride,
         1,
       );
       expect(restored.players[0].shopState?.slots.first.locked, isTrue);
 
-      // Missing sevenTransgressionCount defaults cleanly to 0
+      // Missing sevenTransgressionCount & shopSeenBlessingCounts default cleanly (v2 backwards-compatible)
       final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
-        ..remove('sevenTransgressionCount');
+        ..remove('sevenTransgressionCount')
+        ..remove('shopSeenBlessingCounts');
+      final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
+      expect(decodedLegacy.sevenTransgressionCount, 0);
+      expect(decodedLegacy.shopSeenBlessingCounts, isEmpty);
+
+      // Empty shopSeenBlessingCounts is omitted from wire JSON
       expect(
-        EngineJson.playerFromJson(legacyPlayerJson).sevenTransgressionCount,
-        0,
+        EngineJson.playerToJson(decodedLegacy)
+            .containsKey('shopSeenBlessingCounts'),
+        isFalse,
       );
     });
 
@@ -366,6 +383,10 @@ void main() {
               blessingId: BlessingId.baoJun,
             ),
           ],
+          shopSeenBlessingCounts: const {
+            BlessingId.baoJun: 2,
+            BlessingId.zhongHun: 1,
+          },
           pendingInteractions: [
             PendingInteraction(
               id: 'i_self',
@@ -412,6 +433,7 @@ void main() {
               cardPackType: CardPackType.small,
             ),
           ],
+          shopSeenBlessingCounts: const {BlessingId.qiDeJieFang: 4},
           pendingInteractions: [
             PendingInteraction(
               id: 'i_opp',
@@ -485,6 +507,18 @@ void main() {
       expect(opp.sevenTransgressionCount, 2);
       expect(self.drawPileProjected, isTrue);
       expect(opp.drawPileProjected, isTrue);
+
+      // 5. shopSeenBlessingCounts is cleared for every seat (self & opponents) and omitted from wire JSON
+      expect(self.shopSeenBlessingCounts, isEmpty);
+      expect(opp.shopSeenBlessingCounts, isEmpty);
+      expect(
+        EngineJson.playerToJson(self).containsKey('shopSeenBlessingCounts'),
+        isFalse,
+      );
+      expect(
+        EngineJson.playerToJson(opp).containsKey('shopSeenBlessingCounts'),
+        isFalse,
+      );
     });
 
     test('Unenchanted real top card does not leak sorted-first enchantment after projection and JSON round-trip', () {

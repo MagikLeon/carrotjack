@@ -7,6 +7,11 @@ import '../models/card_model.dart';
 import '../models/player_model.dart';
 import '../models/shop_model.dart';
 
+/// Per-seen-count soft weight decay applied within an archetype (and across
+/// extra-blessing candidates) so previously skipped shop blessings give way to
+/// unseen ones without altering macro archetype appearance probabilities.
+const double kIntraArchetypeSeenWeightDecay = 0.15;
+
 class ShopGenerator {
   ShopGenerator._();
 
@@ -53,8 +58,12 @@ class ShopGenerator {
   ///   1 unowned slotless extra blessing (slot 0) via weighted sampling without replacement
   ///   (`config.awakeningExtraWeightMultiplier` for eligible archetype-awakening extras vs 1.0),
   ///   and fills remaining slots with packs/changes.
-  /// - Unowned normal blessings use weighted sampling without replacement so archetypes
-  ///   already owned by [player] receive configurable weight boosts from [config].
+  /// - Unowned normal blessings use two-step weighted sampling without
+  ///   replacement: Step 1 picks an archetype preserving total configured
+  ///   archetype weights across the base pool (preferring archetypes with cards
+  ///   outside [excludeOnRefresh]); Step 2 picks within the archetype while
+  ///   excluding [excludeOnRefresh] when possible and decaying previously seen
+  ///   blessings by `pow(kIntraArchetypeSeenWeightDecay, seen - minSeen)`.
   /// - Any valid [lockedSlots] stay in place at their `slotIndex`, are excluded from
   ///   rerolled blessing pools (zero duplicates), do NOT count as owned archetypes, and
   ///   count toward the extra blessing limit. Locked blessing slots outside the active
@@ -68,6 +77,7 @@ class ShopGenerator {
     bool? preserveDiscountActive,
     int refreshesDone = 0,
     List<ShopSlot> lockedSlots = const [],
+    Set<BlessingId> excludeOnRefresh = const {},
   }) {
     final discountActive =
         preserveDiscountActive ??
@@ -191,6 +201,8 @@ class ShopGenerator {
         final def = _takeWeightedExtraBlessing(
           pool: availableExtras,
           config: config,
+          seenCounts: player.shopSeenBlessingCounts,
+          excludeOnRefresh: excludeOnRefresh,
           rng: rng,
         );
         addedExtras++;
@@ -214,6 +226,8 @@ class ShopGenerator {
           pool: availableNormals,
           ownedArchetypeCounts: ownedNormalArchetypeCounts,
           config: config,
+          seenCounts: player.shopSeenBlessingCounts,
+          excludeOnRefresh: excludeOnRefresh,
           rng: rng,
         );
         availableNormals.removeWhere((b) => hasMutualExclusion(b.id, [def.id]));
@@ -269,69 +283,159 @@ class ShopGenerator {
 
   /// Draws and removes one extra blessing from [pool] using weighted sampling
   /// without replacement (`config.awakeningExtraWeightMultiplier` for awakening
-  /// extras vs baseline `1.0` for generic extras).
+  /// extras vs baseline `1.0` for generic extras), preferring cards outside
+  /// [excludeOnRefresh] and scaling weights by
+  /// `pow(kIntraArchetypeSeenWeightDecay, seen - minSeen)`.
   static BlessingDef _takeWeightedExtraBlessing({
     required List<BlessingDef> pool,
     required GameBalanceConfig config,
+    required Map<BlessingId, int> seenCounts,
+    required Set<BlessingId> excludeOnRefresh,
     required Random rng,
   }) {
-    double totalWeight = 0.0;
-    final weights = List<double>.filled(pool.length, 1.0);
-    for (int i = 0; i < pool.length; i++) {
-      final rawWeight = pool[i].isAwakeningExtra
-          ? config.awakeningExtraWeightMultiplier
-          : 1.0;
-      final w = rawWeight > 0 ? rawWeight : 1.0;
-      weights[i] = w;
-      totalWeight += w;
-    }
+    final nonExcluded = excludeOnRefresh.isEmpty
+        ? pool
+        : pool
+              .where((b) => !excludeOnRefresh.contains(b.id))
+              .toList(growable: false);
+    final candidates = nonExcluded.isNotEmpty ? nonExcluded : pool;
 
-    if (totalWeight <= 0) {
-      return pool.removeAt(rng.nextInt(pool.length));
-    }
-
-    var roll = rng.nextDouble() * totalWeight;
-    for (int i = 0; i < pool.length; i++) {
-      roll -= weights[i];
-      if (roll < 0) {
-        return pool.removeAt(i);
-      }
-    }
-    return pool.removeLast();
+    final picked = _pickWithSeenDecay(
+      candidates: candidates,
+      seenCounts: seenCounts,
+      baseWeightFor: (b) =>
+          b.isAwakeningExtra ? config.awakeningExtraWeightMultiplier : 1.0,
+      rng: rng,
+    );
+    pool.removeWhere((b) => b.id == picked.id);
+    return picked;
   }
 
-  /// Draws and removes one normal blessing from [pool] using weighted sampling
-  /// without replacement based on [ownedArchetypeCounts] and [config].
+  /// Draws and removes one normal blessing from [pool] using two-step
+  /// anti-repeat weighted sampling without replacement:
+  /// 1. Group [pool] by archetype. If any archetype has at least one card
+  ///    outside [excludeOnRefresh], sample only among those archetypes;
+  ///    otherwise fall back to all archetypes present in [pool]. Each eligible
+  ///    archetype's weight is the sum of configured archetype preference weights
+  ///    across ALL of its cards in [pool] (base-pool conservation).
+  /// 2. Inside the chosen archetype, prefer cards outside [excludeOnRefresh]
+  ///    (falling back to all cards of that archetype in [pool]) and weight each
+  ///    by `pow(kIntraArchetypeSeenWeightDecay, seen - minSeen)`.
   static BlessingDef _takeWeightedNormalBlessing({
     required List<BlessingDef> pool,
     required Map<BlessingArchetype, int> ownedArchetypeCounts,
     required GameBalanceConfig config,
+    required Map<BlessingId, int> seenCounts,
+    required Set<BlessingId> excludeOnRefresh,
     required Random rng,
   }) {
-    double totalWeight = 0.0;
-    final weights = List<double>.filled(pool.length, 1.0);
-    for (int i = 0; i < pool.length; i++) {
-      final arch = pool[i].archetype;
-      final w = config.normalBlessingWeightForOwnedCount(
+    final byArchetype = <BlessingArchetype, List<BlessingDef>>{};
+    for (final b in pool) {
+      (byArchetype[b.archetype] ??= <BlessingDef>[]).add(b);
+    }
+
+    final preferredEntries = <MapEntry<BlessingArchetype, List<BlessingDef>>>[];
+    for (final entry in byArchetype.entries) {
+      if (excludeOnRefresh.isEmpty ||
+          entry.value.any((b) => !excludeOnRefresh.contains(b.id))) {
+        preferredEntries.add(entry);
+      }
+    }
+    final step1Entries = preferredEntries.isNotEmpty
+        ? preferredEntries
+        : byArchetype.entries.toList(growable: false);
+
+    double totalArchWeight = 0.0;
+    final archWeights = List<double>.filled(step1Entries.length, 1.0);
+    for (int i = 0; i < step1Entries.length; i++) {
+      final arch = step1Entries[i].key;
+      final baseCards = step1Entries[i].value;
+      final perCardWeight = config.normalBlessingWeightForOwnedCount(
         arch,
         ownedArchetypeCounts[arch] ?? 0,
       );
+      final w = perCardWeight * baseCards.length;
+      archWeights[i] = w;
+      totalArchWeight += w;
+    }
+
+    late final List<BlessingDef> chosenBaseCards;
+    if (totalArchWeight <= 0) {
+      chosenBaseCards = step1Entries[rng.nextInt(step1Entries.length)].value;
+    } else {
+      var roll = rng.nextDouble() * totalArchWeight;
+      int chosenIdx = step1Entries.length - 1;
+      for (int i = 0; i < step1Entries.length; i++) {
+        roll -= archWeights[i];
+        if (roll < 0) {
+          chosenIdx = i;
+          break;
+        }
+      }
+      chosenBaseCards = step1Entries[chosenIdx].value;
+    }
+
+    final nonExcluded = excludeOnRefresh.isEmpty
+        ? chosenBaseCards
+        : chosenBaseCards
+              .where((b) => !excludeOnRefresh.contains(b.id))
+              .toList(growable: false);
+    final candidates = nonExcluded.isNotEmpty ? nonExcluded : chosenBaseCards;
+
+    final picked = _pickWithSeenDecay(
+      candidates: candidates,
+      seenCounts: seenCounts,
+      baseWeightFor: (_) => 1.0,
+      rng: rng,
+    );
+    pool.removeWhere((b) => b.id == picked.id);
+    return picked;
+  }
+
+  static BlessingDef _pickWithSeenDecay({
+    required List<BlessingDef> candidates,
+    required Map<BlessingId, int> seenCounts,
+    required double Function(BlessingDef) baseWeightFor,
+    required Random rng,
+  }) {
+    if (candidates.length == 1) {
+      return candidates.first;
+    }
+
+    int minSeen = seenCounts[candidates.first.id] ?? 0;
+    for (int i = 1; i < candidates.length; i++) {
+      final seen = seenCounts[candidates[i].id] ?? 0;
+      if (seen < minSeen) minSeen = seen;
+    }
+
+    double totalWeight = 0.0;
+    final weights = List<double>.filled(candidates.length, 1.0);
+    for (int i = 0; i < candidates.length; i++) {
+      final b = candidates[i];
+      final rawBase = baseWeightFor(b);
+      final baseWeight = rawBase > 0 ? rawBase : 1.0;
+      final seen = seenCounts[b.id] ?? 0;
+      final delta = seen - minSeen;
+      final decay = delta <= 0
+          ? 1.0
+          : pow(kIntraArchetypeSeenWeightDecay, delta).toDouble();
+      final w = baseWeight * decay;
       weights[i] = w;
       totalWeight += w;
     }
 
     if (totalWeight <= 0) {
-      return pool.removeAt(rng.nextInt(pool.length));
+      return candidates[rng.nextInt(candidates.length)];
     }
 
     var roll = rng.nextDouble() * totalWeight;
-    for (int i = 0; i < pool.length; i++) {
+    for (int i = 0; i < candidates.length; i++) {
       roll -= weights[i];
       if (roll < 0) {
-        return pool.removeAt(i);
+        return candidates[i];
       }
     }
-    return pool.removeLast();
+    return candidates.last;
   }
 
   /// Generates 3 candidate cards for opening a [CardPackType].

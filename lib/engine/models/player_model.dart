@@ -99,6 +99,7 @@ class PlayerState {
     this.bestRoundPoints,
     this.shopState,
     this.lockedShopSlots = const [],
+    this.shopSeenBlessingCounts = const {},
     this.pendingInteractions = const [],
     this.roundLogs = const [],
   });
@@ -159,6 +160,10 @@ class PlayerState {
 
   final ShopState? shopState;
   final List<ShopSlot> lockedShopSlots;
+
+  /// Cumulative per-match count of how many times each blessing was newly
+  /// generated into an unlocked shop slot for this player (excludes kept locks).
+  final Map<BlessingId, int> shopSeenBlessingCounts;
   final List<PendingInteraction> pendingInteractions;
   final List<String> roundLogs;
 
@@ -226,6 +231,7 @@ class PlayerState {
     ShopState? shopState,
     bool clearShopState = false,
     List<ShopSlot>? lockedShopSlots,
+    Map<BlessingId, int>? shopSeenBlessingCounts,
     List<PendingInteraction>? pendingInteractions,
     List<String>? roundLogs,
   }) {
@@ -267,6 +273,8 @@ class PlayerState {
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,
       shopState: clearShopState ? null : (shopState ?? this.shopState),
       lockedShopSlots: lockedShopSlots ?? this.lockedShopSlots,
+      shopSeenBlessingCounts:
+          shopSeenBlessingCounts ?? this.shopSeenBlessingCounts,
       pendingInteractions: pendingInteractions ?? this.pendingInteractions,
       roundLogs: roundLogs ?? this.roundLogs,
     );
