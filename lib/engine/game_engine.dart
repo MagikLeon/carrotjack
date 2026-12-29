@@ -75,12 +75,15 @@ class GameEngine {
 
   int _cardCounter = 0;
   int _interactionCounter = 0;
+  int _lootCounter = 0;
 
   GameState get state => _state;
   Random get rng => _rng;
 
   String _nextCardId() => 'c_${++_cardCounter}';
   String _nextInteractionId() => 'i_${++_interactionCounter}';
+  String _nextLootId(int seatIndex) =>
+      'loot_r${_state.roundNumber}_s${seatIndex}_${++_lootCounter}';
 
   GameState _createInitialState({
     required AiDifficulty aiDifficulty,
@@ -200,6 +203,7 @@ class GameEngine {
         nextPlayers.add(
           p.copyWith(
             clearShopState: true,
+            freeAllPackUsedThisShop: false,
             stepDecision: StepDecision.none,
             roundBonusCarrotPoints: 0,
           ),
@@ -225,6 +229,7 @@ class GameEngine {
           qiDeWanGeUsedThisRound: false,
           mingJieUsedThisRound: false,
           colossusOverstepTriggeredThisRound: false,
+          freeAllPackUsedThisShop: false,
           sevenTransgressionCount: 0,
           roundBonusCarrotPoints: 0,
           clearShopState: true,
@@ -1024,6 +1029,7 @@ class GameEngine {
         shopState: shop,
         lockedShopSlots: keptLocked,
         shopSeenBlessingCounts: nextSeenCounts,
+        freeAllPackUsedThisShop: false,
       );
       players[i] = p;
     }
@@ -1101,15 +1107,27 @@ class GameEngine {
       }
     }
 
+    final freeAllPackActive =
+        p.hasBlessing(BlessingId.quanYuanZhengZhao) &&
+        !p.freeAllPackUsedThisShop;
     final price = slot.effectivePrice(
       blessingDiscountActive: shop.blessingDiscountActive,
       normalDiscount: config.normalBlessingDiscountPrice,
       extraDiscount: config.extraBlessingDiscountPrice,
+      freeCardPackActive: freeAllPackActive,
     );
     if (p.gold < price) return;
 
+    final triggeredFreeAllPack =
+        slot.kind == ShopItemKind.cardPack && freeAllPackActive;
+
     // Deduct gold, mark slot purchased, and clear its lock automatically.
-    p = p.copyWith(gold: p.gold - price);
+    p = p.copyWith(
+      gold: p.gold - price,
+      freeAllPackUsedThisShop: triggeredFreeAllPack
+          ? true
+          : p.freeAllPackUsedThisShop,
+    );
     final nextSlots = [...shop.slots];
     nextSlots[slotIndex] = slot.copyWith(purchased: true, locked: false);
     final nextLocked = nextSlots
@@ -1125,6 +1143,7 @@ class GameEngine {
       shopState: shop.copyWith(
         slots: nextSlots,
         blessingDiscountActive: nextDiscountActive,
+        clearLastPackLoot: true,
       ),
       lockedShopSlots: nextLocked,
     );
@@ -1132,7 +1151,7 @@ class GameEngine {
     final prevLogCount = p.roundLogs.length;
     final shopLogs = <String>[];
 
-    // Trigger 消费主义 on purchase
+    // Trigger 消费主义 on purchase (only once even for 全员征召 3-card pack haul)
     p = BlessingEffects.onShopPurchase(p, _runtime);
 
     // Apply purchased item effect
@@ -1147,25 +1166,42 @@ class GameEngine {
         break;
       case ShopItemKind.cardPack:
         final packType = slot.cardPackType!;
-        shopLogs.add(
-          '[R${_state.roundNumber}·商店] ${p.name} 购买${packType.label}（-$price金，剩${p.gold}金）',
-        );
         final candidates = ShopGenerator.generatePackCandidates(
           packType: packType,
           count: config.packChoiceCount,
           rng: _rng,
           nextId: _nextCardId,
         );
-        final interaction = PendingInteraction(
-          id: _nextInteractionId(),
-          kind: PendingInteractionKind.choosePackCard,
-          title: '打开 ${packType.label}',
-          subtitle: '从以下 3 张牌中选择 1 张加入你的牌库（也可跳过）。',
-          cardCandidates: candidates,
-        );
-        p = p.copyWith(
-          pendingInteractions: [...p.pendingInteractions, interaction],
-        );
+        if (triggeredFreeAllPack) {
+          final hadKuoJun = p.hasBlessing(BlessingId.kuoJun);
+          for (final card in candidates) {
+            p = BlessingEffects.gainCard(p, card, _runtime);
+          }
+          final loot = ShopPackLoot(
+            id: _nextLootId(p.seatIndex),
+            packType: packType,
+            cards: List<PlayingCard>.unmodifiable(candidates),
+            doubledByKuoJun: hadKuoJun,
+          );
+          p = p.copyWith(shopState: p.shopState!.copyWith(lastPackLoot: loot));
+          shopLogs.add(
+            '[R${_state.roundNumber}·商店] ${p.name} 触发全员征召免费购买${packType.label}（0金，剩${p.gold}金），全部获得 ${candidates.length} 张牌：[${_formatCards(candidates)}]${hadKuoJun ? '（扩军翻倍）' : ''}',
+          );
+        } else {
+          shopLogs.add(
+            '[R${_state.roundNumber}·商店] ${p.name} 购买${packType.label}（-$price金，剩${p.gold}金）',
+          );
+          final interaction = PendingInteraction(
+            id: _nextInteractionId(),
+            kind: PendingInteractionKind.choosePackCard,
+            title: '打开 ${packType.label}',
+            subtitle: '从以下 3 张牌中选择 1 张加入你的牌库（也可跳过）。',
+            cardCandidates: candidates,
+          );
+          p = p.copyWith(
+            pendingInteractions: [...p.pendingInteractions, interaction],
+          );
+        }
         break;
       case ShopItemKind.changePack:
         final changeType = slot.changePackType!;
@@ -1231,7 +1267,7 @@ class GameEngine {
 
     final players = [..._state.players];
     players[idx] = p.copyWith(
-      shopState: shop.copyWith(slots: nextSlots),
+      shopState: shop.copyWith(slots: nextSlots, clearLastPackLoot: true),
       lockedShopSlots: nextLocked,
     );
     _state = _state.copyWith(players: players);
@@ -1280,7 +1316,7 @@ class GameEngine {
 
     final players = [..._state.players];
     players[idx] = p.copyWith(
-      shopState: newShop,
+      shopState: newShop.copyWith(clearLastPackLoot: true),
       lockedShopSlots: newShop.slots
           .where((s) => s.locked && !s.purchased)
           .toList(growable: false),
@@ -1498,7 +1534,9 @@ class GameEngine {
     if (!p.isAlive || shop == null || p.hasPendingInteraction) return;
 
     final players = [..._state.players];
-    players[idx] = p.copyWith(shopState: shop.copyWith(ready: true));
+    players[idx] = p.copyWith(
+      shopState: shop.copyWith(ready: true, clearLastPackLoot: true),
+    );
     _state = _state.copyWith(players: players);
 
     final allReady = _state.alivePlayers.every(

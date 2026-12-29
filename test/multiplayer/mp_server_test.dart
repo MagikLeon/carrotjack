@@ -5,9 +5,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/multiplayer/models/room_models.dart';
 import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
 import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
@@ -975,6 +977,167 @@ void main() {
       expect(finalState.winnerId, isNotNull);
       expect(finalState.players.every((p) => p.isAlive && p.hp == 10), isTrue);
       expect(seenShopRounds.contains(8), isFalse);
+    });
+
+    test('Reverie 全员征召 in multiplayer: only buyer snapshot receives shopState.lastPackLoot (3 cards), opponent sees null and no extra PendingInteraction', () async {
+      final server = WsRoomServer(
+        timing: RoomTimingConfig.fastTest,
+        seedGenerator: () => 16,
+      );
+      final port = await server.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+
+      final clients = <_TestWsClient>[
+        await _TestWsClient.connect(port, deviceToken: 'qy0', nickname: '玩家A'),
+        await _TestWsClient.connect(port, deviceToken: 'qy1', nickname: '玩家B'),
+        await _TestWsClient.connect(port, deviceToken: 'qy2', nickname: '玩家C'),
+        await _TestWsClient.connect(port, deviceToken: 'qy3', nickname: '玩家D'),
+      ];
+      addTearDown(() async {
+        for (final c in clients) {
+          await c.close();
+        }
+      });
+
+      final playerA = clients[0];
+      final playerB = clients[1];
+
+      playerA.send(
+        const CreateRoomClientMessage(
+          config: RoomConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            timerPreset: TurnTimerPreset.unlimited,
+          ),
+        ),
+      );
+      final code =
+          (await playerA.waitFor<RoomSnapshotServerMessage>()).room.roomCode;
+      for (int i = 1; i < clients.length; i++) {
+        clients[i].send(JoinRoomClientMessage(roomCode: code));
+        await clients[i].waitUntil(
+          () => clients[i].latestRoom?.roomCode == code,
+        );
+        clients[i].send(const SetReadyClientMessage(ready: true));
+      }
+      await playerA.waitUntil(
+        () =>
+            playerA.latestRoom?.humanCount == 4 &&
+            (playerA.latestRoom?.allNonHostHumansReady ?? false),
+      );
+
+      playerA.send(const StartMatchClientMessage());
+
+      Future<void> standAndAdvanceToShop(int expectedRound) async {
+        for (final c in clients) {
+          await c.waitUntil(
+            () =>
+                c.latestMatch?.state.roundNumber == expectedRound &&
+                c.latestMatch?.state.phase == GamePhase.stepDecision,
+          );
+        }
+        for (final c in clients) {
+          c.sendAction(StandAction(playerId: c.playerId!));
+        }
+        for (final c in clients) {
+          await c.waitUntil(
+            () =>
+                c.latestMatch?.state.roundNumber == expectedRound &&
+                c.latestMatch?.state.phase == GamePhase.roundSettlement,
+          );
+        }
+        for (final c in clients) {
+          c.sendAction(ProceedFromSettlementAction(playerId: c.playerId!));
+        }
+        for (final c in clients) {
+          await c.waitUntil(
+            () =>
+                c.latestMatch?.state.roundNumber == expectedRound &&
+                c.latestMatch?.state.phase == GamePhase.shop,
+          );
+        }
+      }
+
+      // Round 1 -> shop: Player A buys 全员征召 (deterministic slot 0 under seed 16)
+      await standAndAdvanceToShop(1);
+      final r1Slots = playerA.latestMatch!.state
+          .playerById(playerA.playerId!)
+          .shopState!
+          .slots;
+      final qySlotIdx = r1Slots.indexWhere(
+        (sl) =>
+            sl.kind == ShopItemKind.blessing &&
+            sl.blessingId == BlessingId.quanYuanZhengZhao,
+      );
+      expect(qySlotIdx, greaterThanOrEqualTo(0));
+      playerA.sendAction(
+        ShopBuySlotAction(playerId: playerA.playerId!, slotIndex: qySlotIdx),
+      );
+      await playerA.waitUntil(
+        () => playerA.latestMatch!.state
+            .playerById(playerA.playerId!)
+            .hasBlessing(BlessingId.quanYuanZhengZhao),
+      );
+
+      // Ready all 4 humans to enter Round 2 -> shop
+      for (final c in clients) {
+        c.sendAction(ShopReadyAction(playerId: c.playerId!));
+      }
+      await standAndAdvanceToShop(2);
+
+      final pABefore = playerA.latestMatch!.state.playerById(playerA.playerId!);
+      final r2Slots = pABefore.shopState!.slots;
+      final packSlotIdx = r2Slots.indexWhere(
+        (sl) => sl.kind == ShopItemKind.cardPack,
+      );
+      expect(packSlotIdx, greaterThanOrEqualTo(0));
+      final expectedPackType = r2Slots[packSlotIdx].cardPackType!;
+      final deckLenBefore = pABefore.permanentDeck.length;
+      final goldBefore = pABefore.gold;
+      final bSeqBefore = playerB.latestMatch!.seq;
+
+      // Player A buys the card pack -> free 3-card haul via 全员征召!
+      playerA.sendAction(
+        ShopBuySlotAction(playerId: playerA.playerId!, slotIndex: packSlotIdx),
+      );
+      await playerA.waitUntil(
+        () =>
+            playerA.latestMatch!.state
+                .playerById(playerA.playerId!)
+                .shopState
+                ?.lastPackLoot !=
+            null,
+      );
+      await playerB.waitUntil(() => playerB.latestMatch!.seq > bSeqBefore);
+
+      // Player A snapshot: complete lastPackLoot (3 cards), 0 gold spent, no PendingInteraction
+      final pAAfterOwn = playerA.latestMatch!.state.playerById(
+        playerA.playerId!,
+      );
+      final loot = pAAfterOwn.shopState!.lastPackLoot!;
+      expect(loot.id, startsWith('loot_r2_s0_'));
+      expect(loot.packType, expectedPackType);
+      expect(loot.cards.length, 3);
+      expect(loot.doubledByKuoJun, isFalse);
+      expect(pAAfterOwn.gold, goldBefore);
+      expect(pAAfterOwn.freeAllPackUsedThisShop, isTrue);
+      expect(pAAfterOwn.hasPendingInteraction, isFalse);
+      expect(pAAfterOwn.permanentDeck.length, deckLenBefore + 3);
+
+      // Player B snapshot: Player A's & Player B's lastPackLoot are both null, no extra PendingInteraction
+      final pAInBView = playerB.latestMatch!.state.playerById(
+        playerA.playerId!,
+      );
+      final pBInBView = playerB.latestMatch!.state.playerById(
+        playerB.playerId!,
+      );
+      expect(pAInBView.shopState?.lastPackLoot, isNull);
+      expect(pAInBView.freeAllPackUsedThisShop, isFalse);
+      expect(pAInBView.hasPendingInteraction, isFalse);
+      expect(pAInBView.permanentDeck.length, deckLenBefore + 3);
+      expect(pBInBView.shopState?.lastPackLoot, isNull);
+      expect(pBInBView.hasPendingInteraction, isFalse);
     });
   });
 }

@@ -445,6 +445,9 @@ class AiStrategy {
         ShopGenerator.normalBlessingCount(ai) >=
         state.config.maxNormalBlessings;
     final prefArch = _preferredArchetype(ai);
+    final freeCardPackActive =
+        ai.hasBlessing(BlessingId.quanYuanZhengZhao) &&
+        !ai.freeAllPackUsedThisShop;
 
     // Evaluate all buyable slots
     int? bestSlotIdx;
@@ -470,6 +473,7 @@ class AiStrategy {
         blessingDiscountActive: shop.blessingDiscountActive,
         normalDiscount: state.config.normalBlessingDiscountPrice,
         extraDiscount: state.config.extraBlessingDiscountPrice,
+        freeCardPackActive: freeCardPackActive,
       );
       if (ai.gold < price) continue;
 
@@ -729,6 +733,31 @@ class AiStrategy {
         }
       }
 
+      // 全员征召：扩军体系核心加速引擎（与扩军/新兵训练/消耗战/兵源完备强协同）
+      const armyQuanYuanSynergies = {
+        BlessingId.kuoJun,
+        BlessingId.xinBingXunLian,
+        BlessingId.xiaoHaoZhan,
+        BlessingId.bingYuanWanBei,
+      };
+      if (def.id == BlessingId.quanYuanZhengZhao) {
+        final synergyCount = ai.blessings
+            .where((b) => armyQuanYuanSynergies.contains(b.id))
+            .length;
+        if (prefArch == BlessingArchetype.army) {
+          base += difficulty == AiDifficulty.hard ? 4.0 : 2.5;
+        }
+        if (synergyCount > 0) {
+          base += synergyCount * 2.5;
+        }
+        if (ai.hasBlessing(BlessingId.huiJu)) {
+          base += 1.5;
+        }
+      } else if (ai.hasBlessing(BlessingId.quanYuanZhengZhao) &&
+          armyQuanYuanSynergies.contains(def.id)) {
+        base += difficulty == AiDifficulty.hard ? 3.0 : 2.0;
+      }
+
       // 裁军 locks hand size to 3: avoid when holding multi-card engines or
       // outside 3-card precision builds (王庭 / 7点).
       if (def.id == BlessingId.caiJun) {
@@ -763,6 +792,10 @@ class AiStrategy {
 
     if (slot.kind == ShopItemKind.cardPack) {
       double score = 3.5;
+      if (price == 0) {
+        // 《全员征召》0 金全拿 3 张牌无成本且不消耗祝福首购折扣，优先直接购买
+        score += 20.0;
+      }
       if (prefArch == BlessingArchetype.royal &&
           slot.cardPackType == CardPackType.face) {
         score += 3.5;

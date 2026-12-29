@@ -3835,4 +3835,577 @@ void main() {
       expect(buyAct.slotIndex, 0);
     });
   });
+
+  group('Reverie P2: 全员征召 (Shop Engine & AI)', () {
+    const reverieConfig = GameBalanceConfig(cardPoolMode: CardPoolMode.reverie);
+
+    GameState makeShopState({
+      required PlayerState human,
+      int roundNumber = 2,
+      GameBalanceConfig config = reverieConfig,
+      AiDifficulty difficulty = AiDifficulty.hard,
+    }) {
+      return GameState(
+        config: config,
+        aiDifficulty: difficulty,
+        roundNumber: roundNumber,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: [
+          human,
+          const PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [],
+            blessings: [],
+            shopState: ShopState(
+              slots: [],
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: true,
+            ),
+          ),
+        ],
+      );
+    }
+
+    test('全员征召 grants 0-gold 3-card pack haul with loot_r_s_ id, no PendingInteraction, 2nd pack reverts to 1-gold 3-choose-1, changePack unaffected', () {
+      const baseDeck = [
+        PlayingCard(id: 'init_1', suit: CardSuit.spade, rank: CardRank.five),
+      ];
+      final human = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0, // 0 gold can still buy the free-all pack!
+        permanentDeck: baseDeck,
+        blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.changePack,
+              basePrice: 2,
+              purchased: false,
+              changePackType: ChangePackType.random,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              locked: true,
+              cardPackType: CardPackType.heart,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.large,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+
+      final engine = GameEngine.fromState(
+        makeShopState(human: human, roundNumber: 3),
+        seed: 101,
+      );
+
+      // 1. Change pack is NOT free -> buying at 0 gold does nothing
+      var s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(s.playerById('human').shopState!.slots[0].purchased, isFalse);
+      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').hasPendingInteraction, isFalse);
+
+      // 2. First card pack at 0 gold -> free all-3 haul, unlocks slot, no PendingInteraction
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 1),
+      );
+      final pAfterFirst = s.playerById('human');
+      expect(pAfterFirst.gold, 0);
+      expect(pAfterFirst.freeAllPackUsedThisShop, isTrue);
+      expect(pAfterFirst.shopState!.slots[1].purchased, isTrue);
+      expect(pAfterFirst.shopState!.slots[1].locked, isFalse);
+      expect(pAfterFirst.shopState!.blessingDiscountActive, isTrue);
+      expect(pAfterFirst.hasPendingInteraction, isFalse);
+      expect(s.lastDispatchEvents, isEmpty);
+
+      final loot = pAfterFirst.shopState!.lastPackLoot;
+      expect(loot, isNotNull);
+      expect(loot!.id, startsWith('loot_r3_s0_'));
+      expect(loot.packType, CardPackType.heart);
+      expect(loot.cards.length, 3);
+      expect(loot.doubledByKuoJun, isFalse);
+      expect(loot.cards.every((c) => c.suit == CardSuit.heart), isTrue);
+      expect(pAfterFirst.permanentDeck.length, baseDeck.length + 3);
+      expect(
+        pAfterFirst.permanentDeck.sublist(1).map((c) => c.id).toList(),
+        loot.cards.map((c) => c.id).toList(),
+      );
+      expect(
+        s.battleLog.any((l) => l.contains('全员征召') && l.contains('红桃牌牌包')),
+        isTrue,
+      );
+
+      // 3. Second card pack in same shop reverts to 1 gold: cannot buy with 0 gold
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
+      );
+      expect(s.playerById('human').shopState!.slots[2].purchased, isFalse);
+      expect(s.playerById('human').shopState!.lastPackLoot?.id, loot.id);
+
+      // Give 3 gold to verify paid 2nd cardPack & paid changePack
+      final enginePaid = GameEngine.fromState(
+        s.copyWith(
+          players: [s.playerById('human').copyWith(gold: 3), s.players[1]],
+        ),
+        seed: 102,
+      );
+      var sp = enginePaid.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
+      );
+      final pAfterSecond = sp.playerById('human');
+      expect(pAfterSecond.gold, 2); // paid 1 gold
+      expect(pAfterSecond.shopState!.slots[2].purchased, isTrue);
+      expect(pAfterSecond.shopState!.lastPackLoot, isNull); // cleared!
+      expect(
+        pAfterSecond.currentInteraction?.kind,
+        PendingInteractionKind.choosePackCard,
+      );
+      expect(pAfterSecond.currentInteraction!.cardCandidates.length, 3);
+
+      // Resolve choosePackCard -> then verify changePack costs 2 gold
+      sp = enginePaid.dispatch(const ResolvePackCardAction(playerId: 'human'));
+      sp = enginePaid.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(sp.playerById('human').gold, 0); // paid 2 gold
+      expect(
+        sp.playerById('human').currentInteraction?.kind,
+        PendingInteractionKind.chooseChangeCardAndEffect,
+      );
+    });
+
+    test('Buying a paid pack first, then buying 全员征召 in the same shop still grants 1 immediate 0-gold all-3 haul', () {
+      final human = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold:
+            4, // 1 gold for pack 0 + 3 gold for discounted 全员征召 -> 0 gold left
+        permanentDeck: const [
+          PlayingCard(id: 'd1', suit: CardSuit.club, rank: CardRank.four),
+        ],
+        blessings: const [],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 5,
+              purchased: false,
+              blessingId: BlessingId.quanYuanZhengZhao,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.face,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+
+      final engine = GameEngine.fromState(
+        makeShopState(human: human, roundNumber: 2),
+        seed: 202,
+      );
+
+      // 1. Buy pack 0 normally for 1 gold -> 3-choose-1, freeAllPackUsedThisShop stays false
+      var s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(s.playerById('human').gold, 3);
+      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(
+        s.playerById('human').currentInteraction?.kind,
+        PendingInteractionKind.choosePackCard,
+      );
+      final pickId = s
+          .playerById('human')
+          .currentInteraction!
+          .cardCandidates
+          .first
+          .id;
+      s = engine.dispatch(
+        ResolvePackCardAction(playerId: 'human', chosenCardId: pickId),
+      );
+      expect(s.playerById('human').permanentDeck.length, 2);
+
+      // 2. Buy 全员征召 for discounted 3 gold -> 0 gold left, freeAllPackUsedThisShop still false
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 1),
+      );
+      expect(s.playerById('human').gold, 0);
+      expect(
+        s.playerById('human').hasBlessing(BlessingId.quanYuanZhengZhao),
+        isTrue,
+      );
+      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+
+      // 3. Immediately buy pack 2 for 0 gold -> all 3 face cards enter deck directly!
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
+      );
+      final after = s.playerById('human');
+      expect(after.gold, 0);
+      expect(after.freeAllPackUsedThisShop, isTrue);
+      expect(after.hasPendingInteraction, isFalse);
+      expect(after.permanentDeck.length, 5); // 2 + 3
+      expect(after.shopState!.lastPackLoot, isNotNull);
+      expect(after.shopState!.lastPackLoot!.id, startsWith('loot_r2_s0_'));
+      expect(after.shopState!.lastPackLoot!.packType, CardPackType.face);
+      expect(after.shopState!.lastPackLoot!.cards.length, 3);
+    });
+
+    test('全员征召 synergies: 扩军 (+6 cards & doubledByKuoJun), 汇聚 (+6 limit/+6 gold), 新兵训练 (6 rolls), 消费主义 (only 1 roll)', () {
+      // Test across multiple seeds to verify:
+      // - 扩军 always adds 6 cards and sets doubledByKuoJun == true (loot.cards stays 3)
+      // - 汇聚 (heart) on heart pack always grants +6 permanentLimitBonus and +6 gold
+      // - 消费主义 NEVER increments permanentExtraPoints by more than 1 in a single free-all buy
+      // - 新兵训练 can exceed 3 triggers (proving all 6 gained cards roll it)
+      int maxXinBingLimitGain = 0;
+      int xiaoFeiHitCount = 0;
+      int xiaoFeiMissCount = 0;
+
+      for (int seed = 1; seed <= 40; seed++) {
+        final human = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: const [],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+            OwnedBlessing(id: BlessingId.kuoJun),
+            OwnedBlessing(id: BlessingId.huiJu, chosenSuit: CardSuit.heart),
+            OwnedBlessing(id: BlessingId.xinBingXunLian),
+            OwnedBlessing(id: BlessingId.xiaoFeiZhuYi),
+          ],
+          shopState: const ShopState(
+            slots: [
+              ShopSlot(
+                slotIndex: 0,
+                kind: ShopItemKind.cardPack,
+                basePrice: 1,
+                purchased: false,
+                cardPackType: CardPackType.heart,
+              ),
+            ],
+            blessingDiscountActive: false,
+            refreshesDone: 0,
+            ready: false,
+          ),
+        );
+
+        final engine = GameEngine.fromState(
+          makeShopState(human: human, roundNumber: 4),
+          seed: seed,
+        );
+        final after = engine
+            .dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 0))
+            .playerById('human');
+
+        expect(after.hasPendingInteraction, isFalse);
+        expect(after.permanentDeck.length, 6); // 3 cards * 2 (扩军)
+        expect(after.gold, 6); // 汇聚 +1 gold * 6 heart cards
+        expect(after.shopState!.lastPackLoot, isNotNull);
+        expect(after.shopState!.lastPackLoot!.cards.length, 3);
+        expect(after.shopState!.lastPackLoot!.doubledByKuoJun, isTrue);
+
+        // 消费主义 runs exactly ONCE per purchase (0 or 1, never >= 2)
+        expect(after.permanentExtraPoints, anyOf(0, 1));
+        if (after.permanentExtraPoints == 1) {
+          xiaoFeiHitCount++;
+        } else {
+          xiaoFeiMissCount++;
+        }
+
+        // 汇聚 contributes exactly +6 permanentLimitBonus; remainder is from 新兵训练 (0..6)
+        final xinBingBonus = after.permanentLimitBonus - 6;
+        expect(xinBingBonus, inInclusiveRange(0, 6));
+        if (xinBingBonus > maxXinBingLimitGain) {
+          maxXinBingLimitGain = xinBingBonus;
+        }
+      }
+
+      expect(xiaoFeiHitCount, greaterThan(0));
+      expect(xiaoFeiMissCount, greaterThan(0));
+      expect(maxXinBingLimitGain, greaterThan(3));
+    });
+
+    test('Subsequent shop actions (toggleLock, refresh, non-free buy, ready) clear lastPackLoot', () {
+      PlayerState buildReadyToLootPlayer() => PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 10,
+        permanentDeck: const [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.six),
+        ],
+        blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 5,
+              purchased: false,
+              blessingId: BlessingId.kuoJun,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+
+      // 1. Toggle lock clears lastPackLoot
+      final eLock = GameEngine.fromState(
+        makeShopState(human: buildReadyToLootPlayer()),
+        seed: 301,
+      );
+      eLock.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 0));
+      expect(
+        eLock.state.playerById('human').shopState!.lastPackLoot,
+        isNotNull,
+      );
+      eLock.dispatch(
+        const ShopToggleLockAction(playerId: 'human', slotIndex: 1),
+      );
+      expect(eLock.state.playerById('human').shopState!.lastPackLoot, isNull);
+
+      // 2. Refresh clears lastPackLoot
+      final eRefresh = GameEngine.fromState(
+        makeShopState(human: buildReadyToLootPlayer()),
+        seed: 302,
+      );
+      eRefresh.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(
+        eRefresh.state.playerById('human').shopState!.lastPackLoot,
+        isNotNull,
+      );
+      eRefresh.dispatch(const ShopRefreshAction(playerId: 'human'));
+      expect(
+        eRefresh.state.playerById('human').shopState!.lastPackLoot,
+        isNull,
+      );
+
+      // 3. Non-free buy (blessing) clears lastPackLoot
+      final eBuy = GameEngine.fromState(
+        makeShopState(human: buildReadyToLootPlayer()),
+        seed: 303,
+      );
+      eBuy.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 0));
+      expect(eBuy.state.playerById('human').shopState!.lastPackLoot, isNotNull);
+      eBuy.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 1));
+      expect(eBuy.state.playerById('human').shopState!.lastPackLoot, isNull);
+
+      // 4. ShopReady clears lastPackLoot (keep AI not-ready so we stay in shop to inspect)
+      final eReady = GameEngine.fromState(
+        makeShopState(human: buildReadyToLootPlayer()).copyWith(
+          players: [
+            buildReadyToLootPlayer(),
+            const PlayerState(
+              id: 'ai_1',
+              name: 'AI1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              blessings: [],
+              shopState: ShopState(
+                slots: [],
+                blessingDiscountActive: false,
+                refreshesDone: 0,
+                ready: false,
+              ),
+            ),
+          ],
+        ),
+        seed: 304,
+      );
+      eReady.dispatch(const ShopBuySlotAction(playerId: 'human', slotIndex: 0));
+      expect(
+        eReady.state.playerById('human').shopState!.lastPackLoot,
+        isNotNull,
+      );
+      eReady.dispatch(const ShopReadyAction(playerId: 'human'));
+      expect(eReady.state.phase, GamePhase.shop);
+      expect(eReady.state.playerById('human').shopState!.ready, isTrue);
+      expect(eReady.state.playerById('human').shopState!.lastPackLoot, isNull);
+    });
+
+    test('AiStrategy prioritizes 0-gold free-all cardPack (even at 0 gold or alongside discounted staple) and values 全员征召 in army builds', () {
+      final rng = Random(404);
+
+      // 1. At 0 gold with 全员征召 active, AI buys the 0-gold cardPack instead of standing ready
+      final zeroGoldAi = PlayerState(
+        id: 'ai_1',
+        name: 'ArmyAI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: const [],
+        blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 5,
+              purchased: false,
+              blessingId: BlessingId.zhongHun,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.enchanted,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final zeroGoldAct = AiStrategy.decideShopAction(
+        state: makeShopState(human: zeroGoldAi),
+        ai: zeroGoldAi,
+        rng: rng,
+      );
+      expect(zeroGoldAct, isA<ShopBuySlotAction>());
+      // Prefers the enchanted pack among 0-gold packs
+      expect((zeroGoldAct as ShopBuySlotAction).slotIndex, 2);
+
+      // 2. Even with 10 gold and a discounted staple blessing, AI grabs the 0-gold free-all pack first
+      final richAi = zeroGoldAi.copyWith(gold: 10);
+      final richAct = AiStrategy.decideShopAction(
+        state: makeShopState(human: richAi),
+        ai: richAi,
+        rng: rng,
+      );
+      expect(richAct, isA<ShopBuySlotAction>());
+      expect((richAct as ShopBuySlotAction).slotIndex, 2);
+
+      // 3. Army build (扩军 / 新兵训练 / 消耗战 / 兵源完备) strongly prefers buying 全员征召 over an unrelated staple
+      final armyBuilderAi = PlayerState(
+        id: 'ai_1',
+        name: 'ArmyAI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 10,
+        permanentDeck: const [],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.kuoJun),
+          OwnedBlessing(id: BlessingId.xinBingXunLian),
+        ],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 5,
+              purchased: false,
+              blessingId: BlessingId.rongQiKuoZhang, // universal staple
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.blessing,
+              basePrice: 5,
+              purchased: false,
+              blessingId: BlessingId.quanYuanZhengZhao,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final armyPick = AiStrategy.decideShopAction(
+        state: makeShopState(human: armyBuilderAi),
+        ai: armyBuilderAi,
+        rng: rng,
+      );
+      expect(armyPick, isA<ShopBuySlotAction>());
+      expect((armyPick as ShopBuySlotAction).slotIndex, 1);
+
+      // Also check synergy with 消耗战 + 兵源完备
+      final armyBuilder2 = armyBuilderAi.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.xiaoHaoZhan),
+          OwnedBlessing(id: BlessingId.bingYuanWanBei),
+        ],
+      );
+      final armyPick2 = AiStrategy.decideShopAction(
+        state: makeShopState(human: armyBuilder2),
+        ai: armyBuilder2,
+        rng: rng,
+      );
+      expect(armyPick2, isA<ShopBuySlotAction>());
+      expect((armyPick2 as ShopBuySlotAction).slotIndex, 1);
+    });
+  });
 }

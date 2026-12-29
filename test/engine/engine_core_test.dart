@@ -4771,5 +4771,143 @@ void main() {
       expect(s.roundNumber, 2);
       expect(s.playerById('human').colossusOverstepTriggeredThisRound, isFalse);
     });
+
+    test('GameEngine resets freeAllPackUsedThisShop on entering shop (_advanceFromSettlementNow) and starting next round (_startNextRound) with classic zero-regression', () {
+      const cardH = PlayingCard(
+        id: 'h1',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+      const cardA = PlayingCard(
+        id: 'a1',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+      );
+      final settlementState = GameState(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.roundSettlement,
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardH],
+            hand: [cardH],
+            stood: true,
+            freeAllPackUsedThisShop: true, // stale flag before entering shop
+            blessings: [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardA],
+            hand: [cardA],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(settlementState, seed: 555);
+      // 1. Entering shop via _advanceFromSettlementNow resets freeAllPackUsedThisShop -> false
+      var s = engine.dispatch(
+        const ProceedFromSettlementAction(playerId: 'human'),
+      );
+      expect(s.phase, GamePhase.shop);
+      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+
+      // Round 2 shop (5 slots) includes a cardPack slot under seed 555 -> trigger free-all buy
+      final packSlotIdx = s
+          .playerById('human')
+          .shopState!
+          .slots
+          .indexWhere((sl) => sl.kind == ShopItemKind.cardPack);
+      expect(packSlotIdx, greaterThanOrEqualTo(0));
+      s = engine.dispatch(
+        ShopBuySlotAction(playerId: 'human', slotIndex: packSlotIdx),
+      );
+      expect(s.playerById('human').freeAllPackUsedThisShop, isTrue);
+      expect(
+        s.playerById('human').shopState!.lastPackLoot?.id,
+        startsWith('loot_r2_s0_'),
+      );
+
+      // 2. Ready both players -> _startNextRound resets freeAllPackUsedThisShop -> false
+      s = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+      s = engine.dispatch(const ShopReadyAction(playerId: 'ai_1'));
+      expect(s.roundNumber, 3);
+      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').shopState, isNull);
+
+      // 3. Classic mode zero-regression: buying a card pack in classic mode always costs 1 gold & creates choosePackCard
+      final classicState = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardH],
+            blessings: [],
+            shopState: ShopState(
+              slots: [
+                ShopSlot(
+                  slotIndex: 0,
+                  kind: ShopItemKind.cardPack,
+                  basePrice: 1,
+                  purchased: false,
+                  cardPackType: CardPackType.small,
+                ),
+              ],
+              blessingDiscountActive: true,
+              refreshesDone: 0,
+              ready: false,
+            ),
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardA],
+            blessings: [],
+          ),
+        ],
+      );
+      final classicEngine = GameEngine.fromState(classicState, seed: 556);
+      final classicAfter = classicEngine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(classicAfter.playerById('human').gold, 4);
+      expect(classicAfter.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(classicAfter.playerById('human').shopState!.lastPackLoot, isNull);
+      expect(
+        classicAfter.playerById('human').currentInteraction?.kind,
+        PendingInteractionKind.choosePackCard,
+      );
+    });
   });
 }
