@@ -3552,7 +3552,7 @@ class _PackShopCard extends StatelessWidget {
     final desc = isChange
         ? slot.changePackType!.description
         : slot.cardPackType!.description;
-    final badgeText = isChange ? '变化·7选1' : (isFreeAll ? '全拿·3张' : '牌包·3选1');
+    final badgeText = isChange ? '变化·7选1' : '牌包·3选1';
 
     return Container(
       decoration: BoxDecoration(
@@ -3629,13 +3629,46 @@ class _PackShopCard extends StatelessWidget {
                   SizedBox(height: 5 * s),
                   Expanded(
                     child: SingleChildScrollView(
-                      child: Text(
-                        desc,
-                        style: TextStyle(
-                          fontSize: 10 * s,
-                          color: EndfieldColors.textBody,
-                          height: 1.3,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            desc,
+                            style: TextStyle(
+                              fontSize: 10 * s,
+                              color: EndfieldColors.textBody,
+                              height: 1.3,
+                            ),
+                          ),
+                          if (isFreeAll) ...[
+                            SizedBox(height: 6 * s),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 6 * s,
+                                vertical: 4 * s,
+                              ),
+                              decoration: const BoxDecoration(
+                                color: Color(0x14007A8C),
+                                border: Border(
+                                  left: BorderSide(
+                                    color: EndfieldColors.cyanInk,
+                                    width: 2.5,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                '全员征召生效：展示的 3 张牌将全部加入牌库',
+                                style: TextStyle(
+                                  fontSize: 9.5 * s,
+                                  fontWeight: FontWeight.w800,
+                                  color: EndfieldColors.cyanInk,
+                                  height: 1.28,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

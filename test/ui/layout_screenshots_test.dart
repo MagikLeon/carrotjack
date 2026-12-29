@@ -1292,7 +1292,7 @@ void main() {
           }
         }
 
-        // 2. Witch Shop displaying Reverie normal + awakening extra blessings on 915x412 & 800x360
+        // 2. Witch Shop displaying P2 Reverie blessings + 《全员征召》 0 金 · 全拿 card pack on 915x412 & 800x360
         final base = _buildStressState(
           handCount: 3,
           phase: GamePhase.shop,
@@ -1316,22 +1316,23 @@ void main() {
               kind: ShopItemKind.blessing,
               basePrice: 10,
               purchased: false,
-              blessingId: BlessingId.qiDeJianYue,
+              blessingId: BlessingId.juXiangYueJie,
               isExtraBlessing: true,
             ),
             ShopSlot(
               slotIndex: 2,
               kind: ShopItemKind.blessing,
-              basePrice: 6,
+              basePrice: 10,
               purchased: false,
-              blessingId: BlessingId.qiDeJieFang,
+              blessingId: BlessingId.wanHuaDieYing,
+              isExtraBlessing: true,
             ),
             ShopSlot(
               slotIndex: 3,
               kind: ShopItemKind.cardPack,
               basePrice: 1,
               purchased: false,
-              cardPackType: CardPackType.small,
+              cardPackType: CardPackType.enchanted,
             ),
             ShopSlot(
               slotIndex: 4,
@@ -1347,11 +1348,12 @@ void main() {
           shopState: reverieShop,
           hp: 9,
           gold: 16,
+          freeAllPackUsedThisShop: false,
           blessings: const [
-            OwnedBlessing(id: BlessingId.qiDePengZhang),
-            OwnedBlessing(id: BlessingId.qiDeYinLi),
-            OwnedBlessing(id: BlessingId.qiDeZhiZhuo),
-            OwnedBlessing(id: BlessingId.qiDeWanGe),
+            OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+            OwnedBlessing(id: BlessingId.kuoJun),
+            OwnedBlessing(id: BlessingId.shiFuZhe),
+            OwnedBlessing(id: BlessingId.duoCheng),
           ],
         );
         final reverieShopState = base.copyWith(players: players);
@@ -1367,6 +1369,59 @@ void main() {
           size: const Size(800, 360),
           state: reverieShopState,
           outputFileName: 'preview_shop_reverie_800x360.png',
+        );
+
+        // 3. 《全员征召》 3-card PackLootOverlay (with ×2 扩军翻倍 badge & enchanted cards) on 915x412 & 800x360
+        const packLoot = ShopPackLoot(
+          id: 'loot_r5_s0_1',
+          packType: CardPackType.enchanted,
+          doubledByKuoJun: true,
+          cards: [
+            PlayingCard(
+              id: 'loot_c1',
+              suit: CardSuit.heart,
+              rank: CardRank.ten,
+              enchantment: CardEnchantment.multicolor,
+            ),
+            PlayingCard(
+              id: 'loot_c2',
+              suit: CardSuit.spade,
+              rank: CardRank.queen,
+              enchantment: CardEnchantment.gold,
+            ),
+            PlayingCard(
+              id: 'loot_c3',
+              suit: CardSuit.diamond,
+              rank: CardRank.ace,
+              enchantment: CardEnchantment.retrospect,
+            ),
+          ],
+        );
+        final lootSlots = [
+          for (final slot in reverieShop.slots)
+            if (slot.slotIndex == 3) slot.copyWith(purchased: true) else slot,
+        ];
+        final lootPlayers = [...players];
+        lootPlayers[0] = lootPlayers[0].copyWith(
+          freeAllPackUsedThisShop: true,
+          shopState: reverieShop.copyWith(
+            slots: lootSlots,
+            lastPackLoot: packLoot,
+          ),
+        );
+        final packLootState = base.copyWith(players: lootPlayers);
+
+        await _renderAndCapture(
+          tester,
+          size: const Size(915, 412),
+          state: packLootState,
+          outputFileName: 'preview_pack_loot_915x412.png',
+        );
+        await _renderAndCapture(
+          tester,
+          size: const Size(800, 360),
+          state: packLootState,
+          outputFileName: 'preview_pack_loot_800x360.png',
         );
       },
     );

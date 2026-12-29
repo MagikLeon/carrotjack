@@ -26,7 +26,7 @@ class CodexScreen extends ConsumerStatefulWidget {
 }
 
 class _CodexScreenState extends ConsumerState<CodexScreen> {
-  int _tab = 0; // 0: 祝福(55+2), 1: 卡包与变化(11), 2: 附术(4)
+  int _tab = 0; // 0: 祝福(55+5), 1: 卡包与变化(11), 2: 附术(4)
   BlessingSource? _selectedSource;
   BlessingArchetype? _selectedArchetype;
   String _query = '';

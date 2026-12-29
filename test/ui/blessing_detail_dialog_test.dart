@@ -511,7 +511,7 @@ void main() {
     );
 
     testWidgets(
-      'CodexScreen displays 55 + 2 counts, source filters, seven awakening cross-listing, and deduplicated total without overflow',
+      'CodexScreen displays 55 + 5 counts, source filters, awakening cross-listing, and deduplicated total without overflow',
       (tester) async {
         for (final size in const [Size(800, 360), Size(915, 412)]) {
           tester.view.physicalSize = size;
@@ -532,28 +532,50 @@ void main() {
             );
             await tester.pump();
 
-            expect(find.text('巫术祝福 (55 + 2)'), findsOneWidget);
-            expect(find.text('全部 (57)'), findsOneWidget);
+            expect(find.text('巫术祝福 (55 + 5)'), findsOneWidget);
+            expect(find.text('全部 (60)'), findsOneWidget);
             expect(find.text('原版 (55)'), findsOneWidget);
-            expect(find.text('狂想 (2)'), findsOneWidget);
-            expect(find.text('全部流派 (57)'), findsOneWidget);
+            expect(find.text('狂想 (5)'), findsOneWidget);
+            expect(find.text('全部流派 (60)'), findsOneWidget);
+            expect(find.text('大牌与压制 (8)'), findsOneWidget);
             expect(find.text('三七二十一 (8)'), findsOneWidget);
 
-            // Switch to 狂想 source filter -> only 2 expanded blessings shown with 狂想 badges
+            // Switch to 狂想 source filter -> all 5 expanded blessings shown with 狂想 badges
             await tester.tap(
               find.byKey(const Key('codex_source_filter_expanded')),
             );
             await tester.pump();
-            expect(find.text('全部流派 (2)'), findsOneWidget);
+            expect(find.text('全部流派 (5)'), findsOneWidget);
             expect(find.text('7的共鸣'), findsOneWidget);
+            expect(find.text('全员征召'), findsOneWidget);
             expect(find.text('7的僭越'), findsOneWidget);
+            expect(find.text('巨像越界'), findsOneWidget);
+            expect(find.text('万花叠影'), findsOneWidget);
             expect(find.text('众魂'), findsNothing);
             expect(
               find.byKey(const ValueKey('codex_blessing_reverie_qiDeGongMing')),
               findsOneWidget,
             );
             expect(
+              find.byKey(
+                const ValueKey('codex_blessing_reverie_quanYuanZhengZhao'),
+              ),
+              findsOneWidget,
+            );
+            expect(
               find.byKey(const ValueKey('codex_blessing_reverie_qiDeJianYue')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('codex_blessing_reverie_juXiangYueJie'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('codex_blessing_reverie_wanHuaDieYing'),
+              ),
               findsOneWidget,
             );
 
@@ -565,11 +587,26 @@ void main() {
             expect(find.text('全部流派 (55)'), findsOneWidget);
             expect(find.text('众魂'), findsOneWidget);
             expect(find.text('7的共鸣'), findsNothing);
-            expect(find.text('7的僭越'), findsNothing);
+            expect(find.text('全员征召'), findsNothing);
+            expect(find.text('巨像越界'), findsNothing);
+            expect(find.text('万花叠影'), findsNothing);
 
-            // Switch back to 全部 -> 三七二十一 includes both 7的共鸣 and 7的僭越 (unlockArchetype == seven)
+            // Switch back to 全部 -> verify 大牌与压制 (8) includes 巨像越界
             await tester.tap(find.byKey(const Key('codex_source_filter_all')));
             await tester.pump();
+            await tester.tap(find.text('大牌与压制 (8)'));
+            await tester.pump();
+            final heavyGrid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (heavyGrid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              8,
+            );
+            await tester.drag(find.byType(GridView), const Offset(0, -300));
+            await tester.pump();
+            expect(find.text('巨像越界'), findsOneWidget);
+
+            // 三七二十一 (8) includes both 7的共鸣 and 7的僭越
             await tester.tap(find.text('三七二十一 (8)'));
             await tester.pump();
             final grid = tester.widget<GridView>(find.byType(GridView));
@@ -583,27 +620,64 @@ void main() {
             expect(find.text('7的共鸣'), findsOneWidget);
             expect(find.text('7的僭越'), findsOneWidget);
 
-            // Switch to 附加祝福 -> 7的僭越 is listed, total 5
-            final extraChip = find.text('附加祝福 (5)');
+            // Scroll archetype bar right to verify 扩军牌库 (7), 彩花多色 (8), and 附加祝福 (7)
             await tester.drag(
               find.byType(ListView).at(1),
-              const Offset(-500, 0),
+              const Offset(-360, 0),
             );
             await tester.pump();
-            await tester.tap(extraChip);
+            await tester.tap(find.text('扩军牌库 (7)'));
+            await tester.pump();
+            final armyGrid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (armyGrid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              7,
+            );
+            await tester.drag(find.byType(GridView), const Offset(0, -300));
+            await tester.pump();
+            expect(find.text('全员征召'), findsOneWidget);
+
+            await tester.drag(
+              find.byType(ListView).at(1),
+              const Offset(-360, 0),
+            );
+            await tester.pump();
+            await tester.tap(find.text('彩花多色 (8)'));
+            await tester.pump();
+            final chromaGrid = tester.widget<GridView>(find.byType(GridView));
+            expect(
+              (chromaGrid.childrenDelegate as SliverChildBuilderDelegate)
+                  .estimatedChildCount,
+              8,
+            );
+            await tester.drag(find.byType(GridView), const Offset(0, -300));
+            await tester.pump();
+            expect(find.text('万花叠影'), findsOneWidget);
+
+            await tester.drag(
+              find.byType(ListView).at(1),
+              const Offset(-360, 0),
+            );
+            await tester.pump();
+            await tester.tap(find.text('附加祝福 (7)'));
             await tester.pump();
             final extraGrid = tester.widget<GridView>(find.byType(GridView));
             expect(
               (extraGrid.childrenDelegate as SliverChildBuilderDelegate)
                   .estimatedChildCount,
-              5,
+              7,
             );
+            await tester.drag(find.byType(GridView), const Offset(0, -300));
+            await tester.pump();
             expect(find.text('7的僭越'), findsOneWidget);
+            expect(find.text('巨像越界'), findsOneWidget);
+            expect(find.text('万花叠影'), findsOneWidget);
 
-            // Switch back to 全部流派 -> deduplicated unique count remains 57
+            // Switch back to 全部流派 -> deduplicated unique count remains 60
             await tester.drag(
               find.byType(ListView).at(1),
-              const Offset(500, 0),
+              const Offset(1200, 0),
             );
             await tester.pump();
             await tester.tap(
@@ -614,7 +688,7 @@ void main() {
             expect(
               (allGrid.childrenDelegate as SliverChildBuilderDelegate)
                   .estimatedChildCount,
-              57,
+              60,
             );
 
             expect(
@@ -750,6 +824,210 @@ void main() {
               isEmpty,
               reason:
                   'Unexpected FlutterError on Reverie detail dialog ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'P2 Reverie blessings detail dialogs render awakening badges, reverie builds, and pure official 扩军 build without overflow on 800x360 and 915x412',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: buildEndfieldTheme(),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (ctx) => Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        EndfieldButton(
+                          label: '巨像越界',
+                          onPressed: () => showBlessingDetailDialog(
+                            ctx,
+                            BlessingCatalog.byId(BlessingId.juXiangYueJie),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        EndfieldButton(
+                          label: '万花叠影',
+                          onPressed: () => showBlessingDetailDialog(
+                            ctx,
+                            BlessingCatalog.byId(BlessingId.wanHuaDieYing),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        EndfieldButton(
+                          label: '全员征召',
+                          onPressed: () => showBlessingDetailDialog(
+                            ctx,
+                            BlessingCatalog.byId(BlessingId.quanYuanZhengZhao),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        EndfieldButton(
+                          label: '传承',
+                          onPressed: () => showBlessingDetailDialog(
+                            ctx,
+                            BlessingCatalog.byId(BlessingId.chuanCheng),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            // 1. 巨像越界 -> 巨像踏城 + 大牌与压制觉醒 + 狂想 badges
+            await tester.tap(find.text('巨像越界'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(find.text('附加祝福 · 不占槽位'), findsOneWidget);
+            expect(find.text('大牌与压制觉醒'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_detail_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(find.text('巨像踏城'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('blessing_build_chip_reverie_juXiangYueJie'),
+              ),
+              findsOneWidget,
+            );
+            await tester.tap(
+              find.byKey(const Key('blessing_detail_close_button')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            // 2. 万花叠影 -> 万花齐放 + 彩花多色觉醒 + 狂想 badges
+            await tester.tap(find.text('万花叠影'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(find.text('附加祝福 · 不占槽位'), findsOneWidget);
+            expect(find.text('彩花多色觉醒'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_detail_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(find.text('万花齐放'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('blessing_build_chip_reverie_wanHuaDieYing'),
+              ),
+              findsOneWidget,
+            );
+            await tester.tap(
+              find.byKey(const Key('blessing_detail_close_button')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            // 3. 全员征召 -> 全员总动员; jump to 扩军 verifies official 扩军 build has NO 狂想 header badge
+            await tester.tap(find.text('全员征召'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(find.text('扩军牌库'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_detail_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(find.text('全员总动员'), findsOneWidget);
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(
+                const ValueKey('blessing_build_chip_reverie_quanYuanZhengZhao'),
+              ),
+              findsOneWidget,
+            );
+
+            final kuoJunChip = find.byKey(
+              const ValueKey('blessing_build_chip_kuoJun'),
+            );
+            await tester.ensureVisible(kuoJunChip);
+            await tester.pump();
+            await tester.tap(kuoJunChip);
+            await tester.pump();
+
+            expect(
+              find.byKey(const ValueKey('blessing_build_tab_扩军')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('blessing_build_tab_全员总动员')),
+              findsOneWidget,
+            );
+            // Default selected tab is official 扩军 -> must NOT show 狂想 badge
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsNothing,
+            );
+            // Switch to 全员总动员 -> shows 狂想 badge
+            await tester.tap(
+              find.byKey(const ValueKey('blessing_build_tab_全员总动员')),
+            );
+            await tester.pump();
+            expect(
+              find.byKey(const Key('blessing_build_header_reverie_badge')),
+              findsOneWidget,
+            );
+            await tester.tap(
+              find.byKey(const Key('blessing_detail_close_button')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            // 4. 传承 -> 肖像连抽 includes both 裁军 and 消费主义 extra chips
+            await tester.tap(find.text('传承'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(find.text('肖像连抽'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('blessing_build_chip_caiJun')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('blessing_build_chip_xiaoFeiZhuYi')),
+              findsOneWidget,
+            );
+            await tester.tap(
+              find.byKey(const Key('blessing_detail_close_button')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on P2 Reverie detail dialogs ${size.width.toInt()}x${size.height.toInt()}: '
                   '${errors.map((e) => e.exceptionAsString()).join('\n')}',
             );
           } finally {

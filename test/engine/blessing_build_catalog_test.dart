@@ -131,24 +131,121 @@ void main() {
       }
     });
 
-    test('preserves official 777 build and registers reverie 不管三七二十一 build', () {
-      final officialSeven = BlessingBuildCatalog.byId('777');
-      expect(officialSeven.archetype, BlessingArchetype.seven);
-      expect(officialSeven.isCore(BlessingId.qiDeJieFang), isTrue);
-      expect(officialSeven.isCore(BlessingId.qiDeWanGe), isTrue);
-      expect(officialSeven.recommendedExtras, [BlessingId.caiJun]);
+    test(
+      'preserves official 777 build and registers reverie 不管三七二十一 build',
+      () {
+        final officialSeven = BlessingBuildCatalog.byId('777');
+        expect(officialSeven.archetype, BlessingArchetype.seven);
+        expect(officialSeven.isCore(BlessingId.qiDeJieFang), isTrue);
+        expect(officialSeven.isCore(BlessingId.qiDeWanGe), isTrue);
+        expect(officialSeven.recommendedExtras, [BlessingId.caiJun]);
 
-      final reverieSeven = BlessingBuildCatalog.byId('不管三七二十一');
-      expect(reverieSeven.archetype, BlessingArchetype.seven);
-      expect(reverieSeven.isCore(BlessingId.qiDeJieFang), isTrue);
-      expect(reverieSeven.isCore(BlessingId.qiDeGongMing), isTrue);
-      expect(reverieSeven.recommendedExtras, [BlessingId.qiDeJianYue]);
-      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeGongMing), [
-        reverieSeven,
+        final reverieSeven = BlessingBuildCatalog.byId('不管三七二十一');
+        expect(reverieSeven.archetype, BlessingArchetype.seven);
+        expect(reverieSeven.isCore(BlessingId.qiDeJieFang), isTrue);
+        expect(reverieSeven.isCore(BlessingId.qiDeGongMing), isTrue);
+        expect(reverieSeven.recommendedExtras, [BlessingId.qiDeJianYue]);
+        expect(
+          BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeGongMing),
+          [reverieSeven],
+        );
+        expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeJianYue), [
+          reverieSeven,
+        ]);
+      },
+    );
+
+    test('updates 肖像连抽, preserves official 扩军 purity, and registers P2 reverie builds', () {
+      final portraitDraw = BlessingBuildCatalog.byId('肖像连抽');
+      expect(portraitDraw.archetype, BlessingArchetype.royal);
+      expect(portraitDraw.recommendedExtras, [
+        BlessingId.caiJun,
+        BlessingId.xiaoFeiZhuYi,
       ]);
-      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.qiDeJianYue), [
-        reverieSeven,
+      expect(portraitDraw.antiSynergyNote, contains('列王'));
+      expect(portraitDraw.antiSynergyNote, contains('裁军'));
+
+      final officialArmy = BlessingBuildCatalog.byId('扩军');
+      expect(officialArmy.archetype, BlessingArchetype.army);
+      expect(
+        officialArmy.allBlessings.every(
+          (id) => !BlessingCatalog.byId(id).isExpanded,
+        ),
+        isTrue,
+      );
+
+      final colossus = BlessingBuildCatalog.byId('巨像踏城');
+      expect(colossus.archetype, BlessingArchetype.heavyRisk);
+      expect(colossus.isCore(BlessingId.shiFuZhe), isTrue);
+      expect(colossus.isCore(BlessingId.duoCheng), isTrue);
+      expect(colossus.recommendedExtras, [
+        BlessingId.juXiangYueJie,
+        BlessingId.mingJie,
       ]);
+      expect(
+        colossus.allNormalBlessings,
+        containsAll([
+          BlessingId.fuSheng,
+          BlessingId.xuZhangShengShi,
+          BlessingId.geLiYa,
+          BlessingId.baoJun,
+          BlessingId.buYiZhiCai,
+        ]),
+      );
+      expect(colossus.antiSynergyNote, contains('换血'));
+      expect(colossus.antiSynergyNote, contains('强制停牌'));
+      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.juXiangYueJie), [
+        colossus,
+      ]);
+
+      final kaleidoscope = BlessingBuildCatalog.byId('万花齐放');
+      expect(kaleidoscope.archetype, BlessingArchetype.chromatic);
+      expect(kaleidoscope.isCore(BlessingId.huaCheYouXing), isTrue);
+      expect(
+        kaleidoscope.tierOf(BlessingId.feiSeZhiXing),
+        BlessingBuildTier.subCore,
+      );
+      expect(
+        kaleidoscope.tierOf(BlessingId.heiSeYouMo),
+        BlessingBuildTier.subCore,
+      );
+      expect(
+        kaleidoscope.allNormalBlessings,
+        containsAll([
+          BlessingId.zhaoShiChiCheng,
+          BlessingId.zhaoShiBenFang,
+          BlessingId.zhaoShiGuiZe,
+          BlessingId.zhaoShiAiDao,
+        ]),
+      );
+      expect(kaleidoscope.recommendedExtras, [BlessingId.wanHuaDieYing]);
+      expect(kaleidoscope.antiSynergyNote, contains('裁军'));
+      expect(kaleidoscope.antiSynergyNote, contains('众魂'));
+      expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.wanHuaDieYing), [
+        kaleidoscope,
+      ]);
+
+      final fullMobilization = BlessingBuildCatalog.byId('全员总动员');
+      expect(fullMobilization.archetype, BlessingArchetype.army);
+      expect(fullMobilization.isCore(BlessingId.quanYuanZhengZhao), isTrue);
+      expect(fullMobilization.isCore(BlessingId.kuoJun), isTrue);
+      expect(fullMobilization.isCore(BlessingId.xinBingXunLian), isTrue);
+      expect(
+        fullMobilization.allNormalBlessings,
+        containsAll([
+          BlessingId.yiJiWeiSan,
+          BlessingId.shiFuZhe,
+          BlessingId.xiaoHaoZhan,
+          BlessingId.bingYuanWanBei,
+          BlessingId.ruWuJianCha,
+        ]),
+      );
+      expect(fullMobilization.recommendedExtras, [BlessingId.xiaoFeiZhuYi]);
+      expect(fullMobilization.antiSynergyNote, contains('删牌提纯'));
+      expect(
+        BlessingBuildCatalog.buildsForBlessing(BlessingId.quanYuanZhengZhao),
+        [fullMobilization],
+      );
     });
 
     test('Chinese recipe parser supports quote-optional names and reports unknown names clearly', () {

@@ -93,7 +93,9 @@ class PackLootOverlay extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    '${loot.packType.label} · 3 张牌已全部加入牌库',
+                                    loot.doubledByKuoJun
+                                        ? '${loot.packType.label} · 3 张牌已翻倍加入牌库'
+                                        : '${loot.packType.label} · 3 张牌已全部加入牌库',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

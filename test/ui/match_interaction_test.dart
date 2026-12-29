@@ -4695,7 +4695,7 @@ void main() {
     );
 
     testWidgets(
-      'QuanYuanZhengZhao shop shows 全拿·3张 & 0 金 · 全拿 (change pack stays 2 金块), buys at 0 gold, opens PackLootOverlay with/without KuoJun badge, and dismisses cleanly via button or backdrop without re-opening',
+      'QuanYuanZhengZhao shop keeps static 牌包·3选1 & original copy while showing blessing override callout & 0 金 · 全拿 (change pack stays 2 金块), buys at 0 gold, opens PackLootOverlay with/without KuoJun badge, and dismisses cleanly via button or backdrop without re-opening',
       (tester) async {
         tester.view.physicalSize = const Size(800, 360);
         tester.view.devicePixelRatio = 1.0;
@@ -4793,12 +4793,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
-        // 2 card packs show 全拿·3张 & 0 金 · 全拿; change pack stays 变化·7选1 & 2 金块 · 开启
-        expect(find.text('全拿·3张'), findsNWidgets(2));
+        // 2 card packs keep static 牌包·3选1 & original description, plus blessing override callout & 0 金 · 全拿; change pack stays 变化·7选1 & 2 金块 · 开启
+        expect(find.text('牌包·3选1'), findsNWidgets(2));
+        expect(find.textContaining('可以选择 1 张加入牌库'), findsNWidgets(2));
+        expect(find.text('全员征召生效：展示的 3 张牌将全部加入牌库'), findsNWidgets(2));
         expect(find.text('0 金 · 全拿'), findsNWidgets(2));
         expect(find.text('变化·7选1'), findsOneWidget);
         expect(find.text('2 金块 · 开启'), findsOneWidget);
-        expect(find.text('牌包·3选1'), findsNothing);
 
         // Tap first card pack at 0 gold -> immediately opens PackLootOverlay
         await tester.tap(find.text('0 金 · 全拿').first);
@@ -4830,7 +4831,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         expect(tester.takeException(), isNull);
         expect(find.byType(PackLootOverlay), findsNothing);
-        expect(find.text('全拿·3张'), findsNothing);
+        expect(find.text('全员征召生效：展示的 3 张牌将全部加入牌库'), findsNothing);
         expect(find.text('0 金 · 全拿'), findsNothing);
         // 1 unpurchased card pack + 1 grayscaled purchased underlay both show 牌包·3选1
         expect(find.text('牌包·3选1'), findsNWidgets(2));
@@ -4881,7 +4882,7 @@ void main() {
         expect(tester.takeException(), isNull);
 
         expect(find.byType(PackLootOverlay), findsOneWidget);
-        expect(find.text('附术牌包 · 3 张牌已全部加入牌库'), findsOneWidget);
+        expect(find.text('附术牌包 · 3 张牌已翻倍加入牌库'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('pack_loot_kuojun_badge')),
           findsOneWidget,

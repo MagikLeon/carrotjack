@@ -16,7 +16,7 @@
 
 ## 引擎规则
 
-7. **爆牌三层顺序与事件不可合并**：`_evaluateBustHooks` 按「① 数值修正层（`暴君 → 复生`）→ ② 强制防爆层（`7的挽歌 → 命结`）→ ③ 确认爆牌落锁（不可逆 `busted = true`）」分层执行。数值修正层即使抬上限后仍爆牌，也必须**先**独立发出对应 `TriggerTiming.bustPrevention` 事件（`overrideBusted: false`）、**再**流向后续层级或发「爆牌」事件，保证前端逐条播报可见；同时严禁把 `busted` 改成动态推导 `currentPoints > pointLimit`，否则「忌惮」全体上限 +2 会误把已爆牌对手救回。
+7. **爆牌三层顺序、事件不可合并与 `triggerCard` / `cardAlreadyRevealed` 边界**：`_evaluateBustHooks` 按「① 数值修正层（`暴君 → 复生`）→ ② 强制防爆层（`7的挽歌 → 巨像越界 → 命结`）→ ③ 确认爆牌落锁（不可逆 `busted = true`）」分层执行。数值修正层即使抬上限后仍爆牌，也必须**先**独立发出对应 `TriggerTiming.bustPrevention` 事件（`overrideBusted: false`）、**再**流向后续层级或发「爆牌」事件，保证前端逐条播报可见；同时严禁把 `busted` 改成动态推导 `currentPoints > pointLimit`，否则「忌惮」全体上限 +2 会误把已爆牌对手救回。另需注意：`completeRetrospectDiscard` 调用 `_evaluateBustHooks` 时 `triggerCard` 必须传 `null`（回溯丢弃绝不触发《巨像越界》），且对已揭牌回溯卡调用 `previewDrawOutcome` 时须传 `cardAlreadyRevealed: true`，避免重复模拟《换血》改点与《万花叠影》抽牌上限增益。
 8. **商店刷新与锁定的防重约束**：`ShopGenerator.generateShop` 必须同时排除“已拥有祝福”和“已锁定祝福”，并把已锁定的附加祝福计入“最多 1 个附加祝福”上限；否则刷新会刷出重复祝福或第 2 个附加祝福。
 9. **保持 `lib/engine/` 纯 Dart**：不要为了方便读取资源或颜色而在引擎里引入 Flutter/UI 包，所有 UI 图标路径与配色均留在 `lib/ui/`。
 10. **牌库随机改牌不得改写当前桌面 `hand`**：盘中防爆（`7的挽歌`）与结算阶段改牌库（`联姻`、`昭示哀悼`）调用 `_mutateCardById` 时必须传 `mutateHand: false`（`7的挽歌` 优先挑未抽 `drawPile` 非 7 牌），防止当前桌面手牌牌面突兀变形导致 `roundPointAdjustment` 漂移（如 `21 → 18`）或结算弹窗展示手牌与计分错位；编写相关单测时须让 `hand` 与 `permanentDeck` 共享真实卡牌 ID。

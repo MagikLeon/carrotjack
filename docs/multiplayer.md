@@ -24,7 +24,7 @@ lib/multiplayer/
 - **意外断线 vs 主动离场**（严格区分）：
   - **意外断线**：保留席位、**绝不启用 AI 替玩家花钱或改牌库**；阶段超时由服务端执行非破坏兜底（自动停牌、保留回溯牌、跳过未完卡包/变化包并就绪商店）。在「无限时间」档位下，仅当阻塞当前进度的真人掉线时才启动 20s 宽限倒计时防死锁。
   - **主动离场**：对局中提交 `LeaveRoomClientMessage` 视为弃权，服务端立即派发**仅服务端允许的** `ConvertSeatToAiAction` 将该席位永久转为 `[AI]` 接管，其余玩家零等待。
-- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，同时成对写入 `drawPileProjected: true` 与 `topDrawEnchantment` 给卡背视觉，避免真实牌库顶无附术时 `visibleTopDrawEnchantment` 错误回退到重排后的 `drawPile.first.enchantment`）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对全席位（含自己）统一清空内部防重复计数 `PlayerState.shopSeenBlessingCounts`（空 Map 省略出线）；对所有视角（含对手）**原样保留 `PlayerState.sevenTransgressionCount`**（防止对手端本地误算 28/35 点爆牌）以及定轮积分公开统计字段（`carrotPoints`、`roundWinCount`、`bustCount`、`bestRoundPoints`、`roundBonusCarrotPoints`，保障联机实时排行、表盘领先高亮、单轮决算与终局 4 人总榜一致）。
+- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，同时成对写入 `drawPileProjected: true` 与 `topDrawEnchantment` 给卡背视觉，避免真实牌库顶无附术时 `visibleTopDrawEnchantment` 错误回退到重排后的 `drawPile.first.enchantment`）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对全席位（含自己）统一清空内部防重复计数 `PlayerState.shopSeenBlessingCounts`（空 Map 省略出线）；对所有视角（含对手）**原样保留公开回合状态** `PlayerState.sevenTransgressionCount`（防止对手端本地误算 28/35 点爆牌）、`PlayerState.colossusOverstepTriggeredThisRound` 以及定轮积分公开统计字段（`carrotPoints`、`roundWinCount`、`bustCount`、`bestRoundPoints`、`roundBonusCarrotPoints`，保障联机实时排行、表盘领先高亮、单轮决算与终局 4 人总榜一致）；而商店私有状态 `PlayerState.freeAllPackUsedThisShop` 与《全员征召》战利品载荷 `ShopState.lastPackLoot` 仅对本人席位保留、对对手席位统一裁剪置空（`false` / `null`，保持协议号 `v3` 向后兼容）。
 - **结算与商店联机节奏**：结算标准档 `5s` / 宽松档 `8s`，仅等待存活真人确认（`requiredCount = 存活真人数`）；商店点击「下一轮」后不可反悔并立刻收起商店回到牌桌等待。
 
 ## 3. 服务端节拍与客户端动画对齐（重要！）
