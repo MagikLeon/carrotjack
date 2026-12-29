@@ -102,7 +102,7 @@ class AiStrategy {
     }
 
     // Calculate bust risk from remaining draw pile (or standard deck if empty).
-    // Normal & Hard evaluate Tier 1 (暴君 -> 复生) and Tier 2 (7的挽歌 -> 命结)
+    // Normal & Hard evaluate Tier 1 (暴君 -> 复生) and Tier 2 (7的挽歌 -> 巨像越界 -> 命结)
     // bust-prevention hooks; Easy stays conservative without hook lookahead.
     final includeBustHooks = state.aiDifficulty != AiDifficulty.easy;
     final risk = _estimateDrawRisk(
@@ -142,6 +142,7 @@ class AiStrategy {
     // Hard AI proactively pushes when Tier 1/2 rescues yield strong upside:
     // - 复生 1~2pt overflow grants +1 HP, +2 permanent limit, +3 gold without busting
     // - 7的挽歌 locks exact 21 (doubled to 42 with 7的解放)
+    // - 巨像越界 locks high overstep points + heavy/overstep settlement bonus
     // - 暴君 opens a huge +10 limit ceiling
     if (state.aiDifficulty == AiDifficulty.hard) {
       if (risk.fuShengSaveProb >= 0.25) {
@@ -151,6 +152,9 @@ class AiStrategy {
         maxAcceptableBustProb += ai.hasBlessing(BlessingId.qiDeJieFang)
             ? 0.14
             : 0.08;
+      }
+      if (risk.colossusSaveProb >= 0.20) {
+        maxAcceptableBustProb += 0.10;
       }
       if (risk.baoJunSaveProb >= 0.25) {
         maxAcceptableBustProb += 0.08;
@@ -162,7 +166,7 @@ class AiStrategy {
       maxAcceptableBustProb += 0.12;
     }
     // If very close to limit (margin <= 2), almost always stand unless a
-    // positive Tier 1/2 rescue (暴君 / 复生 / 7的挽歌) is meaningfully reachable.
+    // positive Tier 1/2 rescue (暴君 / 复生 / 7的挽歌 / 巨像越界) is meaningfully reachable.
     if (margin <= 2) {
       if (includeBustHooks && risk.positiveRescueProb >= 0.25) {
         if (state.aiDifficulty == AiDifficulty.normal) {
@@ -204,6 +208,7 @@ class AiStrategy {
     int baoJunSaveCount = 0;
     int fuShengSaveCount = 0;
     int qiDeWanGeSaveCount = 0;
+    int colossusSaveCount = 0;
     int mingJieSaveCount = 0;
 
     for (final card in pool) {
@@ -225,6 +230,8 @@ class AiStrategy {
           fuShengSaveCount++;
         case BustPreviewKind.savedByQiDeWanGe:
           qiDeWanGeSaveCount++;
+        case BustPreviewKind.savedByColossusOverstep:
+          colossusSaveCount++;
         case BustPreviewKind.savedByMingJie:
           mingJieSaveCount++;
         case BustPreviewKind.busted:
@@ -238,6 +245,7 @@ class AiStrategy {
       baoJunSaveProb: baoJunSaveCount / total,
       fuShengSaveProb: fuShengSaveCount / total,
       qiDeWanGeSaveProb: qiDeWanGeSaveCount / total,
+      colossusSaveProb: colossusSaveCount / total,
       mingJieSaveProb: mingJieSaveCount / total,
     );
   }
@@ -322,6 +330,7 @@ class AiStrategy {
             BustPreviewKind.savedByFuSheng => sim.points + 25,
             BustPreviewKind.savedByBaoJun => sim.points + 10,
             BustPreviewKind.savedByQiDeWanGe => sim.points + 15,
+            BustPreviewKind.savedByColossusOverstep => sim.points + 18,
             BustPreviewKind.safe => sim.points,
           };
           if (sim.sevenTransgressionTriggered) {
@@ -542,6 +551,14 @@ class AiStrategy {
           : (card.enchantment == CardEnchantment.retrospect ? 3.5 : 3.0);
     }
     if (card.isAce) score += 2.5;
+    if (ai.hasBlessing(BlessingId.juXiangYueJie) &&
+        card.isNumberCard &&
+        card.effectiveValue >= 8) {
+      score += 4.5;
+    }
+    if (ai.hasBlessing(BlessingId.wanHuaDieYing) && card.isMulticolor) {
+      score += 5.0;
+    }
 
     switch (arch) {
       case BlessingArchetype.royal:
@@ -669,6 +686,49 @@ class AiStrategy {
         }
       }
 
+      // 巨像越界：大牌流派觉醒附加终结技
+      if (def.id == BlessingId.juXiangYueJie) {
+        final heavyCount = ai.permanentDeck
+            .where((c) => c.isNumberCard && c.effectiveValue >= 8)
+            .length;
+        final heavyBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.heavyRisk,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.heavyRisk || heavyBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (heavyCount >= 4) {
+            base += 2.0;
+          }
+        } else if (heavyCount >= 5) {
+          base += 3.0;
+        }
+      }
+
+      // 万花叠影：彩花多色流派觉醒附加终结技
+      if (def.id == BlessingId.wanHuaDieYing) {
+        final multiCount = ai.permanentDeck.where((c) => c.isMulticolor).length;
+        final chromaticBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.chromatic,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.chromatic ||
+            chromaticBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (multiCount >= 3) {
+            base += 2.0;
+          }
+        } else if (multiCount >= 4) {
+          base += 3.0;
+        }
+      }
+
       // 裁军 locks hand size to 3: avoid when holding multi-card engines or
       // outside 3-card precision builds (王庭 / 7点).
       if (def.id == BlessingId.caiJun) {
@@ -728,6 +788,7 @@ class _DrawRiskSummary {
     required this.baoJunSaveProb,
     required this.fuShengSaveProb,
     required this.qiDeWanGeSaveProb,
+    required this.colossusSaveProb,
     required this.mingJieSaveProb,
   });
 
@@ -735,8 +796,9 @@ class _DrawRiskSummary {
   final double baoJunSaveProb;
   final double fuShengSaveProb;
   final double qiDeWanGeSaveProb;
+  final double colossusSaveProb;
   final double mingJieSaveProb;
 
   double get positiveRescueProb =>
-      baoJunSaveProb + fuShengSaveProb + qiDeWanGeSaveProb;
+      baoJunSaveProb + fuShengSaveProb + qiDeWanGeSaveProb + colossusSaveProb;
 }

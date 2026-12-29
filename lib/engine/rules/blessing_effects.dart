@@ -76,7 +76,10 @@ enum BustPreviewKind {
   /// Exceeded limit, prevented by Tier 2.1 「7的挽歌」 (points set to 21).
   savedByQiDeWanGe,
 
-  /// Exceeded limit, prevented by Tier 2.2 「命结」 (points reset to overflow).
+  /// Exceeded limit, prevented by Tier 2.2 「巨像越界」 (keep all points, force stand).
+  savedByColossusOverstep,
+
+  /// Exceeded limit, prevented by Tier 2.3 「命结」 (points reset to overflow).
   savedByMingJie,
 
   /// Confirmed bust (Tier 3).
@@ -115,6 +118,11 @@ class DrawPreviewResult {
 /// Complete hook implementation for 巫术祝福 + 4 附术, emitting ordered [TriggerEvent]s.
 class BlessingEffects {
   BlessingEffects._();
+
+  /// Whether [card] qualifies as a ≥ 8 number card for 「夺城」 / 「巨像越界」
+  /// (strictly post-「换血」 effective value, excluding J/Q/K/A).
+  static bool _isHeavyNumberCard(PlayingCard card) =>
+      card.isNumberCard && card.effectiveValue >= 8;
 
   static VisualSeatSnapshot _snapshot(
     PlayerState p,
@@ -946,8 +954,9 @@ class BlessingEffects {
       preDrawPoints: preDrawPoints,
       rt: rt,
     );
-    p = _evaluateBustHooks(p, rt);
+    p = _evaluateBustHooks(p, rt, triggerCard: drawnCard);
     if (!p.busted &&
+        !p.stood &&
         !p.hasBlessing(BlessingId.caiJun) &&
         p.hand.length >= rt.config.defaultHandLimit) {
       p = p.copyWith(stood: true);
@@ -1044,10 +1053,11 @@ class BlessingEffects {
     );
 
     // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
-    p = _evaluateBustHooks(p, rt);
+    p = _evaluateBustHooks(p, rt, triggerCard: resolvedCard);
 
     // Sub-stage 5: Hand limit cap (if reached 15 cards & not 裁军, auto-stand)
     if (!p.busted &&
+        !p.stood &&
         !p.hasBlessing(BlessingId.caiJun) &&
         p.hand.length >= rt.config.defaultHandLimit) {
       p = p.copyWith(stood: true);
@@ -1458,9 +1468,7 @@ class BlessingEffects {
     }
 
     // 10. 夺城：数字牌且点数 ≥8 -> 本轮上限 +4
-    if (p.hasBlessing(BlessingId.duoCheng) &&
-        card.isNumberCard &&
-        card.effectiveValue >= 8) {
+    if (p.hasBlessing(BlessingId.duoCheng) && _isHeavyNumberCard(card)) {
       p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 4);
       p = _appendLog(p, '夺城：本轮上限 +4');
       _emitPlayerEvent(
@@ -1756,6 +1764,28 @@ class BlessingEffects {
       );
     }
 
+    // 18. 万花叠影：抽到带有「附术·多彩」的牌 -> 本轮点数上限 +1
+    if (p.hasBlessing(BlessingId.wanHuaDieYing) && card.isMulticolor) {
+      p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 1);
+      p = _appendLog(p, '万花叠影：多彩牌本轮上限 +1');
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '万花叠影',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.wanHuaDieYing,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '本轮点数上限 +1',
+          ),
+        ],
+        limitDelta: 1,
+        overrideBusted: false,
+      );
+    }
+
     all[playerIndex] = p;
     return (players: all, card: card);
   }
@@ -1817,9 +1847,13 @@ class BlessingEffects {
   /// Sub-stage 4 of [onCardEnteredHand]: 3-tier bust evaluation with an irreversible
   /// bust lock at Tier 3 (so later limit buffs like 「忌惮」 never un-bust locked seats):
   /// - Tier 1 (数值修正层): adjusts limit/stats and re-evaluates score; specific before general (暴君 -> 复生).
-  /// - Tier 2 (强制防爆兜底层): explicitly prevents bust & rewrites score; conditional before unconditional (7的挽歌 -> 命结).
+  /// - Tier 2 (强制防爆兜底层): explicitly prevents bust & rewrites score; conditional before unconditional (7的挽歌 -> 巨像越界 -> 命结).
   /// - Tier 3 (确认爆牌落锁 + 爆牌后遗言层): marks `busted = true, stood = true` permanently.
-  static PlayerState _evaluateBustHooks(PlayerState p, BlessingRuntime rt) {
+  static PlayerState _evaluateBustHooks(
+    PlayerState p,
+    BlessingRuntime rt, {
+    PlayingCard? triggerCard,
+  }) {
     var cur = p;
     int limit = cur.pointLimit(rt.config.defaultPointLimit);
     var score = ScoreCalculator.evaluate(
@@ -1984,7 +2018,38 @@ class BlessingEffects {
       return cur;
     }
 
-    // Tier 2.2: 命结（阻止爆牌，将超出上限的部分变为当前点数，每轮限 1 次）
+    // Tier 2.2: 巨像越界（抽到点数 ≥ 8 的数字牌导致爆牌 -> 阻止爆牌、保留全部点数并强制停牌，每轮限 1 次）
+    if (cur.hasBlessing(BlessingId.juXiangYueJie) &&
+        !cur.colossusOverstepTriggeredThisRound &&
+        triggerCard != null &&
+        _isHeavyNumberCard(triggerCard)) {
+      cur = cur.copyWith(
+        colossusOverstepTriggeredThisRound: true,
+        stood: true,
+        busted: false,
+      );
+      cur = _appendLog(cur, '巨像越界触发：阻止爆牌，保留 ${score.currentPoints} 点并强制停牌');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.bustPrevention,
+        sourceName: '巨像越界',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.juXiangYueJie,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '阻止爆牌，保留 ${score.currentPoints} 点并强制停牌',
+          ),
+        ],
+        scoreBadgeText: '越界停牌',
+        overrideScore: score.currentPoints,
+        overrideBusted: false,
+      );
+      return cur;
+    }
+
+    // Tier 2.3: 命结（阻止爆牌，将超出上限的部分变为当前点数，每轮限 1 次）
     if (cur.hasBlessing(BlessingId.mingJie) && !cur.mingJieUsedThisRound) {
       final overflow = score.currentPoints - limit;
       final delta = overflow - score.currentPoints;
@@ -2038,7 +2103,7 @@ class BlessingEffects {
   }
 
   /// Pure, side-effect-free simulation of Tier 1 (`暴君` -> `复生`) and
-  /// Tier 2 (`7的挽歌` -> `命结`) bust hooks matching [_evaluateBustHooks].
+  /// Tier 2 (`7的挽歌` -> `巨像越界` -> `命结`) bust hooks matching [_evaluateBustHooks].
   ///
   /// Used by AI risk estimation and mid-turn interaction previews so bust-hook
   /// rules stay single-sourced alongside the authoritative engine hooks.
@@ -2050,6 +2115,7 @@ class BlessingEffects {
     int extraLimitDelta = 0,
     int sevenTransgressionCount = 0,
     bool includeBustHooks = true,
+    PlayingCard? triggerCard,
   }) {
     var rawLimit =
         defaultPointLimit +
@@ -2136,7 +2202,20 @@ class BlessingEffects {
       );
     }
 
-    // Tier 2.2: 命结（阻止爆牌，超出上限的部分变为当前点数）
+    // Tier 2.2: 巨像越界（抽到点数 ≥ 8 的数字牌导致爆牌 -> 阻止爆牌、保留全部点数并强制停牌）
+    if (player.hasBlessing(BlessingId.juXiangYueJie) &&
+        !player.colossusOverstepTriggeredThisRound &&
+        triggerCard != null &&
+        _isHeavyNumberCard(triggerCard)) {
+      return DrawPreviewResult(
+        points: score.currentPoints,
+        pointLimit: limit,
+        outcome: BustPreviewKind.savedByColossusOverstep,
+        fuShengTriggered: fuShengTriggered,
+      );
+    }
+
+    // Tier 2.3: 命结（阻止爆牌，超出上限的部分变为当前点数）
     if (player.hasBlessing(BlessingId.mingJie) &&
         !player.mingJieUsedThisRound) {
       final overflow = score.currentPoints - limit;
@@ -2160,7 +2239,7 @@ class BlessingEffects {
   /// Pure, side-effect-free simulation of drawing [card] into [player]'s hand:
   /// applies deterministic draw-time limit/point modifiers (`裁军`, `王国`, `换血`,
   /// `忌惮`, `双生子`, `歌利亚`, `虚张声势`, `夺城`, `列王`, `壮大`, `绯色之形`,
-  /// `黑色幽默`), then simulates `7的僭越` and evaluates [previewBustOutcome].
+  /// `黑色幽默`, `万花叠影`), then simulates `7的僭越` and evaluates [previewBustOutcome].
   ///
   /// Set [cardAlreadyRevealed] to `true` when previewing a 「附术·回溯」 keep
   /// decision whose on-draw blessings (including 「换血」) already ran during
@@ -2227,8 +2306,7 @@ class BlessingEffects {
 
       // 夺城：数字牌且点数 ≥8 -> 本轮上限 +4
       if (player.hasBlessing(BlessingId.duoCheng) &&
-          simCard.isNumberCard &&
-          simCard.effectiveValue >= 8) {
+          _isHeavyNumberCard(simCard)) {
         extraLimitDelta += 4;
       }
 
@@ -2258,6 +2336,12 @@ class BlessingEffects {
         if (simCard.matchesSuit(CardSuit.spade)) extraLimitDelta += 1;
         if (simCard.matchesSuit(CardSuit.club)) extraLimitDelta += 1;
       }
+
+      // 万花叠影：抽到「附术·多彩」牌 -> 本轮上限 +1
+      if (player.hasBlessing(BlessingId.wanHuaDieYing) &&
+          simCard.isMulticolor) {
+        extraLimitDelta += 1;
+      }
     }
 
     // 7的僭越（位于换血之后、爆牌判定之前）
@@ -2278,6 +2362,7 @@ class BlessingEffects {
       extraLimitDelta: extraLimitDelta,
       sevenTransgressionCount: nextTransgressionCount,
       includeBustHooks: includeBustHooks,
+      triggerCard: simCard,
     );
     if (!sevenTransgressionTriggered) return res;
     return DrawPreviewResult(
@@ -2799,6 +2884,59 @@ class BlessingEffects {
             ),
           ],
           extraDelta: suits,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.9 巨像越界：未爆牌结算时，手牌每有 1 张点数 ≥ 8 的数字牌 +6，本轮触发过越界停牌再 +12
+    if (!cur.busted && cur.hasBlessing(BlessingId.juXiangYueJie)) {
+      final heavyCount = initialHand.where(_isHeavyNumberCard).length;
+      final overstepBonus = cur.colossusOverstepTriggeredThisRound ? 12 : 0;
+      final bonus = heavyCount * 6 + overstepBonus;
+      if (bonus > 0) {
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        final detail = cur.colossusOverstepTriggeredThisRound
+            ? '$heavyCount 张 ≥8 数字牌 + 越界停牌奖励，本轮额外点数 +$bonus'
+            : '$heavyCount 张 ≥8 数字牌，本轮额外点数 +$bonus';
+        cur = _appendLog(cur, '巨像越界：$detail');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '巨像越界',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.juXiangYueJie,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.extraUp, label: detail),
+          ],
+          extraDelta: bonus,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.10 万花叠影：未爆牌结算时，手牌每有 1 张「附术·多彩」牌 +3，≥ 6 张再 +10
+    if (!cur.busted && cur.hasBlessing(BlessingId.wanHuaDieYing)) {
+      final multiCount = initialHand.where((c) => c.isMulticolor).length;
+      if (multiCount > 0) {
+        final bonus = multiCount * 3 + (multiCount >= 6 ? 10 : 0);
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        final detail = multiCount >= 6
+            ? '$multiCount 张多彩牌（满 6 张额外 +10），本轮额外点数 +$bonus'
+            : '$multiCount 张多彩牌，本轮额外点数 +$bonus';
+        cur = _appendLog(cur, '万花叠影：$detail');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '万花叠影',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.wanHuaDieYing,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.extraUp, label: detail),
+          ],
+          extraDelta: bonus,
           overrideScore: resolvedBase,
         );
       }

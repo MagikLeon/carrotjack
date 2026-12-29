@@ -4679,5 +4679,97 @@ void main() {
       );
       expect(survivalExport, contains('｜HP 10/10'));
     });
+
+    test('GameEngine resets colossusOverstepTriggeredThisRound in _startNextRound and completes full overstep round lifecycle', () {
+      const cardH1 = PlayingCard(
+        id: 'h1',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+      );
+      const cardH2 = PlayingCard(
+        id: 'h2',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+      const cardDraw10 = PlayingCard(
+        id: 'd10',
+        suit: CardSuit.club,
+        rank: CardRank.ten,
+      );
+      const cardOpp = PlayingCard(
+        id: 'o1',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+      );
+
+      final initialState = GameState(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardH1, cardH2, cardDraw10],
+            drawPile: [cardDraw10],
+            hand: [cardH1, cardH2],
+            blessings: [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [cardOpp],
+            drawPile: [],
+            hand: [cardOpp],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(initialState, seed: 99);
+      // 1. Human draws 10 -> 28 / 21 -> 巨像越界 triggers, preserves 28 points and forces stand!
+      var s = engine.dispatch(const AdvanceStepRevealAction());
+      final humanAfterDraw = s.playerById('human');
+      expect(humanAfterDraw.busted, isFalse);
+      expect(humanAfterDraw.stood, isTrue);
+      expect(humanAfterDraw.colossusOverstepTriggeredThisRound, isTrue);
+      expect(s.phase, GamePhase.settlingEffects);
+
+      // 2. Settle round -> 28 base + (3 * 6 + 12) extra = 58 final points, wins rank 1!
+      while (s.phase == GamePhase.settlingEffects) {
+        s = engine.dispatch(const AdvanceSettlementStepAction());
+      }
+      expect(s.phase, GamePhase.roundSettlement);
+      final humanRes = s.lastSettlement!.results.firstWhere(
+        (r) => r.playerId == 'human',
+      );
+      expect(humanRes.busted, isFalse);
+      expect(humanRes.basePoints, 28);
+      expect(humanRes.extraPoints, 30);
+      expect(humanRes.finalPoints, 58);
+      expect(humanRes.rank, 1);
+
+      // 3. Proceed to shop -> ready all -> Round 2 resets colossusOverstepTriggeredThisRound to false
+      s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+      expect(s.phase, GamePhase.shop);
+      s = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+      s = engine.dispatch(const ShopReadyAction(playerId: 'ai_1'));
+      expect(s.roundNumber, 2);
+      expect(s.playerById('human').colossusOverstepTriggeredThisRound, isFalse);
+    });
   });
 }

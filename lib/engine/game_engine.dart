@@ -224,6 +224,7 @@ class GameEngine {
           baoJunUsedThisRound: false,
           qiDeWanGeUsedThisRound: false,
           mingJieUsedThisRound: false,
+          colossusOverstepTriggeredThisRound: false,
           sevenTransgressionCount: 0,
           roundBonusCarrotPoints: 0,
           clearShopState: true,

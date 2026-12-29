@@ -2981,4 +2981,858 @@ void main() {
       expect(s.playerById('human').carrotPoints, 25);
     });
   });
+
+  group('Reverie P2 Blessings (巨像越界 / 万花叠影)', () {
+    BlessingRuntime makeReverieRt([int seed = 1]) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        rng: Random(seed),
+        nextCardId: () => 'rp2_c_${++cId}',
+        nextInteractionId: () => 'rp2_i_${++iId}',
+      );
+    }
+
+    PlayingCard makeCard(
+      String id,
+      CardRank rank, {
+      CardSuit suit = CardSuit.spade,
+      CardEnchantment? enchantment,
+    }) => PlayingCard(id: id, suit: suit, rank: rank, enchantment: enchantment);
+
+    GameState makeStepState(
+      PlayerState player, {
+      AiDifficulty difficulty = AiDifficulty.hard,
+      GamePhase phase = GamePhase.stepDecision,
+    }) => GameState(
+      config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+      aiDifficulty: difficulty,
+      roundNumber: 4,
+      stepNumber: 3,
+      startingPlayerIndex: 0,
+      activePointerSeatIndex: 0,
+      phase: phase,
+      players: [
+        player,
+        const PlayerState(
+          id: 'opp',
+          name: 'Opp',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [],
+          blessings: [],
+          stood: true,
+        ),
+      ],
+    );
+
+    test('巨像越界: ≥8 number card prevents bust, preserves points & forces stand; J/Q/K/A and ≤7 bust normally', () {
+      // 1. Trigger with 8, 9, 10
+      for (final rank in [CardRank.eight, CardRank.nine, CardRank.ten]) {
+        final rt = makeReverieRt();
+        final p = PlayerState(
+          id: 'p1',
+          name: 'Colossus',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: const [],
+          hand: [
+            makeCard('h1', CardRank.nine),
+            makeCard('h2', CardRank.nine, suit: CardSuit.heart),
+          ], // 18 points
+          blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+        );
+
+        final after = BlessingEffects.onCardEnteredHand(
+          players: [p],
+          playerIndex: 0,
+          drawnCard: makeCard('d1', rank, suit: CardSuit.club),
+          rt: rt,
+        ).first;
+        final events = rt.drainEvents();
+        final expectedPoints = 18 + rank.baseValue;
+
+        expect(after.busted, isFalse);
+        expect(after.stood, isTrue);
+        expect(after.colossusOverstepTriggeredThisRound, isTrue);
+        final score = ScoreCalculator.evaluate(
+          hand: after.hand,
+          pointLimit: after.pointLimit(21),
+          pointAdjustment: after.roundPointAdjustment,
+        );
+        expect(score.currentPoints, expectedPoints);
+
+        final ev = events.singleWhere(
+          (e) => e.blessingId == BlessingId.juXiangYueJie,
+        );
+        expect(ev.timing, TriggerTiming.bustPrevention);
+        expect(ev.seatDeltas.single.scoreBadgeText, '越界停牌');
+        expect(ev.seatDeltas.single.snapshot?.currentPoints, expectedPoints);
+        expect(ev.seatDeltas.single.snapshot?.busted, isFalse);
+      }
+
+      // 2. Non-qualifying ranks (7, J, Q, K, A) must NOT trigger 巨像越界
+      for (final rank in [
+        CardRank.seven,
+        CardRank.jack,
+        CardRank.queen,
+        CardRank.king,
+        CardRank.ace,
+      ]) {
+        final rt = makeReverieRt();
+        final p = PlayerState(
+          id: 'p1',
+          name: 'Colossus',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: const [],
+          // 21 points so even Ace (1) overflows to 22
+          hand: [
+            makeCard('h1', CardRank.ten),
+            makeCard('h2', CardRank.ten, suit: CardSuit.heart),
+            makeCard('h3', CardRank.ace, suit: CardSuit.diamond),
+          ],
+          blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+        );
+
+        final after = BlessingEffects.onCardEnteredHand(
+          players: [p],
+          playerIndex: 0,
+          drawnCard: makeCard('d1', rank, suit: CardSuit.club),
+          rt: rt,
+        ).first;
+        expect(after.busted, isTrue, reason: '${rank.label} must not trigger');
+        expect(after.colossusOverstepTriggeredThisRound, isFalse);
+      }
+    });
+
+    test('巨像越界 + 换血: 8 shifted to 7 does not trigger on EITHER normal draw or retrospect keep; 9 shifted to 8 triggers on both; retrospect discard never triggers', () {
+      // A. Normal draw: 换血 shifts 8 -> 7 => busts without triggering 巨像越界
+      final rtNormal8 = makeReverieRt();
+      final base = PlayerState(
+        id: 'p1',
+        name: 'Swap',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [makeCard('d8', CardRank.eight)],
+        hand: [
+          makeCard('h1', CardRank.ten),
+          makeCard('h2', CardRank.seven, suit: CardSuit.heart),
+        ], // 17 points; +7 = 24 > 21
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final afterNormal8 = BlessingEffects.onCardEnteredHand(
+        players: [base],
+        playerIndex: 0,
+        drawnCard: makeCard('d8', CardRank.eight),
+        rt: rtNormal8,
+      ).first;
+      expect(afterNormal8.busted, isTrue);
+      expect(afterNormal8.colossusOverstepTriggeredThisRound, isFalse);
+
+      // B. Retrospect keep: 8[回溯] is reduced to 7 in onCardRevealed, so completeRetrospectKeep behaves identically (busts, no 巨像越界)
+      final rtRetro8 = makeReverieRt();
+      final retro8 = makeCard(
+        'r8',
+        CardRank.eight,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final baseRetro8 = base.copyWith(permanentDeck: [retro8]);
+      final revealed8 = BlessingEffects.onCardRevealed(
+        players: [baseRetro8],
+        playerIndex: 0,
+        drawnCard: retro8,
+        rt: rtRetro8,
+      );
+      expect(revealed8.intercepted, isTrue);
+      expect(revealed8.card.effectiveValue, 7);
+      final candidate8 =
+          revealed8.players.first.currentInteraction!.cardCandidates.first;
+      expect(candidate8.effectiveValue, 7);
+
+      final afterRetroKeep8 = BlessingEffects.completeRetrospectKeep(
+        players: [
+          revealed8.players.first.copyWith(pendingInteractions: const []),
+        ],
+        playerIndex: 0,
+        drawnCard: candidate8,
+        rt: rtRetro8,
+      ).first;
+      expect(afterRetroKeep8.busted, isTrue);
+      expect(afterRetroKeep8.colossusOverstepTriggeredThisRound, isFalse);
+
+      // C. Normal draw vs Retrospect keep with 9 + 换血 (9 -> 8): BOTH trigger 巨像越界 and keep 25 points!
+      final rtNormal9 = makeReverieRt();
+      final afterNormal9 = BlessingEffects.onCardEnteredHand(
+        players: [
+          base.copyWith(permanentDeck: [makeCard('d9', CardRank.nine)]),
+        ],
+        playerIndex: 0,
+        drawnCard: makeCard('d9', CardRank.nine),
+        rt: rtNormal9,
+      ).first;
+      expect(afterNormal9.busted, isFalse);
+      expect(afterNormal9.stood, isTrue);
+      expect(afterNormal9.colossusOverstepTriggeredThisRound, isTrue);
+
+      final rtRetro9 = makeReverieRt();
+      final retro9 = makeCard(
+        'r9',
+        CardRank.nine,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final revealed9 = BlessingEffects.onCardRevealed(
+        players: [
+          base.copyWith(permanentDeck: [retro9]),
+        ],
+        playerIndex: 0,
+        drawnCard: retro9,
+        rt: rtRetro9,
+      );
+      final candidate9 =
+          revealed9.players.first.currentInteraction!.cardCandidates.first;
+      expect(candidate9.effectiveValue, 8);
+      final afterRetroKeep9 = BlessingEffects.completeRetrospectKeep(
+        players: [
+          revealed9.players.first.copyWith(pendingInteractions: const []),
+        ],
+        playerIndex: 0,
+        drawnCard: candidate9,
+        rt: rtRetro9,
+      ).first;
+      expect(afterRetroKeep9.busted, isFalse);
+      expect(afterRetroKeep9.stood, isTrue);
+      expect(afterRetroKeep9.colossusOverstepTriggeredThisRound, isTrue);
+
+      // D. Retrospect discard NEVER triggers 巨像越界 even if existing hand exceeds limit (e.g., 虚张声势)
+      final rtDiscard = makeReverieRt();
+      final retro10 = makeCard(
+        'r10',
+        CardRank.ten,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final bluffPlayer = PlayerState(
+        id: 'p1',
+        name: 'Bluff',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [retro10],
+        hand: [
+          makeCard('h1', CardRank.ten),
+          makeCard('h2', CardRank.nine, suit: CardSuit.heart),
+        ], // 19 points
+        blessings: const [
+          OwnedBlessing(
+            id: BlessingId.xuZhangShengShi,
+          ), // -5 limit on draw -> 16
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final revealed10 = BlessingEffects.onCardRevealed(
+        players: [bluffPlayer],
+        playerIndex: 0,
+        drawnCard: retro10,
+        rt: rtDiscard,
+      );
+      final afterDiscard = BlessingEffects.completeRetrospectDiscard(
+        players: [
+          revealed10.players.first.copyWith(pendingInteractions: const []),
+        ],
+        playerIndex: 0,
+        discardedCard: retro10,
+        rt: rtDiscard,
+      ).first;
+      expect(afterDiscard.busted, isTrue);
+      expect(afterDiscard.colossusOverstepTriggeredThisRound, isFalse);
+    });
+
+    test('巨像越界 strict _evaluateBustHooks order: 暴君 -> 复生 -> 7的挽歌 -> 巨像越界 -> 命结', () {
+      // 1. 暴君 saves overflow >= 9 -> 巨像越界 NOT consumed
+      final rtBaoJun = makeReverieRt();
+      final pBaoJun = PlayerState(
+        id: 'p1',
+        name: 'BaoJun',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: const [],
+        hand: [
+          makeCard('h1', CardRank.ten),
+          makeCard('h2', CardRank.ten, suit: CardSuit.heart),
+        ], // 20 + 10 = 30 -> overflow 9 -> 暴君 +10 (limit 31) saves!
+        blessings: const [
+          OwnedBlessing(id: BlessingId.baoJun),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final afterBaoJun = BlessingEffects.onCardEnteredHand(
+        players: [pBaoJun],
+        playerIndex: 0,
+        drawnCard: makeCard('d1', CardRank.ten, suit: CardSuit.club),
+        rt: rtBaoJun,
+      ).first;
+      expect(afterBaoJun.busted, isFalse);
+      expect(afterBaoJun.stood, isFalse);
+      expect(afterBaoJun.baoJunUsedThisRound, isTrue);
+      expect(afterBaoJun.colossusOverstepTriggeredThisRound, isFalse);
+
+      // 2a. 复生 saves overflow <= 2 (23 / 21 -> 23 / 23) -> 巨像越界 NOT consumed
+      final rtFuShengSave = makeReverieRt();
+      final pFuShengSave = PlayerState(
+        id: 'p1',
+        name: 'FuShengSave',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 8,
+        gold: 0,
+        permanentDeck: const [],
+        hand: [
+          makeCard('h1', CardRank.seven),
+          makeCard('h2', CardRank.seven, suit: CardSuit.heart),
+        ], // 14 + 9 = 23 / 21 -> 复生 raises limit to 23 and saves!
+        blessings: const [
+          OwnedBlessing(id: BlessingId.fuSheng),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final afterFsSave = BlessingEffects.onCardEnteredHand(
+        players: [pFuShengSave],
+        playerIndex: 0,
+        drawnCard: makeCard('d1', CardRank.nine, suit: CardSuit.club),
+        rt: rtFuShengSave,
+      ).first;
+      expect(afterFsSave.busted, isFalse);
+      expect(afterFsSave.stood, isFalse);
+      expect(afterFsSave.fuShengUsedThisRound, isTrue);
+      expect(afterFsSave.colossusOverstepTriggeredThisRound, isFalse);
+
+      // 2b. 复生 cannot save overflow > 2 (25 / 21 -> 25 / 23) -> cascades to 巨像越界!
+      final rtFuShengCascade = makeReverieRt();
+      final pFuShengCascade = pFuShengSave.copyWith(
+        hand: [
+          makeCard('h1', CardRank.eight),
+          makeCard('h2', CardRank.eight, suit: CardSuit.heart),
+        ], // 16 + 9 = 25 / 21 -> 复生 (+2 limit -> 23) still bust -> 巨像越界 saves at 25!
+      );
+      final afterFsCascade = BlessingEffects.onCardEnteredHand(
+        players: [pFuShengCascade],
+        playerIndex: 0,
+        drawnCard: makeCard('d1', CardRank.nine, suit: CardSuit.club),
+        rt: rtFuShengCascade,
+      ).first;
+      final fsCascadeEvents = rtFuShengCascade.drainEvents();
+      expect(afterFsCascade.busted, isFalse);
+      expect(afterFsCascade.stood, isTrue);
+      expect(afterFsCascade.fuShengUsedThisRound, isTrue);
+      expect(afterFsCascade.colossusOverstepTriggeredThisRound, isTrue);
+      expect(afterFsCascade.pointLimit(21), 23);
+      final bustPrevIds = fsCascadeEvents
+          .where((e) => e.timing == TriggerTiming.bustPrevention)
+          .map((e) => e.blessingId)
+          .toList();
+      expect(bustPrevIds, [BlessingId.fuSheng, BlessingId.juXiangYueJie]);
+
+      // 3. 7的挽歌 runs BEFORE 巨像越界 when points <= 24; 巨像越界 runs when points > 24
+      final rtWanGe = makeReverieRt();
+      final pWanGe = PlayerState(
+        id: 'p1',
+        name: 'WanGe',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [makeCard('deck2', CardRank.two)],
+        hand: [
+          makeCard('h1', CardRank.seven),
+          makeCard('h2', CardRank.seven, suit: CardSuit.heart),
+        ], // 14 + 10 = 24 -> 7的挽歌 saves first!
+        blessings: const [
+          OwnedBlessing(id: BlessingId.qiDeWanGe),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final afterWanGe = BlessingEffects.onCardEnteredHand(
+        players: [pWanGe],
+        playerIndex: 0,
+        drawnCard: makeCard('d1', CardRank.ten, suit: CardSuit.club),
+        rt: rtWanGe,
+      ).first;
+      expect(afterWanGe.busted, isFalse);
+      expect(afterWanGe.stood, isFalse);
+      expect(afterWanGe.qiDeWanGeUsedThisRound, isTrue);
+      expect(afterWanGe.colossusOverstepTriggeredThisRound, isFalse);
+
+      final rtOver24 = makeReverieRt();
+      final afterOver24 = BlessingEffects.onCardEnteredHand(
+        players: [
+          pWanGe.copyWith(
+            hand: [
+              makeCard('h1', CardRank.eight),
+              makeCard('h2', CardRank.seven, suit: CardSuit.heart),
+            ], // 15 + 10 = 25 > 24 -> skips 7的挽歌, triggers 巨像越界!
+          ),
+        ],
+        playerIndex: 0,
+        drawnCard: makeCard('d1', CardRank.ten, suit: CardSuit.club),
+        rt: rtOver24,
+      ).first;
+      expect(afterOver24.busted, isFalse);
+      expect(afterOver24.stood, isTrue);
+      expect(afterOver24.qiDeWanGeUsedThisRound, isFalse);
+      expect(afterOver24.colossusOverstepTriggeredThisRound, isTrue);
+
+      // 4. 巨像越界 runs BEFORE 命结 on ≥8 draw; 命结 handles ≤7 draw
+      final rtMingJie = makeReverieRt();
+      final pMingJie = PlayerState(
+        id: 'p1',
+        name: 'MingJie',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: const [],
+        hand: [
+          makeCard('h1', CardRank.eight),
+          makeCard('h2', CardRank.eight, suit: CardSuit.heart),
+        ], // 16; limit = 21 + 3 (命结) = 24
+        permanentLimitBonus: 3,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+          OwnedBlessing(id: BlessingId.mingJie),
+        ],
+      );
+      final afterColossusFirst = BlessingEffects.onCardEnteredHand(
+        players: [pMingJie],
+        playerIndex: 0,
+        drawnCard: makeCard('d9', CardRank.nine, suit: CardSuit.club), // 25/24
+        rt: rtMingJie,
+      ).first;
+      expect(afterColossusFirst.busted, isFalse);
+      expect(afterColossusFirst.stood, isTrue);
+      expect(afterColossusFirst.colossusOverstepTriggeredThisRound, isTrue);
+      expect(afterColossusFirst.mingJieUsedThisRound, isFalse);
+
+      final rtMingJieFallback = makeReverieRt();
+      final afterMingJieFallback = BlessingEffects.onCardEnteredHand(
+        players: [
+          pMingJie.copyWith(
+            hand: [
+              makeCard('h1', CardRank.ten),
+              makeCard('h2', CardRank.ten, suit: CardSuit.heart),
+            ], // 20 + 7 = 27 / 24 -> 7 < 8 -> skips 巨像越界, 命结 resets to 3!
+          ),
+        ],
+        playerIndex: 0,
+        drawnCard: makeCard('d7', CardRank.seven, suit: CardSuit.club),
+        rt: rtMingJieFallback,
+      ).first;
+      expect(afterMingJieFallback.busted, isFalse);
+      expect(afterMingJieFallback.stood, isFalse);
+      expect(afterMingJieFallback.colossusOverstepTriggeredThisRound, isFalse);
+      expect(afterMingJieFallback.mingJieUsedThisRound, isTrue);
+    });
+
+    test('巨像越界 settlement: +6 per ≥8 number card (excluding J/Q/K/A/≤7), +12 if overstepped, skipped if busted', () {
+      final rt = makeReverieRt();
+      // 1. Not overstepped: 2 heavy cards (8, 10) + 1 face card (K, excluded) = +12 extra
+      final normalHand = [
+        makeCard('c1', CardRank.eight),
+        makeCard('c2', CardRank.ten, suit: CardSuit.heart),
+        makeCard('c3', CardRank.king, suit: CardSuit.club),
+      ];
+      final pNormal = PlayerState(
+        id: 'p1',
+        name: 'Normal',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentLimitBonus: 10,
+        permanentDeck: normalHand,
+        hand: normalHand,
+        blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+      );
+      final settledNormal = BlessingEffects.onSettlePlayer(pNormal, rt);
+      expect(settledNormal.basePoints, 28);
+      expect(settledNormal.extraPoints, 12); // 2 * 6
+      expect(settledNormal.finalPoints, 40);
+
+      // 2. Overstepped: 3 heavy cards (8, 9, 10 = 27 base) + 3*6 + 12 = 27 + 30 = 57 final
+      final overstepHand = [
+        makeCard('c1', CardRank.eight),
+        makeCard('c2', CardRank.nine, suit: CardSuit.heart),
+        makeCard('c3', CardRank.ten, suit: CardSuit.club),
+      ];
+      final pOverstep = pNormal.copyWith(
+        permanentLimitBonus: 0,
+        hand: overstepHand,
+        permanentDeck: overstepHand,
+        stood: true,
+        colossusOverstepTriggeredThisRound: true,
+      );
+      final settledOverstep = BlessingEffects.onSettlePlayer(pOverstep, rt);
+      expect(settledOverstep.basePoints, 27);
+      expect(settledOverstep.extraPoints, 30); // 3*6 + 12
+      expect(settledOverstep.finalPoints, 57);
+
+      // 3. Busted: skipped completely
+      rt.drainEvents();
+      final pBusted = pOverstep.copyWith(busted: true);
+      final settledBusted = BlessingEffects.onSettlePlayer(pBusted, rt);
+      expect(settledBusted.basePoints, 0);
+      expect(settledBusted.extraPoints, 0);
+      expect(settledBusted.finalPoints, 0);
+      expect(
+        rt.drainEvents().where((e) => e.blessingId == BlessingId.juXiangYueJie),
+        isEmpty,
+      );
+    });
+
+    test('巨像越界 previewDrawOutcome & AiStrategy (risk, retrospect, enlistment, shop)', () {
+      final p = PlayerState(
+        id: 'ai_1',
+        name: 'AI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 12,
+        permanentDeck: [
+          makeCard('p1', CardRank.eight),
+          makeCard('p2', CardRank.nine),
+          makeCard('p3', CardRank.ten),
+          makeCard('p4', CardRank.nine, suit: CardSuit.heart),
+        ],
+        hand: [
+          makeCard('h1', CardRank.ten),
+          makeCard('h2', CardRank.nine, suit: CardSuit.heart),
+        ], // 19 / 21 (margin = 2)
+        drawPile: [
+          makeCard('d1', CardRank.eight),
+          makeCard('d2', CardRank.nine),
+          makeCard('d3', CardRank.ten),
+        ],
+        blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+      );
+
+      // 1. previewDrawOutcome with includeBustHooks true vs false
+      final rawPreview = BlessingEffects.previewDrawOutcome(
+        player: p,
+        card: makeCard('d9', CardRank.nine),
+        defaultPointLimit: 21,
+        includeBustHooks: false,
+      );
+      expect(rawPreview.outcome, BustPreviewKind.busted);
+
+      final hookPreview = BlessingEffects.previewDrawOutcome(
+        player: p,
+        card: makeCard('d9', CardRank.nine),
+        defaultPointLimit: 21,
+        includeBustHooks: true,
+      );
+      expect(hookPreview.outcome, BustPreviewKind.savedByColossusOverstep);
+      expect(hookPreview.points, 28);
+      expect(hookPreview.pointLimit, 21);
+
+      // 2. cardAlreadyRevealed avoids double-applying 换血 (8->7 already happened -> busted; already-shifted 8 stays 8 -> savedByColossusOverstep)
+      final pSwap = p.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+        ],
+      );
+      final unrevealed8 = BlessingEffects.previewDrawOutcome(
+        player: pSwap,
+        card: makeCard('s8', CardRank.eight),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: false,
+      );
+      expect(unrevealed8.outcome, BustPreviewKind.busted); // 8->7
+
+      final revealed8 = BlessingEffects.previewDrawOutcome(
+        player: pSwap,
+        card: makeCard('s8', CardRank.eight), // e.g., was 9 shifted to 8
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: true,
+      );
+      expect(revealed8.outcome, BustPreviewKind.savedByColossusOverstep);
+      expect(revealed8.points, 27);
+
+      // 3. Hard AI draws at 19/21 when drawPile is 8/9/10 with 巨像越界
+      final rng = Random(7);
+      expect(
+        AiStrategy.decideStepAction(
+          state: makeStepState(p, difficulty: AiDifficulty.hard),
+          ai: p,
+          rng: rng,
+        ),
+        isA<DrawCardAction>(),
+      );
+
+      // 4. Retrospect AI keeps ≥8 card that triggers 巨像越界 (and still discards if ruining exact 21 with 7的解放)
+      final retro9 = makeCard(
+        'r9',
+        CardRank.nine,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final pRetro = p.copyWith(
+        pendingInteractions: [
+          PendingInteraction(
+            id: 'i1',
+            kind: PendingInteractionKind.retrospectDiscard,
+            title: '附术·回溯',
+            subtitle: '保留或丢弃',
+            cardCandidates: [retro9],
+          ),
+        ],
+      );
+      final retroAct = AiStrategy.resolvePendingInteraction(
+        state: makeStepState(pRetro, phase: GamePhase.resolvingStep),
+        ai: pRetro,
+        rng: rng,
+      ) as ResolveRetrospectAction;
+      expect(retroAct.discard, isFalse);
+
+      // 5. Enlistment AI prefers high-point 10 overstep (29 + 18) over safe 2 (21)
+      final cSmall = makeCard('e2', CardRank.two);
+      final cTen = makeCard('e10', CardRank.ten);
+      final pEnlist = p.copyWith(
+        pendingInteractions: [
+          PendingInteraction(
+            id: 'i2',
+            kind: PendingInteractionKind.enlistmentInspect,
+            title: '入伍检查',
+            subtitle: '选 1 张',
+            cardCandidates: [cSmall, cTen],
+          ),
+        ],
+      );
+      final enlistAct = AiStrategy.resolvePendingInteraction(
+        state: makeStepState(pEnlist, phase: GamePhase.resolvingStep),
+        ai: pEnlist,
+        rng: rng,
+      ) as ResolveEnlistmentAction;
+      expect(enlistAct.chosenCardId, cTen.id);
+
+      // 6. Shop AI prioritizes buying 巨像越界 in heavyRisk archetype
+      final pShop = p.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.duoCheng),
+          OwnedBlessing(id: BlessingId.fuSheng),
+          OwnedBlessing(id: BlessingId.geLiYa),
+        ],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 10,
+              purchased: false,
+              blessingId: BlessingId.juXiangYueJie,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final buyAct = AiStrategy.decideShopAction(
+        state: makeStepState(pShop, phase: GamePhase.shop),
+        ai: pShop,
+        rng: rng,
+      ) as ShopBuySlotAction;
+      expect(buyAct.slotIndex, 0);
+    });
+
+    test('万花叠影: multicolor draw +1 limit, previewDrawOutcome cardAlreadyRevealed, settlement +3/card & +10 at ≥6, bust skip, AI shop', () {
+      final rt = makeReverieRt();
+      final multiCard = makeCard(
+        'm1',
+        CardRank.five,
+        enchantment: CardEnchantment.multicolor,
+      );
+      final plainCard = makeCard('p1', CardRank.five, suit: CardSuit.heart);
+
+      // 1. Draw multicolor card -> roundLimitBonus +1; plain card -> +0
+      var p = const PlayerState(
+        id: 'p1',
+        name: 'Chromatic',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 12,
+        permanentDeck: [],
+        blessings: [OwnedBlessing(id: BlessingId.wanHuaDieYing)],
+      );
+
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: multiCard,
+        rt: rt,
+      ).first;
+      final drawEvents = rt.drainEvents();
+      expect(p.roundLimitBonus, 1);
+      expect(p.pointLimit(21), 22);
+      final whEvent = drawEvents.singleWhere(
+        (e) => e.blessingId == BlessingId.wanHuaDieYing,
+      );
+      expect(whEvent.timing, TriggerTiming.drawEffect);
+      expect(whEvent.seatDeltas.single.limitDelta, 1);
+
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: plainCard,
+        rt: rt,
+      ).first;
+      expect(p.roundLimitBonus, 1); // unchanged on plain card
+      expect(
+        rt.drainEvents().where((e) => e.blessingId == BlessingId.wanHuaDieYing),
+        isEmpty,
+      );
+
+      // 2. previewDrawOutcome: cardAlreadyRevealed false simulates +1 limit; true does NOT double-count
+      final pNearLimit = p.copyWith(
+        roundLimitBonus: 0,
+        hand: [
+          makeCard('h1', CardRank.ten),
+          makeCard('h2', CardRank.seven, suit: CardSuit.heart),
+        ], // 17 / 21
+      );
+      final preReveal = BlessingEffects.previewDrawOutcome(
+        player: pNearLimit,
+        card: makeCard(
+          'm5',
+          CardRank.five,
+          enchantment: CardEnchantment.multicolor,
+        ), // 22 vs 21+1=22 -> safe!
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: false,
+      );
+      expect(preReveal.outcome, BustPreviewKind.safe);
+      expect(preReveal.pointLimit, 22);
+
+      // If already revealed (roundLimitBonus already +1), cardAlreadyRevealed: true must NOT add another +1 (stays 22, not 23)
+      final alreadyRevealed = BlessingEffects.previewDrawOutcome(
+        player: pNearLimit.copyWith(roundLimitBonus: 1),
+        card: makeCard(
+          'm5',
+          CardRank.five,
+          enchantment: CardEnchantment.multicolor,
+        ),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: true,
+      );
+      expect(alreadyRevealed.outcome, BustPreviewKind.safe);
+      expect(alreadyRevealed.pointLimit, 22);
+
+      // 3. Settlement: 5 multicolor cards -> +15; 6 multicolor cards -> 6*3 + 10 = +28; busted -> 0
+      List<PlayingCard> multiHand(int count) => [
+        for (int i = 0; i < count; i++)
+          makeCard(
+            'mc_$i',
+            CardRank.two,
+            suit: CardSuit.values[i % 4],
+            enchantment: CardEnchantment.multicolor,
+          ),
+      ];
+
+      final settled5 = BlessingEffects.onSettlePlayer(
+        p.copyWith(hand: multiHand(5), permanentLimitBonus: 10),
+        rt,
+      );
+      expect(settled5.basePoints, 10);
+      expect(settled5.extraPoints, 15);
+      expect(settled5.finalPoints, 25);
+
+      final settled6 = BlessingEffects.onSettlePlayer(
+        p.copyWith(hand: multiHand(6), permanentLimitBonus: 10),
+        rt,
+      );
+      expect(settled6.basePoints, 12);
+      expect(settled6.extraPoints, 28); // 6*3 + 10
+      expect(settled6.finalPoints, 40);
+
+      rt.drainEvents();
+      final settledBust = BlessingEffects.onSettlePlayer(
+        p.copyWith(hand: multiHand(6), busted: true),
+        rt,
+      );
+      expect(settledBust.extraPoints, 0);
+      expect(settledBust.finalPoints, 0);
+      expect(
+        rt.drainEvents().where((e) => e.blessingId == BlessingId.wanHuaDieYing),
+        isEmpty,
+      );
+
+      // 4. AI shop scoring prioritizes 万花叠影 in chromatic builds
+      final pShop = PlayerState(
+        id: 'ai_1',
+        name: 'ChromaticAI',
+        seatIndex: 0,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 12,
+        permanentDeck: multiHand(4),
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huaCheYouXing),
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+          OwnedBlessing(id: BlessingId.zhaoShiChiCheng),
+          OwnedBlessing(id: BlessingId.zhaoShiBenFang),
+        ],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 10,
+              purchased: false,
+              blessingId: BlessingId.wanHuaDieYing,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+          ],
+          blessingDiscountActive: true,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final buyAct = AiStrategy.decideShopAction(
+        state: makeStepState(pShop, phase: GamePhase.shop),
+        ai: pShop,
+        rng: Random(11),
+      ) as ShopBuySlotAction;
+      expect(buyAct.slotIndex, 0);
+    });
+  });
 }
