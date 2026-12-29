@@ -1,8 +1,32 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.isFile) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+val releaseStoreFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val releaseStorePassword = keystoreProperties.getProperty("storePassword").orEmpty()
+val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val releaseKeyPassword = keystoreProperties.getProperty("keyPassword").orEmpty()
+val releaseStoreFile =
+    if (releaseStoreFilePath.isNotEmpty()) rootProject.file(releaseStoreFilePath) else null
+
+val hasReleaseSigning =
+    keystorePropertiesFile.isFile &&
+        releaseStoreFile != null &&
+        releaseStoreFile.isFile &&
+        releaseStorePassword.isNotBlank() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotBlank()
 
 android {
     namespace = "com.endfieldfan.carrotjack"
@@ -29,11 +53,29 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                if (!keystorePropertiesFile.isFile) {
+                    println("Notice: android/key.properties not found; falling back to debug signing.")
+                } else {
+                    println("Notice: android/key.properties is incomplete or keystore file is missing; falling back to debug signing.")
+                }
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

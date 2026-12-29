@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (ignored by git) and fill in your local keystore details.
+# Use forward slashes (/) or escaped backslashes (\\) for Windows paths in storeFile.
+storePassword=<your-store-password>
+keyPassword=<your-key-password>
+keyAlias=carrotjack
+storeFile=C:/Users/<your-username>/keys/carrotjack-release.jks

@@ -180,7 +180,7 @@ flutter build apk --debug
 ```
 
 - **Debug APK 输出位置**：`build/app/outputs/flutter-apk/app-debug.apk`
-- **Android 签名现状**：本项目目前以本机 Debug 测试与好友分享为主，`android/app/build.gradle.kts` 的 `release` 当前使用 `debug` 签名配置；如需正式签名发布请自行配置 keystore。
+- **Release 签名说明**：公开仓库不包含正式签名私钥，本地直接执行 `flutter build apk --release` 会自动回退调试签名；如需使用自有正式签名，可复制 [android/key.properties.example](android/key.properties.example) 为 `android/key.properties`（已被 `.gitignore` 忽略）并填入本地密钥路径与口令。
 - **布局实测截图**：运行布局压力与预览测试后，生成产物会写入本地 `test_screenshots/`（已在 `.gitignore` 中忽略）；本 README 展示图单独存放于 `docs/images/`。
 
 ---
