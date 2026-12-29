@@ -330,11 +330,11 @@ class AiStrategy {
             BustPreviewKind.savedByFuSheng => sim.points + 25,
             BustPreviewKind.savedByBaoJun => sim.points + 10,
             BustPreviewKind.savedByQiDeWanGe => sim.points + 15,
-            BustPreviewKind.savedByColossusOverstep => sim.points + 18,
+            BustPreviewKind.savedByColossusOverstep => sim.points + 16,
             BustPreviewKind.safe => sim.points,
           };
           if (sim.sevenTransgressionTriggered) {
-            val += 35;
+            val += 42;
           }
           if (!sim.isBusted &&
               ai.hasBlessing(BlessingId.qiDeJieFang) &&

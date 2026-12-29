@@ -2060,7 +2060,7 @@ void main() {
       expect(rt.drainEvents(), isEmpty);
     });
 
-    test('7的僭越 locks 4th and 5th 7 at 21, settles +14/+28 after 7的解放 and 7的共鸣, and busts on 6th 7', () {
+    test('7的僭越 locks 4th and 5th 7 at 21, settles +21/+42 after 7的解放 and 7的共鸣, and busts on 6th 7', () {
       final rt = makeReverieRt();
       final s1 = seven('s1');
       final s2 = seven('s2', suit: CardSuit.heart);
@@ -2124,12 +2124,12 @@ void main() {
       expect(rawProb.bustCount, 1);
       expect(rawProb.percent, 50);
 
-      // Settlement at 4 sevens: 7的解放(42) -> 7的共鸣(+8) -> 7的僭越(+14) = 64
+      // Settlement at 4 sevens: 7的解放(42) -> 7的共鸣(+8) -> 7的僭越(+21) = 71
       final settled4 = BlessingEffects.onSettlePlayer(after4, rt);
       final settleEvents4 = rt.drainEvents();
       expect(settled4.basePoints, 42);
-      expect(settled4.extraPoints, 22);
-      expect(settled4.finalPoints, 64);
+      expect(settled4.extraPoints, 29);
+      expect(settled4.finalPoints, 71);
       expect(settleEvents4.map((e) => e.blessingId).toList(), [
         BlessingId.qiDeJieFang,
         BlessingId.qiDeGongMing,
@@ -2137,9 +2137,9 @@ void main() {
       ]);
       expect(
         settleEvents4.last.effects.single.label,
-        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +14')),
+        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +21')),
       );
-      expect(settleEvents4.last.seatDeltas.single.extraDelta, 14);
+      expect(settleEvents4.last.seatDeltas.single.extraDelta, 21);
       expect(settleEvents4.last.seatDeltas.single.snapshot?.currentPoints, 42);
 
       // 5th 7 -> 2nd transgression
@@ -2165,12 +2165,12 @@ void main() {
       expect(jianYue5.effects.single.label, '五七还是二十一！点数锁定 21');
       expect(jianYue5.seatDeltas.single.scoreBadgeText, '→21');
 
-      // Settlement at 5 sevens: 7的解放(42) -> 7的共鸣(+10) -> 7的僭越(+28) = 80
+      // Settlement at 5 sevens: 7的解放(42) -> 7的共鸣(+10) -> 7的僭越(+42) = 94
       final settled5 = BlessingEffects.onSettlePlayer(after5, rt);
       final settleEvents5 = rt.drainEvents();
       expect(settled5.basePoints, 42);
-      expect(settled5.extraPoints, 38);
-      expect(settled5.finalPoints, 80);
+      expect(settled5.extraPoints, 52);
+      expect(settled5.finalPoints, 94);
       expect(settleEvents5.map((e) => e.blessingId).toList(), [
         BlessingId.qiDeJieFang,
         BlessingId.qiDeGongMing,
@@ -2178,9 +2178,9 @@ void main() {
       ]);
       expect(
         settleEvents5.last.effects.single.label,
-        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +28')),
+        allOf(contains('不管三七二十一！'), contains('本轮额外点数 +42')),
       );
-      expect(settleEvents5.last.seatDeltas.single.extraDelta, 28);
+      expect(settleEvents5.last.seatDeltas.single.extraDelta, 42);
 
       // 6th 7 -> exceeds 2-trigger cap and busts (42 - 14 = 28 > 21)
       final after6 = BlessingEffects.onCardEnteredHand(
@@ -2439,8 +2439,8 @@ void main() {
 
       final settled = BlessingEffects.onSettlePlayer(after, rt);
       expect(settled.basePoints, 42);
-      expect(settled.extraPoints, 14);
-      expect(settled.finalPoints, 56);
+      expect(settled.extraPoints, 21);
+      expect(settled.finalPoints, 63);
     });
 
     test('AiStrategy greedily draws with 7的僭越, keeps retrospect 7, and values 7的共鸣/7的僭越 in shop', () {
@@ -3447,9 +3447,9 @@ void main() {
       expect(afterMingJieFallback.mingJieUsedThisRound, isTrue);
     });
 
-    test('巨像越界 settlement: +6 per ≥8 number card (excluding J/Q/K/A/≤7), +12 if overstepped, skipped if busted', () {
+    test('巨像越界 settlement: +4 per ≥8 number card (excluding J/Q/K/A/≤7), +12 if overstepped, skipped if busted', () {
       final rt = makeReverieRt();
-      // 1. Not overstepped: 2 heavy cards (8, 10) + 1 face card (K, excluded) = +12 extra
+      // 1. Not overstepped: 2 heavy cards (8, 10) + 1 face card (K, excluded) = +8 extra
       final normalHand = [
         makeCard('c1', CardRank.eight),
         makeCard('c2', CardRank.ten, suit: CardSuit.heart),
@@ -3469,10 +3469,10 @@ void main() {
       );
       final settledNormal = BlessingEffects.onSettlePlayer(pNormal, rt);
       expect(settledNormal.basePoints, 28);
-      expect(settledNormal.extraPoints, 12); // 2 * 6
-      expect(settledNormal.finalPoints, 40);
+      expect(settledNormal.extraPoints, 8); // 2 * 4
+      expect(settledNormal.finalPoints, 36);
 
-      // 2. Overstepped: 3 heavy cards (8, 9, 10 = 27 base) + 3*6 + 12 = 27 + 30 = 57 final
+      // 2. Overstepped: 3 heavy cards (8, 9, 10 = 27 base) + 3*4 + 12 = 27 + 24 = 51 final
       final overstepHand = [
         makeCard('c1', CardRank.eight),
         makeCard('c2', CardRank.nine, suit: CardSuit.heart),
@@ -3487,8 +3487,8 @@ void main() {
       );
       final settledOverstep = BlessingEffects.onSettlePlayer(pOverstep, rt);
       expect(settledOverstep.basePoints, 27);
-      expect(settledOverstep.extraPoints, 30); // 3*6 + 12
-      expect(settledOverstep.finalPoints, 57);
+      expect(settledOverstep.extraPoints, 24); // 3*4 + 12
+      expect(settledOverstep.finalPoints, 51);
 
       // 3. Busted: skipped completely
       rt.drainEvents();
@@ -3607,7 +3607,7 @@ void main() {
       ) as ResolveRetrospectAction;
       expect(retroAct.discard, isFalse);
 
-      // 5. Enlistment AI prefers high-point 10 overstep (29 + 18) over safe 2 (21)
+      // 5. Enlistment AI prefers high-point 10 overstep (29 + 16) over safe 2 (21)
       final cSmall = makeCard('e2', CardRank.two);
       final cTen = makeCard('e10', CardRank.ten);
       final pEnlist = p.copyWith(

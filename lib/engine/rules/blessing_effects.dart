@@ -2673,12 +2673,12 @@ class BlessingEffects {
       }
     }
 
-    // 1.2b 7的僭越：未爆牌结算时，每次触发额外使本轮额外点数 +14（+14 / +28）
+    // 1.2b 7的僭越：未爆牌结算时，每次触发额外使本轮额外点数 +21（+21 / +42）
     if (!cur.busted &&
         cur.hasBlessing(BlessingId.qiDeJianYue) &&
         cur.sevenTransgressionCount > 0) {
       final count = cur.sevenTransgressionCount;
-      final bonus = count * 14;
+      final bonus = count * 21;
       cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
       cur = _appendLog(cur, '7的僭越：不管三七二十一！本轮触发 $count 次，本轮额外点数 +$bonus');
       _emitPlayerEvent(
@@ -2889,11 +2889,11 @@ class BlessingEffects {
       }
     }
 
-    // 1.9 巨像越界：未爆牌结算时，手牌每有 1 张点数 ≥ 8 的数字牌 +6，本轮触发过越界停牌再 +12
+    // 1.9 巨像越界：未爆牌结算时，手牌每有 1 张点数 ≥ 8 的数字牌 +4，本轮触发过越界停牌再 +12
     if (!cur.busted && cur.hasBlessing(BlessingId.juXiangYueJie)) {
       final heavyCount = initialHand.where(_isHeavyNumberCard).length;
       final overstepBonus = cur.colossusOverstepTriggeredThisRound ? 12 : 0;
-      final bonus = heavyCount * 6 + overstepBonus;
+      final bonus = heavyCount * 4 + overstepBonus;
       if (bonus > 0) {
         cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
         final detail = cur.colossusOverstepTriggeredThisRound

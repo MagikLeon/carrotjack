@@ -4749,7 +4749,7 @@ void main() {
       expect(humanAfterDraw.colossusOverstepTriggeredThisRound, isTrue);
       expect(s.phase, GamePhase.settlingEffects);
 
-      // 2. Settle round -> 28 base + (3 * 6 + 12) extra = 58 final points, wins rank 1!
+      // 2. Settle round -> 28 base + (3 * 4 + 12) extra = 52 final points, wins rank 1!
       while (s.phase == GamePhase.settlingEffects) {
         s = engine.dispatch(const AdvanceSettlementStepAction());
       }
@@ -4759,8 +4759,8 @@ void main() {
       );
       expect(humanRes.busted, isFalse);
       expect(humanRes.basePoints, 28);
-      expect(humanRes.extraPoints, 30);
-      expect(humanRes.finalPoints, 58);
+      expect(humanRes.extraPoints, 24);
+      expect(humanRes.finalPoints, 52);
       expect(humanRes.rank, 1);
 
       // 3. Proceed to shop -> ready all -> Round 2 resets colossusOverstepTriggeredThisRound to false
