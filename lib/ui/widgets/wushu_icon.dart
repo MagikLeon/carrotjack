@@ -295,3 +295,96 @@ class ChangeEffectIconWidget extends StatelessWidget {
     );
   }
 }
+
+/// Single-entry-point vector icon for Carrot Points in [MatchFormat.points].
+///
+/// Renders a crisp YHMX industrial beveled carrot silhouette with dual leaf
+/// sprouts. Defaults to warm carrot orange + emerald green leaf; passing
+/// [color] switches to a high-contrast monochrome tint (e.g. [EndfieldColors.ink]
+/// on [EndfieldColors.yellow]).
+class CarrotPointIcon extends StatelessWidget {
+  const CarrotPointIcon({
+    super.key,
+    this.size = 14,
+    this.color,
+    this.leafColor,
+  });
+
+  static const Color defaultBodyColor = Color(0xFFFF6D2E);
+  static const Color defaultLeafColor = Color(0xFF1AA86B);
+
+  final double size;
+  final Color? color;
+  final Color? leafColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedBody = color ?? defaultBodyColor;
+    final resolvedLeaf = leafColor ?? (color ?? defaultLeafColor);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _CarrotPointPainter(
+          bodyColor: resolvedBody,
+          leafColor: resolvedLeaf,
+        ),
+      ),
+    );
+  }
+}
+
+class _CarrotPointPainter extends CustomPainter {
+  const _CarrotPointPainter({required this.bodyColor, required this.leafColor});
+
+  final Color bodyColor;
+  final Color leafColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Industrial beveled conical carrot body angled from top-right shoulder to
+    // bottom-left tip, with two subtle geometric side notches for clarity at
+    // both small (8.5px) and large (16px+) sizes.
+    final bodyPath = Path()
+      ..moveTo(w * 0.45, h * 0.25)
+      ..lineTo(w * 0.56, h * 0.25)
+      ..lineTo(w * 0.75, h * 0.44)
+      ..lineTo(w * 0.75, h * 0.55)
+      ..lineTo(w * 0.20, h * 0.92)
+      ..lineTo(w * 0.08, h * 0.80)
+      ..lineTo(w * 0.24, h * 0.57)
+      ..lineTo(w * 0.32, h * 0.59)
+      ..lineTo(w * 0.28, h * 0.51)
+      ..lineTo(w * 0.36, h * 0.39)
+      ..lineTo(w * 0.44, h * 0.41)
+      ..lineTo(w * 0.40, h * 0.33)
+      ..close();
+
+    canvas.drawPath(bodyPath, Paint()..color = bodyColor);
+
+    // Dual geometric leaf sprouts separated cleanly above the beveled shoulder.
+    final leafPaint = Paint()..color = leafColor;
+    final upperLeaf = Path()
+      ..moveTo(w * 0.59, h * 0.24)
+      ..lineTo(w * 0.62, h * 0.06)
+      ..lineTo(w * 0.75, h * 0.14)
+      ..lineTo(w * 0.68, h * 0.28)
+      ..close();
+    final rightLeaf = Path()
+      ..moveTo(w * 0.72, h * 0.32)
+      ..lineTo(w * 0.88, h * 0.21)
+      ..lineTo(w * 0.94, h * 0.35)
+      ..lineTo(w * 0.76, h * 0.41)
+      ..close();
+
+    canvas.drawPath(upperLeaf, leafPaint);
+    canvas.drawPath(rightLeaf, leafPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CarrotPointPainter oldDelegate) =>
+      oldDelegate.bodyColor != bodyColor || oldDelegate.leafColor != leafColor;
+}

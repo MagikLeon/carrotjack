@@ -7,6 +7,7 @@ import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
+import '../../engine/rules/points_standings.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../theme/endfield_theme.dart';
 import 'blessing_badge.dart';
@@ -76,22 +77,33 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
         : p.seatType == SeatType.human;
     final isHumanSeat = p.seatType == SeatType.human;
     final isStarter = state.startingPlayerIndex == p.seatIndex;
+    final isPointsFormat = state.config.isPointsFormat;
+    final livePointsStandings = isPointsFormat
+        ? PointsStandingsCalculator.rankLiveStandings(state)
+        : null;
+    final liveRank = livePointsStandings?.rankOf(p.id) ?? 1;
+    final isPointsLeader = livePointsStandings?.isLeader(p.id) ?? false;
 
     final screen = MediaQuery.sizeOf(context);
     final isTablet = screen.width >= 900 && screen.height >= 500;
     final s = isTablet
         ? math.min(screen.width / 860.0, screen.height / 460.0).clamp(1.0, 1.24)
         : 1.0;
-    final dialogMaxW =
-        isTablet ? (screen.width * 0.86).clamp(840.0, 1100.0) : 840.0;
-    final dialogMaxH =
-        isTablet ? (screen.height * 0.78).clamp(390.0, 620.0) : 390.0;
+    final dialogMaxW = isTablet
+        ? (screen.width * 0.86).clamp(840.0, 1100.0)
+        : 840.0;
+    final dialogMaxH = isTablet
+        ? (screen.height * 0.78).clamp(390.0, 620.0)
+        : 390.0;
 
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: dialogMaxW, maxHeight: dialogMaxH),
+        constraints: BoxConstraints(
+          maxWidth: dialogMaxW,
+          maxHeight: dialogMaxH,
+        ),
         child: Container(
           decoration: const BoxDecoration(
             color: EndfieldColors.bgPanelLight,
@@ -202,8 +214,8 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                     color: isLocalSelf
                                         ? EndfieldColors.yellow
                                         : (isHumanSeat
-                                            ? EndfieldColors.emerald
-                                            : EndfieldColors.cyan),
+                                              ? EndfieldColors.emerald
+                                              : EndfieldColors.cyan),
                                     child: Text(
                                       isLocalSelf
                                           ? 'SELF'
@@ -220,37 +232,101 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                             ),
                             const SizedBox(height: 10),
 
-                            // HP & Gold Grid
+                            // HP / Carrot Points & Gold Grid
                             Row(
                               children: [
                                 Expanded(
                                   flex: 3,
-                                  child: _sidebarMetric(
-                                    label: '萝卜点',
-                                    value: '${p.hp}/${state.config.maxHp}',
-                                    valueColor: EndfieldColors.ink,
-                                    extraWidget: Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Row(
-                                        children: [
-                                          for (int i = 0;
-                                              i < state.config.maxHp;
-                                              i++)
-                                            Expanded(
-                                              child: Container(
-                                                height: 8,
-                                                margin: const EdgeInsets.only(
-                                                  right: 1.5,
-                                                ),
-                                                color: i < p.hp
-                                                    ? EndfieldColors.magenta
-                                                    : const Color(0xFFCCD2D4),
-                                              ),
+                                  child: isPointsFormat
+                                      ? _sidebarMetric(
+                                          label: '萝卜积分',
+                                          value: '${p.carrotPoints}',
+                                          valueColor: EndfieldColors.ink,
+                                          leadingIcon: const CarrotPointIcon(
+                                            size: 14,
+                                          ),
+                                          extraWidget: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
                                             ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 1.5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: isPointsLeader
+                                                        ? EndfieldColors.yellow
+                                                        : EndfieldColors
+                                                              .bgSubtle,
+                                                    border: isPointsLeader
+                                                        ? Border.all(
+                                                            color:
+                                                                EndfieldColors
+                                                                    .ink,
+                                                            width: 0.9,
+                                                          )
+                                                        : null,
+                                                  ),
+                                                  child: Text(
+                                                    isPointsLeader
+                                                        ? '#$liveRank 领先'
+                                                        : '#$liveRank',
+                                                    style: TextStyle(
+                                                      fontSize: 9.5,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: isPointsLeader
+                                                          ? EndfieldColors.ink
+                                                          : EndfieldColors
+                                                                .textSecondary,
+                                                      height: 1.05,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        )
+                                      : _sidebarMetric(
+                                          label: '萝卜点',
+                                          value:
+                                              '${p.hp}/${state.config.maxHp}',
+                                          valueColor: EndfieldColors.ink,
+                                          extraWidget: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                for (
+                                                  int i = 0;
+                                                  i < state.config.maxHp;
+                                                  i++
+                                                )
+                                                  Expanded(
+                                                    child: Container(
+                                                      height: 8,
+                                                      margin:
+                                                          const EdgeInsets.only(
+                                                            right: 1.5,
+                                                          ),
+                                                      color: i < p.hp
+                                                          ? EndfieldColors
+                                                                .magenta
+                                                          : const Color(
+                                                              0xFFCCD2D4,
+                                                            ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -359,19 +435,18 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                             // Active Tab Body
                             Expanded(
                               child: switch (_tab) {
-                                PlayerInfoTab.blessings =>
-                                  _BlessingsTabView(
-                                    player: p,
-                                    maxNormal: state.config.maxNormalBlessings,
-                                    isLocalSelf: isLocalSelf,
-                                  ),
+                                PlayerInfoTab.blessings => _BlessingsTabView(
+                                  player: p,
+                                  maxNormal: state.config.maxNormalBlessings,
+                                  isLocalSelf: isLocalSelf,
+                                ),
                                 PlayerInfoTab.hand => _HandTabView(player: p),
                                 PlayerInfoTab.deck => _DeckTabView(
-                                    player: p,
-                                    isShopOrSettlement:
-                                        state.phase == GamePhase.shop ||
-                                            state.phase == GamePhase.matchOver,
-                                  ),
+                                  player: p,
+                                  isShopOrSettlement:
+                                      state.phase == GamePhase.shop ||
+                                      state.phase == GamePhase.matchOver,
+                                ),
                               },
                             ),
                           ],
@@ -394,6 +469,7 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
     required Color valueColor,
     String? subValue,
     IconData? icon,
+    Widget? leadingIcon,
     Widget? extraWidget,
   }) {
     return Container(
@@ -416,7 +492,10 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
           const SizedBox(height: 2),
           Row(
             children: [
-              if (icon != null) ...[
+              if (leadingIcon != null) ...[
+                leadingIcon,
+                const SizedBox(width: 3),
+              ] else if (icon != null) ...[
                 Icon(icon, size: 14, color: valueColor),
                 const SizedBox(width: 3),
               ],
@@ -473,7 +552,9 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w900,
-                color: active ? EndfieldColors.ink : EndfieldColors.textSecondary,
+                color: active
+                    ? EndfieldColors.ink
+                    : EndfieldColors.textSecondary,
               ),
             ),
           ],
@@ -514,8 +595,8 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
           ),
         );
       case PlayerInfoTab.deck:
-        final inShop = state.phase == GamePhase.shop ||
-            state.phase == GamePhase.matchOver;
+        final inShop =
+            state.phase == GamePhase.shop || state.phase == GamePhase.matchOver;
         final allCount = inShop
             ? p.permanentDeck.length
             : _collectRoundDeckCards(p).length;
@@ -523,7 +604,9 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           color: EndfieldColors.dialDark,
           child: Text(
-            inShop ? '总计 $allCount 张' : '总计 $allCount  ·  未抽 ${p.drawPile.length}',
+            inShop
+                ? '总计 $allCount 张'
+                : '总计 $allCount  ·  未抽 ${p.drawPile.length}',
             style: const TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w900,
@@ -826,8 +909,9 @@ class _HandTabView extends StatelessWidget {
       );
     }
 
-    final enchantedCards =
-        player.hand.where((c) => c.enchantment != null).toList();
+    final enchantedCards = player.hand
+        .where((c) => c.enchantment != null)
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -889,10 +973,7 @@ class _HandTabView extends StatelessWidget {
 // TAB 3: 牌库 (Unified Suit-Grouped Deck with Drawn/Discarded Status Overlays)
 // ============================================================================
 class _DeckTabView extends StatelessWidget {
-  const _DeckTabView({
-    required this.player,
-    required this.isShopOrSettlement,
-  });
+  const _DeckTabView({required this.player, required this.isShopOrSettlement});
 
   final PlayerState player;
   final bool isShopOrSettlement;
@@ -977,12 +1058,15 @@ class _DeckTabView extends StatelessWidget {
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.symmetric(vertical: 4),
                               itemCount: suitCards.length,
-                              separatorBuilder: (_, _) => const SizedBox(width: 5),
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 5),
                               itemBuilder: (_, cIdx) {
                                 final c = suitCards[cIdx];
                                 final isDrawn =
-                                    !isShopOrSettlement && handIds.contains(c.id);
-                                final isDiscarded = !isShopOrSettlement &&
+                                    !isShopOrSettlement &&
+                                    handIds.contains(c.id);
+                                final isDiscarded =
+                                    !isShopOrSettlement &&
                                     discardedIds.contains(c.id);
 
                                 return _DeckCardTile(
@@ -1050,11 +1134,7 @@ class _DeckCardTile extends StatelessWidget {
     return Stack(
       alignment: Alignment.center,
       children: [
-        PlayingCardWidget(
-          card: card,
-          width: 38,
-          height: 50,
-        ),
+        PlayingCardWidget(card: card, width: 38, height: 50),
         if (isDrawn || isDiscarded)
           Positioned.fill(
             child: Container(
@@ -1067,10 +1147,7 @@ class _DeckCardTile extends StatelessWidget {
                 size: 16,
                 color: Colors.white,
                 shadows: const [
-                  Shadow(
-                    color: Color(0x99000000),
-                    blurRadius: 4,
-                  ),
+                  Shadow(color: Color(0x99000000), blurRadius: 4),
                 ],
               ),
             ),

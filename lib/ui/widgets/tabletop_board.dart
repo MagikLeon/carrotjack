@@ -7,6 +7,7 @@ import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../../engine/models/trigger_event.dart';
+import '../../engine/rules/points_standings.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/animation_timings.dart';
 import '../theme/endfield_theme.dart';
@@ -215,104 +216,117 @@ class _TabletopBoardState extends State<TabletopBoard>
     _clockwiseAngle = _baseAngleForSeat(_lastVisualSlot);
     _lastRoundNumber = widget.gameState.roundNumber;
 
-    _flightController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() => _activeFlight = null);
-        }
-      });
+    _flightController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.dealFlightAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() => _activeFlight = null);
+          }
+        });
 
-    _consumeController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            if (_activeConsumeCardId != null) {
-              _preConsumeEnchantments.remove(_activeConsumeCardId);
-            }
-            _activeConsumeCardId = null;
-            _activeConsumeSeatIndex = null;
-            _activeConsumeEnchantment = null;
-          });
-        }
-      });
+    _consumeController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.consumeFlipAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              if (_activeConsumeCardId != null) {
+                _preConsumeEnchantments.remove(_activeConsumeCardId);
+              }
+              _activeConsumeCardId = null;
+              _activeConsumeSeatIndex = null;
+              _activeConsumeEnchantment = null;
+            });
+          }
+        });
 
-    _morphController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            if (_activeMorph != null) {
-              _completedMorphEventIds.add(_activeMorph!.eventId);
-              _pendingMorphsByEventId.remove(_activeMorph!.eventId);
-            }
-            _activeMorph = null;
-          });
-        }
-      });
+    _morphController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.cardMorphAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              if (_activeMorph != null) {
+                _completedMorphEventIds.add(_activeMorph!.eventId);
+                _pendingMorphsByEventId.remove(_activeMorph!.eventId);
+              }
+              _activeMorph = null;
+            });
+          }
+        });
 
-    _discardController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            if (_activeDiscard != null) {
-              _completedDiscardEventIds.add(_activeDiscard!.eventId);
-              _pendingDiscardsByEventId.remove(_activeDiscard!.eventId);
-            }
-            _activeDiscard = null;
-          });
-        }
-      });
+    _discardController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.discardAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              if (_activeDiscard != null) {
+                _completedDiscardEventIds.add(_activeDiscard!.eventId);
+                _pendingDiscardsByEventId.remove(_activeDiscard!.eventId);
+              }
+              _activeDiscard = null;
+            });
+          }
+        });
 
-    _destroyController = AnimationController(
-      vsync: this,
-      duration: MatchAnimationTimings.destroyTotalAnimDuration(
-        1,
-        widget.animationSpeed,
-      ),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _destroyedCardIds.addAll(_activeDestroyIds);
-            _activeDestroyIds = const [];
-          });
-        }
-      });
+    _destroyController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.destroyTotalAnimDuration(
+            1,
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _destroyedCardIds.addAll(_activeDestroyIds);
+              _activeDestroyIds = const [];
+            });
+          }
+        });
 
-    _bustFeedbackController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _activeBustSeatIndex = null;
-            _activeBustIsSelf = false;
-          });
-        }
-      });
+    _bustFeedbackController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.bustFeedbackAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _activeBustSeatIndex = null;
+              _activeBustIsSelf = false;
+            });
+          }
+        });
 
-    _winnerSweepController = AnimationController(
-      vsync: this,
-      duration:
-          MatchAnimationTimings.winnerSweepAnimDuration(widget.animationSpeed),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _winnerSweepSeats = const [];
-          });
-        }
-      });
+    _winnerSweepController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.winnerSweepAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _winnerSweepSeats = const [];
+            });
+          }
+        });
 
     _recordPreConsumeEnchantments(widget.gameState);
     _recordPendingCardMutations(widget.gameState);
@@ -481,7 +495,8 @@ class _TabletopBoardState extends State<TabletopBoard>
         _pendingMorphsByEventId.remove(_activeMorph!.eventId);
       }
       _activeMorphEventId = ev.id;
-      final entry = _pendingMorphsByEventId[ev.id] ??
+      final entry =
+          _pendingMorphsByEventId[ev.id] ??
           _PendingCardMorph(
             eventId: ev.id,
             seatIndex: ev.seatIndex,
@@ -490,15 +505,17 @@ class _TabletopBoardState extends State<TabletopBoard>
           );
       _pendingMorphsByEventId[ev.id] = entry;
       _activeMorph = entry;
-      _morphController.duration =
-          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed);
+      _morphController.duration = MatchAnimationTimings.cardMorphAnimDuration(
+        widget.animationSpeed,
+      );
       _morphController.forward(from: 0.0);
     }
 
     // Trigger single-card round discard (附术·回溯 / 裁军)
     if (ev.discardedCard != null && ev.id != _activeDiscardEventId) {
       _activeDiscardEventId = ev.id;
-      final entry = _pendingDiscardsByEventId[ev.id] ??
+      final entry =
+          _pendingDiscardsByEventId[ev.id] ??
           _PendingDiscardCard(
             eventId: ev.id,
             seatIndex: ev.seatIndex,
@@ -509,8 +526,9 @@ class _TabletopBoardState extends State<TabletopBoard>
           );
       _pendingDiscardsByEventId[ev.id] = entry;
       _activeDiscard = entry;
-      _discardController.duration =
-          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed);
+      _discardController.duration = MatchAnimationTimings.discardAnimDuration(
+        widget.animationSpeed,
+      );
       _discardController.forward(from: 0.0);
     }
 
@@ -521,9 +539,9 @@ class _TabletopBoardState extends State<TabletopBoard>
       final n = _activeDestroyIds.length;
       _destroyController.duration =
           MatchAnimationTimings.destroyTotalAnimDuration(
-        n,
-        widget.animationSpeed,
-      );
+            n,
+            widget.animationSpeed,
+          );
       _destroyController.forward(from: 0.0);
     }
 
@@ -541,8 +559,7 @@ class _TabletopBoardState extends State<TabletopBoard>
   List<int> _resolveFirstPlaceSeats(GameState s) {
     final candidates = s.players
         .where(
-          (p) =>
-              p.isAlive && !p.busted && s.settledScores.containsKey(p.id),
+          (p) => p.isAlive && !p.busted && s.settledScores.containsKey(p.id),
         )
         .toList();
     if (candidates.isEmpty) return const [];
@@ -588,8 +605,9 @@ class _TabletopBoardState extends State<TabletopBoard>
   @override
   void didUpdateWidget(covariant TabletopBoard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final nextVisualSlot =
-        _toVisualSlot(widget.gameState.activePointerSeatIndex);
+    final nextVisualSlot = _toVisualSlot(
+      widget.gameState.activePointerSeatIndex,
+    );
     if (widget.localSeatIndex != oldWidget.localSeatIndex) {
       _lastVisualSlot = nextVisualSlot;
       _clockwiseAngle = _baseAngleForSeat(_lastVisualSlot);
@@ -600,19 +618,22 @@ class _TabletopBoardState extends State<TabletopBoard>
     }
 
     if (widget.animationSpeed != oldWidget.animationSpeed) {
-      _flightController.duration =
-          MatchAnimationTimings.dealFlightAnimDuration(widget.animationSpeed);
-      _consumeController.duration =
-          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
-      _morphController.duration =
-          MatchAnimationTimings.cardMorphAnimDuration(widget.animationSpeed);
-      _discardController.duration =
-          MatchAnimationTimings.discardAnimDuration(widget.animationSpeed);
-      _destroyController.duration =
-          MatchAnimationTimings.destroyTotalAnimDuration(
-        _activeDestroyIds.length,
+      _flightController.duration = MatchAnimationTimings.dealFlightAnimDuration(
         widget.animationSpeed,
       );
+      _consumeController.duration =
+          MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
+      _morphController.duration = MatchAnimationTimings.cardMorphAnimDuration(
+        widget.animationSpeed,
+      );
+      _discardController.duration = MatchAnimationTimings.discardAnimDuration(
+        widget.animationSpeed,
+      );
+      _destroyController.duration =
+          MatchAnimationTimings.destroyTotalAnimDuration(
+            _activeDestroyIds.length,
+            widget.animationSpeed,
+          );
       _bustFeedbackController.duration =
           MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed);
       _winnerSweepController.duration =
@@ -694,13 +715,14 @@ class _TabletopBoardState extends State<TabletopBoard>
     final idx = _activeDestroyIds.indexOf(cardId);
     if (idx < 0) return -1.0;
     final n = _activeDestroyIds.length;
-    final stepMs =
-        MatchAnimationTimings.destroyStepMs(widget.animationSpeed).toDouble();
-    final cardMs =
-        MatchAnimationTimings.destroyCardMs(widget.animationSpeed).toDouble();
-    final totalMs =
-        MatchAnimationTimings.destroyTotalAnimMs(n, widget.animationSpeed)
-            .toDouble();
+    final stepMs = MatchAnimationTimings.destroyStepMs(widget.animationSpeed)
+        .toDouble();
+    final cardMs = MatchAnimationTimings.destroyCardMs(widget.animationSpeed)
+        .toDouble();
+    final totalMs = MatchAnimationTimings.destroyTotalAnimMs(
+      n,
+      widget.animationSpeed,
+    ).toDouble();
     final elapsedMs = _destroyController.value * totalMs;
     final startMs = idx * stepMs;
     if (elapsedMs < startMs) return 0.0;
@@ -718,9 +740,14 @@ class _TabletopBoardState extends State<TabletopBoard>
         .players[TabletopBoard.toAbsoluteSeat(2, widget.localSeatIndex)];
     final rightAi = gameState
         .players[TabletopBoard.toAbsoluteSeat(3, widget.localSeatIndex)];
-    final isPointerActive = gameState.phase == GamePhase.resolvingStep ||
+    final isPointerActive =
+        gameState.phase == GamePhase.resolvingStep ||
         gameState.phase == GamePhase.settlingEffects ||
         gameState.activePlaybackEvent != null;
+    final isPointsFormat = gameState.config.isPointsFormat;
+    final livePointsStandings = isPointsFormat
+        ? PointsStandingsCalculator.rankLiveStandings(gameState)
+        : null;
     final visualCardOverrides = _buildVisualCardOverrides(gameState);
 
     return LayoutBuilder(
@@ -764,14 +791,18 @@ class _TabletopBoardState extends State<TabletopBoard>
         final visualRightHand = _visualHandFor(rightAi);
 
         // No card shrinking on 2 rows: band depth expands cleanly by rowOffsetRatio when >8 cards.
-        final topBandH =
-            visualTopHand.length > 8 ? topCardH * twoRowFactor : topCardH;
-        final humanBandH =
-            visualHumanHand.length > 8 ? humanCardH * twoRowFactor : humanCardH;
-        final leftBandDepth =
-            visualLeftHand.length > 8 ? sideCardH * twoRowFactor : sideCardH;
-        final rightBandDepth =
-            visualRightHand.length > 8 ? sideCardH * twoRowFactor : sideCardH;
+        final topBandH = visualTopHand.length > 8
+            ? topCardH * twoRowFactor
+            : topCardH;
+        final humanBandH = visualHumanHand.length > 8
+            ? humanCardH * twoRowFactor
+            : humanCardH;
+        final leftBandDepth = visualLeftHand.length > 8
+            ? sideCardH * twoRowFactor
+            : sideCardH;
+        final rightBandDepth = visualRightHand.length > 8
+            ? sideCardH * twoRowFactor
+            : sideCardH;
         final maxSideDepth = sideCardH * twoRowFactor;
 
         final horizSideReserve = 180.0 * uiScale;
@@ -825,12 +856,12 @@ class _TabletopBoardState extends State<TabletopBoard>
         final maxHumanDeckLeft = rightMaxLeft - humanCardW - 4.0 * uiScale;
         final humanDeckLeft = uiScale > 1.01
             ? math
-                .min(desiredHumanDeckLeft, maxHumanDeckLeft)
-                .clamp(
-                  humanHandRect.right + 4.0 * uiScale,
-                  tableW - sidePad - humanCardW,
-                )
-                .toDouble()
+                  .min(desiredHumanDeckLeft, maxHumanDeckLeft)
+                  .clamp(
+                    humanHandRect.right + 4.0 * uiScale,
+                    tableW - sidePad - humanCardW,
+                  )
+                  .toDouble()
             : (humanHandRect.right + 4.0 + rightMaxLeft - humanCardW) / 2;
 
         final sideEdgePad = (isTall ? 8.0 : 7.5) * uiScale;
@@ -875,12 +906,13 @@ class _TabletopBoardState extends State<TabletopBoard>
           124.0,
           bottomZoneTop - topZoneBottom - 12.0 * uiScale,
         );
-        final freeCenterW = (tableW -
-                2 * sidePad -
-                leftBandDepth -
-                rightBandDepth -
-                32.0 * uiScale)
-            .clamp(160.0, tableW);
+        final freeCenterW =
+            (tableW -
+                    2 * sidePad -
+                    leftBandDepth -
+                    rightBandDepth -
+                    32.0 * uiScale)
+                .clamp(160.0, tableW);
 
         // Scheme A: gentle horizontal elliptical dial (w:h ≈ 1.24) with true-circle center needle pod
         final maxDialRy = (isTall ? 104.0 : 90.0) * uiScale;
@@ -919,8 +951,11 @@ class _TabletopBoardState extends State<TabletopBoard>
           leftAnchorBottom - leftAnchorTop,
         );
         final topAnchorLeft = topHandRect.right + anchorGap;
-        final topAnchorWidth = (rightDeckRect.left - 4.0 * uiScale - topAnchorLeft)
-            .clamp(46.0 * uiScale, 120.0 * uiScale);
+        final topAnchorWidth =
+            (rightDeckRect.left - 4.0 * uiScale - topAnchorLeft).clamp(
+              46.0 * uiScale,
+              120.0 * uiScale,
+            );
         final rightAnchorTop = rightHandRect.bottom + sideAnchorGap;
         final rightAnchorHeight = (tableH - 7.0 * uiScale - rightAnchorTop)
             .clamp(32.0 * uiScale, 60.0 * uiScale);
@@ -950,18 +985,23 @@ class _TabletopBoardState extends State<TabletopBoard>
                   _winnerSweepController,
                 ]),
                 builder: (context, _) {
-                  final bustActive = _activeBustSeatIndex != null &&
+                  final bustActive =
+                      _activeBustSeatIndex != null &&
                       _bustFeedbackController.value > 0.0 &&
                       _bustFeedbackController.value < 1.0;
-                  final bustT = bustActive ? _bustFeedbackController.value : 0.0;
+                  final bustT = bustActive
+                      ? _bustFeedbackController.value
+                      : 0.0;
                   final bustPulse = !bustActive
                       ? 0.0
                       : (bustT <= 0.22
-                          ? Curves.easeOut.transform(bustT / 0.22)
-                          : (1.0 -
-                              Curves.easeOutCubic
-                                  .transform((bustT - 0.22) / 0.78)));
-                  final sweepActive = _winnerSweepSeats.isNotEmpty &&
+                            ? Curves.easeOut.transform(bustT / 0.22)
+                            : (1.0 -
+                                  Curves.easeOutCubic.transform(
+                                    (bustT - 0.22) / 0.78,
+                                  )));
+                  final sweepActive =
+                      _winnerSweepSeats.isNotEmpty &&
                       _winnerSweepController.value > 0.0 &&
                       _winnerSweepController.value < 1.0;
                   return TweenAnimationBuilder<double>(
@@ -998,8 +1038,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                             rightAi.isAlive ? rightAi.hp : 0,
                           ],
                           seatMaxHp: gameState.config.maxHp,
-                          dangerHpThreshold: gameState.config
-                              .damageForRound(gameState.roundNumber),
+                          showHpArcs: !isPointsFormat,
+                          dangerHpThreshold: gameState.config.damageForRound(
+                            gameState.roundNumber,
+                          ),
                           bustPulseStrength: bustPulse,
                           bustSeatIndex: bustActive
                               ? _toVisualSlot(_activeBustSeatIndex!)
@@ -1011,8 +1053,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                                     _toVisualSlot(s),
                                 ]
                               : const [],
-                          winnerSweepProgress:
-                              sweepActive ? _winnerSweepController.value : 0.0,
+                          winnerSweepProgress: sweepActive
+                              ? _winnerSweepController.value
+                              : 0.0,
                         ),
                       );
                     },
@@ -1032,7 +1075,8 @@ class _TabletopBoardState extends State<TabletopBoard>
                 alignment: Alignment.centerRight,
                 child: _SeatCornerAnchor(
                   player: human,
-                  stationCode: TabletopBoard.stationMeta[human.seatIndex % 4].$1,
+                  stationCode:
+                      TabletopBoard.stationMeta[human.seatIndex % 4].$1,
                   stationColor:
                       TabletopBoard.stationMeta[human.seatIndex % 4].$2,
                   isStarter: gameState.startingPlayerIndex == human.seatIndex,
@@ -1040,7 +1084,8 @@ class _TabletopBoardState extends State<TabletopBoard>
                   highlight: true,
                   compact: !isTall,
                   scale: uiScale,
-                  onTapBlessings: () => openInfo(human, PlayerInfoTab.blessings),
+                  onTapBlessings: () =>
+                      openInfo(human, PlayerInfoTab.blessings),
                 ),
               ),
             ),
@@ -1085,7 +1130,8 @@ class _TabletopBoardState extends State<TabletopBoard>
                   attachSide: _AnchorAttachSide.left,
                   compact: !isTall,
                   scale: uiScale,
-                  onTapBlessings: () => openInfo(topAi, PlayerInfoTab.blessings),
+                  onTapBlessings: () =>
+                      openInfo(topAi, PlayerInfoTab.blessings),
                 ),
               ),
             ),
@@ -1283,52 +1329,55 @@ class _TabletopBoardState extends State<TabletopBoard>
             //    always paint above static neighbor nodes (stable ValueKey preserves animation state).
             ...() {
               final activeEvent = gameState.activePlaybackEvent;
-              final entries = <({
-                int visualSlot,
-                PlayerState player,
-                double left,
-                double top,
-                double width,
-                bool compact,
-                bool isHuman,
-              })>[
-                (
-                  visualSlot: 2,
-                  player: topAi,
-                  left: centerX - 35 * dialScale,
-                  top: centerY - dialRy * 0.56 - 21 * dialScale,
-                  width: 70 * dialScale,
-                  compact: true,
-                  isHuman: false,
-                ),
-                (
-                  visualSlot: 0,
-                  player: human,
-                  left: centerX - 38 * dialScale,
-                  top: centerY + dialRy * 0.55 - 23 * dialScale,
-                  width: 76 * dialScale,
-                  compact: false,
-                  isHuman: true,
-                ),
-                (
-                  visualSlot: 1,
-                  player: leftAi,
-                  left: centerX - dialRx * 0.56 - 31 * dialScale,
-                  top: centerY - 21 * dialScale,
-                  width: 62 * dialScale,
-                  compact: true,
-                  isHuman: false,
-                ),
-                (
-                  visualSlot: 3,
-                  player: rightAi,
-                  left: centerX + dialRx * 0.56 - 31 * dialScale,
-                  top: centerY - 21 * dialScale,
-                  width: 62 * dialScale,
-                  compact: true,
-                  isHuman: false,
-                ),
-              ];
+              final entries =
+                  <
+                    ({
+                      int visualSlot,
+                      PlayerState player,
+                      double left,
+                      double top,
+                      double width,
+                      bool compact,
+                      bool isHuman,
+                    })
+                  >[
+                    (
+                      visualSlot: 2,
+                      player: topAi,
+                      left: centerX - 35 * dialScale,
+                      top: centerY - dialRy * 0.56 - 21 * dialScale,
+                      width: 70 * dialScale,
+                      compact: true,
+                      isHuman: false,
+                    ),
+                    (
+                      visualSlot: 0,
+                      player: human,
+                      left: centerX - 38 * dialScale,
+                      top: centerY + dialRy * 0.55 - 23 * dialScale,
+                      width: 76 * dialScale,
+                      compact: false,
+                      isHuman: true,
+                    ),
+                    (
+                      visualSlot: 1,
+                      player: leftAi,
+                      left: centerX - dialRx * 0.56 - 31 * dialScale,
+                      top: centerY - 21 * dialScale,
+                      width: 62 * dialScale,
+                      compact: true,
+                      isHuman: false,
+                    ),
+                    (
+                      visualSlot: 3,
+                      player: rightAi,
+                      left: centerX + dialRx * 0.56 - 31 * dialScale,
+                      top: centerY - 21 * dialScale,
+                      width: 62 * dialScale,
+                      compact: true,
+                      isHuman: false,
+                    ),
+                  ];
               int zPriority(
                 ({
                   int visualSlot,
@@ -1338,10 +1387,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                   double width,
                   bool compact,
                   bool isHuman,
-                }) e,
+                })
+                e,
               ) {
-                final hasDelta = activeEvent?.deltaForPlayer(e.player.id) != null;
-                final highlighted = isPointerActive &&
+                final hasDelta =
+                    activeEvent?.deltaForPlayer(e.player.id) != null;
+                final highlighted =
+                    isPointerActive &&
                     gameState.activePointerSeatIndex == e.player.seatIndex;
                 return (hasDelta ? 4 : 0) +
                     (highlighted ? 2 : 0) +
@@ -1365,8 +1417,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                       scale: dialScale,
                       animationSpeed: widget.animationSpeed,
                       showHpBadge: widget.showDialHpBadge,
-                      isHighlighted: isPointerActive &&
-                          gameState.activePointerSeatIndex == e.player.seatIndex,
+                      isPointsLeader:
+                          livePointsStandings?.isLeader(e.player.id) ?? false,
+                      isHighlighted:
+                          isPointerActive &&
+                          gameState.activePointerSeatIndex ==
+                              e.player.seatIndex,
                     ),
                   ),
               ];
@@ -1516,10 +1572,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 math.cos(t * math.pi * 4.0) * (amp * 0.45) * decay,
               );
             }
-            return Transform.translate(
-              offset: shakeOffset,
-              child: child,
-            );
+            return Transform.translate(offset: shakeOffset, child: child);
           },
         );
       },
@@ -1543,12 +1596,8 @@ class _TabletopBoardState extends State<TabletopBoard>
     return ids;
   }
 
-  ({
-    Offset center,
-    double width,
-    double height,
-    double angle,
-  }) _resolveSeatCardGeometry({
+  ({Offset center, double width, double height, double angle})
+  _resolveSeatCardGeometry({
     required int seatIndex,
     required int cardIndex,
     required int totalCount,
@@ -1703,8 +1752,9 @@ class _TabletopBoardState extends State<TabletopBoard>
 
         if (isRetrospect) {
           // 附术·回溯: 0.00..0.28 lift + slate halo | 0.28..0.58 flip to retrospect back + inward ring | 0.58..1.00 retract & fade
-          final liftT =
-              t < 0.28 ? Curves.easeOutCubic.transform(t / 0.28) : 1.0;
+          final liftT = t < 0.28
+              ? Curves.easeOutCubic.transform(t / 0.28)
+              : 1.0;
           final liftedPos = slotCenter + inwardDir * (14.0 * liftT);
           final retractT = t >= 0.58
               ? Curves.easeInCubic.transform((t - 0.58) / 0.42)
@@ -1734,13 +1784,15 @@ class _TabletopBoardState extends State<TabletopBoard>
           }
         } else {
           // Generic round discard (e.g. 裁军): 0.00..0.30 micro-lift + charcoal '弃' | 0.30..1.00 gentle slide & fade
-          final liftT =
-              t < 0.30 ? Curves.easeOutCubic.transform(t / 0.30) : 1.0;
+          final liftT = t < 0.30
+              ? Curves.easeOutCubic.transform(t / 0.30)
+              : 1.0;
           final slideT = t >= 0.30
               ? Curves.easeInCubic.transform((t - 0.30) / 0.70)
               : 0.0;
           final tangentDir = Offset(-inwardDir.dy, inwardDir.dx);
-          pos = slotCenter +
+          pos =
+              slotCenter +
               inwardDir * (10.0 * liftT + 14.0 * slideT) -
               tangentDir * (14.0 * slideT);
           scale = (1.0 + 0.08 * liftT) * (1.0 - 0.34 * slideT);
@@ -1809,7 +1861,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                           vertical: 1.5,
                         ),
                         decoration: BoxDecoration(
-                          color: EndfieldColors.dialDark.withValues(alpha: 0.92),
+                          color: EndfieldColors.dialDark.withValues(
+                            alpha: 0.92,
+                          ),
                           border: Border.all(
                             color: isRetrospect
                                 ? const Color(0xFFB5C4D4)
@@ -1921,7 +1975,9 @@ class _TabletopBoardState extends State<TabletopBoard>
           consumedFace = true;
         }
 
-        final haloPulse = showBack ? 0.55 + 0.45 * math.sin((t - 0.38) / 0.26 * math.pi) : 0.35;
+        final haloPulse = showBack
+            ? 0.55 + 0.45 * math.sin((t - 0.38) / 0.26 * math.pi)
+            : 0.35;
 
         return Positioned(
           left: pos.dx - targetW / 2,
@@ -2091,8 +2147,7 @@ class _TabletopBoardState extends State<TabletopBoard>
         } else {
           badgeOpacity = 1.0;
         }
-        final badgeDrift =
-            ((u - 0.28) / 0.70).clamp(0.0, 1.0) * 6.0 * uiScale;
+        final badgeDrift = ((u - 0.28) / 0.70).clamp(0.0, 1.0) * 6.0 * uiScale;
 
         final compactBadge = targetW < 38.0 * uiScale && spec.glyph != null;
 
@@ -2149,7 +2204,9 @@ class _TabletopBoardState extends State<TabletopBoard>
                             vertical: 2.0 * uiScale,
                           ),
                           decoration: BoxDecoration(
-                            color: EndfieldColors.dialDark.withValues(alpha: 0.94),
+                            color: EndfieldColors.dialDark.withValues(
+                              alpha: 0.94,
+                            ),
                             border: Border.all(
                               color: spec.accent,
                               width: 1.1 * uiScale,
@@ -2200,7 +2257,8 @@ class _TabletopBoardState extends State<TabletopBoard>
     Color textColor,
     String label,
     Widget Function(double size)? glyph,
-  }) _resolveCardMorphBadge(CardMutationRecord record) {
+  })
+  _resolveCardMorphBadge(CardMutationRecord record) {
     final before = record.before;
     final after = record.after;
 
@@ -2212,11 +2270,8 @@ class _TabletopBoardState extends State<TabletopBoard>
         accent: color,
         textColor: Colors.white,
         label: ench.label,
-        glyph: (size) => ChangeGlyphIcon.enchantment(
-          ench,
-          size: size,
-          color: color,
-        ),
+        glyph: (size) =>
+            ChangeGlyphIcon.enchantment(ench, size: size, color: color),
       );
     }
 
@@ -2242,11 +2297,8 @@ class _TabletopBoardState extends State<TabletopBoard>
             : EndfieldColors.yellow,
         textColor: Colors.white,
         label: after.suit.label,
-        glyph: (size) => ChangeGlyphIcon.suit(
-          after.suit,
-          size: size,
-          color: color,
-        ),
+        glyph: (size) =>
+            ChangeGlyphIcon.suit(after.suit, size: size, color: color),
       );
     }
 
@@ -2380,6 +2432,7 @@ class _TabletopPainter extends CustomPainter {
     this.uiScale = 1.0,
     this.seatHps = const [10, 10, 10, 10],
     this.seatMaxHp = 10,
+    this.showHpArcs = true,
     this.dangerHpThreshold = 0,
     this.bustPulseStrength = 0.0,
     this.bustSeatIndex,
@@ -2398,6 +2451,7 @@ class _TabletopPainter extends CustomPainter {
   final double uiScale;
   final List<int> seatHps;
   final int seatMaxHp;
+  final bool showHpArcs;
   final int dangerHpThreshold;
   final double bustPulseStrength;
   final int? bustSeatIndex;
@@ -2582,9 +2636,13 @@ class _TabletopPainter extends CustomPainter {
       ..color = EndfieldColors.yellow.withValues(alpha: 0.75)
       ..strokeWidth = 1.6;
     for (int i = 0; i < handMats.length; i++) {
-      final matRect =
-          handMats[i].inflate(4.0 * uiScale).intersect(innerRect.deflate(2));
-      final rrect = RRect.fromRectAndRadius(matRect, const Radius.circular(3.0));
+      final matRect = handMats[i]
+          .inflate(4.0 * uiScale)
+          .intersect(innerRect.deflate(2));
+      final rrect = RRect.fromRectAndRadius(
+        matRect,
+        const Radius.circular(3.0),
+      );
       canvas.drawRRect(rrect, matFillPaint);
       canvas.drawRRect(rrect, matStrokePaint);
 
@@ -2594,8 +2652,16 @@ class _TabletopPainter extends CustomPainter {
         ..strokeWidth = 1.0;
       const t = 4.5;
       // Top-left & bottom-right micro ticks
-      canvas.drawLine(matRect.topLeft, matRect.topLeft + const Offset(t, 0), tickPaint);
-      canvas.drawLine(matRect.topLeft, matRect.topLeft + const Offset(0, t), tickPaint);
+      canvas.drawLine(
+        matRect.topLeft,
+        matRect.topLeft + const Offset(t, 0),
+        tickPaint,
+      );
+      canvas.drawLine(
+        matRect.topLeft,
+        matRect.topLeft + const Offset(0, t),
+        tickPaint,
+      );
       canvas.drawLine(
         matRect.bottomRight,
         matRect.bottomRight - const Offset(t, 0),
@@ -2750,10 +2816,7 @@ class _TabletopPainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
     );
     // Outer metallic-drafting bezel collar
-    canvas.drawOval(
-      collarOval,
-      Paint()..color = const Color(0xFFDFE3E6),
-    );
+    canvas.drawOval(collarOval, Paint()..color = const Color(0xFFDFE3E6));
     canvas.drawOval(
       collarOval,
       Paint()
@@ -2762,10 +2825,7 @@ class _TabletopPainter extends CustomPainter {
         ..strokeWidth = 0.9,
     );
     // Main graphite dial core
-    canvas.drawOval(
-      coreOval,
-      Paint()..color = EndfieldColors.dialDark,
-    );
+    canvas.drawOval(coreOval, Paint()..color = EndfieldColors.dialDark);
     canvas.drawOval(
       coreOval,
       Paint()
@@ -2902,13 +2962,13 @@ class _TabletopPainter extends CustomPainter {
     }
 
     // 36 fine perimeter instrument ticks pointing inward along the exact ellipse normal
-    // (skip ticks inside the 4 quadrant HP gauge spans so compass ticks frame the diagonals cleanly)
+    // (skip ticks inside the 4 quadrant HP gauge spans when survival HP arcs are shown)
     final tickPaint = Paint()
       ..color = EndfieldColors.dialRule
       ..strokeWidth = 1.0;
     for (int i = 0; i < 36; i++) {
       final mod9 = i % 9;
-      if (mod9 <= 2 || mod9 >= 7) continue;
+      if (showHpArcs && (mod9 <= 2 || mod9 >= 7)) continue;
       final a = (i / 36) * 2 * math.pi;
       final cosA = math.cos(a);
       final sinA = math.sin(a);
@@ -2929,95 +2989,101 @@ class _TabletopPainter extends CustomPainter {
     }
 
     // 4c. Four-quadrant 10-segment curved HP gauges embedded in the dial's inner instrument track
-    final maxPips = seatMaxHp.clamp(1, 20);
-    final hpTrackInset = 4.8 * uiScale;
-    final hpTrackRect = Rect.fromCenter(
-      center: center,
-      width: math.max(20.0, (rx - hpTrackInset) * 2),
-      height: math.max(20.0, (ry - hpTrackInset) * 2),
-    );
-    final hpEmptyPaint = Paint()
-      ..color = EndfieldColors.dialRule.withValues(alpha: 0.24)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6 * uiScale
-      ..strokeCap = StrokeCap.butt;
-    final hpEliminatedPaint = Paint()
-      ..color = EndfieldColors.dialRule.withValues(alpha: 0.10)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0 * uiScale
-      ..strokeCap = StrokeCap.butt;
-    final hpFilledPaint = Paint()
-      ..color = EndfieldColors.magenta.withValues(alpha: 0.92)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.1 * uiScale
-      ..strokeCap = StrokeCap.butt;
-    final hpDangerGlowPaint = Paint()
-      ..color = EndfieldColors.magenta.withValues(alpha: 0.45)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.8 * uiScale
-      ..strokeCap = StrokeCap.butt;
-    final hpDangerPaint = Paint()
-      ..color = const Color(0xFFFF4A33)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.3 * uiScale
-      ..strokeCap = StrokeCap.butt;
+    // (hidden in MatchFormat.points where numeric carrot-point badges are always displayed).
+    if (showHpArcs) {
+      final maxPips = seatMaxHp.clamp(1, 20);
+      final hpTrackInset = 4.8 * uiScale;
+      final hpTrackRect = Rect.fromCenter(
+        center: center,
+        width: math.max(20.0, (rx - hpTrackInset) * 2),
+        height: math.max(20.0, (ry - hpTrackInset) * 2),
+      );
+      final hpEmptyPaint = Paint()
+        ..color = EndfieldColors.dialRule.withValues(alpha: 0.24)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6 * uiScale
+        ..strokeCap = StrokeCap.butt;
+      final hpEliminatedPaint = Paint()
+        ..color = EndfieldColors.dialRule.withValues(alpha: 0.10)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0 * uiScale
+        ..strokeCap = StrokeCap.butt;
+      final hpFilledPaint = Paint()
+        ..color = EndfieldColors.magenta.withValues(alpha: 0.92)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.1 * uiScale
+        ..strokeCap = StrokeCap.butt;
+      final hpDangerGlowPaint = Paint()
+        ..color = EndfieldColors.magenta.withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.8 * uiScale
+        ..strokeCap = StrokeCap.butt;
+      final hpDangerPaint = Paint()
+        ..color = const Color(0xFFFF4A33)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.3 * uiScale
+        ..strokeCap = StrokeCap.butt;
 
-    for (int slot = 0; slot < 4; slot++) {
-      final hp = (slot < seatHps.length ? seatHps[slot] : 0).clamp(0, maxPips);
-      final alive = hp > 0;
-      final isDanger = alive && hp <= dangerHpThreshold;
-      final centerAngle = _sectorCenterAngle(slot);
-      // Slightly wider angular span on left/right so physical arc lengths feel visually uniform
-      final totalSpan = (slot == 1 || slot == 3)
-          ? (54.0 * math.pi / 180.0)
-          : (50.0 * math.pi / 180.0);
-      final segStep = totalSpan / maxPips;
-      final gapAngle = segStep * 0.24;
-      final segSweep = segStep - gapAngle;
-      // Top & Bottom fill left -> right; Left & Right fill bottom -> top
-      final reverseDirection = slot == 0 || slot == 3;
-      final arcStartBase = reverseDirection
-          ? (centerAngle + totalSpan / 2)
-          : (centerAngle - totalSpan / 2);
+      for (int slot = 0; slot < 4; slot++) {
+        final hp = (slot < seatHps.length ? seatHps[slot] : 0).clamp(
+          0,
+          maxPips,
+        );
+        final alive = hp > 0;
+        final isDanger = alive && hp <= dangerHpThreshold;
+        final centerAngle = _sectorCenterAngle(slot);
+        // Slightly wider angular span on left/right so physical arc lengths feel visually uniform
+        final totalSpan = (slot == 1 || slot == 3)
+            ? (54.0 * math.pi / 180.0)
+            : (50.0 * math.pi / 180.0);
+        final segStep = totalSpan / maxPips;
+        final gapAngle = segStep * 0.24;
+        final segSweep = segStep - gapAngle;
+        // Top & Bottom fill left -> right; Left & Right fill bottom -> top
+        final reverseDirection = slot == 0 || slot == 3;
+        final arcStartBase = reverseDirection
+            ? (centerAngle + totalSpan / 2)
+            : (centerAngle - totalSpan / 2);
 
-      for (int pip = 0; pip < maxPips; pip++) {
-        final segStart = reverseDirection
-            ? (arcStartBase - pip * segStep - gapAngle / 2 - segSweep)
-            : (arcStartBase + pip * segStep + gapAngle / 2);
-        final isFilled = alive && pip < hp;
-        if (isFilled) {
-          if (isDanger) {
-            canvas.drawArc(
-              hpTrackRect,
-              segStart,
-              segSweep,
-              false,
-              hpDangerGlowPaint,
-            );
-            canvas.drawArc(
-              hpTrackRect,
-              segStart,
-              segSweep,
-              false,
-              hpDangerPaint,
-            );
+        for (int pip = 0; pip < maxPips; pip++) {
+          final segStart = reverseDirection
+              ? (arcStartBase - pip * segStep - gapAngle / 2 - segSweep)
+              : (arcStartBase + pip * segStep + gapAngle / 2);
+          final isFilled = alive && pip < hp;
+          if (isFilled) {
+            if (isDanger) {
+              canvas.drawArc(
+                hpTrackRect,
+                segStart,
+                segSweep,
+                false,
+                hpDangerGlowPaint,
+              );
+              canvas.drawArc(
+                hpTrackRect,
+                segStart,
+                segSweep,
+                false,
+                hpDangerPaint,
+              );
+            } else {
+              canvas.drawArc(
+                hpTrackRect,
+                segStart,
+                segSweep,
+                false,
+                hpFilledPaint,
+              );
+            }
           } else {
             canvas.drawArc(
               hpTrackRect,
               segStart,
               segSweep,
               false,
-              hpFilledPaint,
+              alive ? hpEmptyPaint : hpEliminatedPaint,
             );
           }
-        } else {
-          canvas.drawArc(
-            hpTrackRect,
-            segStart,
-            segSweep,
-            false,
-            alive ? hpEmptyPaint : hpEliminatedPaint,
-          );
         }
       }
     }
@@ -3135,6 +3201,7 @@ class _TabletopPainter extends CustomPainter {
       oldDelegate.isActivePhase != isActivePhase ||
       oldDelegate.uiScale != uiScale ||
       oldDelegate.seatMaxHp != seatMaxHp ||
+      oldDelegate.showHpArcs != showHpArcs ||
       oldDelegate.dangerHpThreshold != dangerHpThreshold ||
       !_intListsEqual(oldDelegate.seatHps, seatHps) ||
       oldDelegate.bustPulseStrength != bustPulseStrength ||
@@ -3328,7 +3395,9 @@ class _BlessingIconChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: (compact ? 8.5 : 10.0) * s,
                 fontWeight: FontWeight.w900,
-                color: active ? EndfieldColors.yellow : EndfieldColors.textSecondary,
+                color: active
+                    ? EndfieldColors.yellow
+                    : EndfieldColors.textSecondary,
               ),
             ),
           ],
@@ -3384,8 +3453,9 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
   void didUpdateWidget(covariant _CornerDeckStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.animationSpeed != oldWidget.animationSpeed) {
-      _recoilController.duration =
-          MatchAnimationTimings.deckRecoilDuration(widget.animationSpeed);
+      _recoilController.duration = MatchAnimationTimings.deckRecoilDuration(
+        widget.animationSpeed,
+      );
     }
     // Physical draw recoil kick whenever a card leaves this deck!
     if (widget.count < oldWidget.count) {
@@ -3403,8 +3473,9 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
   Widget build(BuildContext context) {
     final isHuman = widget.isHuman;
     final ench = widget.count > 0 ? widget.topEnchantment : null;
-    final enchColor =
-        ench != null ? EndfieldColors.enchantmentColor(ench) : null;
+    final enchColor = ench != null
+        ? EndfieldColors.enchantmentColor(ench)
+        : null;
     final deckW = widget.deckWidth;
     final deckH = widget.deckHeight;
 
@@ -3420,8 +3491,8 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
             final scale = t == 0
                 ? 1.0
                 : (t < 0.35
-                    ? 1.0 - (t / 0.35) * 0.10
-                    : 0.90 + ((t - 0.35) / 0.65) * 0.10);
+                      ? 1.0 - (t / 0.35) * 0.10
+                      : 0.90 + ((t - 0.35) / 0.65) * 0.10);
             final flashYellow = pulse > 0.25;
             final activeBorder = flashYellow
                 ? EndfieldColors.yellow
@@ -3441,7 +3512,8 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
                         color: EndfieldColors.bgSubtle,
                         borderRadius: BorderRadius.circular(3.0),
                         border: Border.all(
-                          color: enchColor?.withValues(alpha: 0.55) ??
+                          color:
+                              enchColor?.withValues(alpha: 0.55) ??
                               EndfieldColors.borderBright,
                         ),
                       ),
@@ -3463,11 +3535,15 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
                       boxShadow: (flashYellow || ench != null)
                           ? [
                               BoxShadow(
-                                color: (flashYellow
-                                        ? EndfieldColors.yellow
-                                        : enchColor!)
-                                    .withValues(
-                                        alpha: flashYellow ? 0.45 * pulse : 0.35),
+                                color:
+                                    (flashYellow
+                                            ? EndfieldColors.yellow
+                                            : enchColor!)
+                                        .withValues(
+                                          alpha: flashYellow
+                                              ? 0.45 * pulse
+                                              : 0.35,
+                                        ),
                                 blurRadius: flashYellow ? 8 : 6,
                               ),
                             ]
@@ -3592,8 +3668,8 @@ _HandCardPlacement _computeHandCardPlacement({
   final double row1Top = hasTwoRows
       ? ((maxH - (effCardH + rowOffset)) / 2).clamp(0.0, maxH)
       : ((isHuman || alignSingleRowToBottom)
-          ? (maxH - effCardH).clamp(0.0, maxH)
-          : 0.0);
+            ? (maxH - effCardH).clamp(0.0, maxH)
+            : 0.0);
   final double row2Top = row1Top + rowOffset;
 
   final flatSpan = math.min(
@@ -3782,12 +3858,14 @@ class _AdaptiveStackedHand extends StatelessWidget {
 
                     // Destruction sequence: 0.00..0.36 lift + vermilion warning | 0.36..1.00 slash + shrink/fade!
                     final bool slashPhase = dProg >= 0.36;
-                    final double liftT =
-                        dProg < 0.36 ? Curves.easeOut.transform(dProg / 0.36) : 1.0;
+                    final double liftT = dProg < 0.36
+                        ? Curves.easeOut.transform(dProg / 0.36)
+                        : 1.0;
                     final double vanishT = slashPhase
                         ? Curves.easeInCubic.transform((dProg - 0.36) / 0.64)
                         : 0.0;
-                    final double scale = (1.0 + 0.09 * liftT) * (1.0 - 0.38 * vanishT);
+                    final double scale =
+                        (1.0 + 0.09 * liftT) * (1.0 - 0.38 * vanishT);
                     final double opacity = (1.0 - vanishT).clamp(0.0, 1.0);
 
                     return Opacity(
@@ -3813,8 +3891,10 @@ class _AdaptiveStackedHand extends StatelessWidget {
                                     child: CustomPaint(
                                       painter: _DestroyOverlayPainter(
                                         slashProgress: slashPhase
-                                            ? ((dProg - 0.36) / 0.32)
-                                                .clamp(0.0, 1.0)
+                                            ? ((dProg - 0.36) / 0.32).clamp(
+                                                0.0,
+                                                1.0,
+                                              )
                                             : 0.0,
                                         showWarningBorder: dProg > 0.0,
                                       ),
@@ -3849,7 +3929,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
                   },
                 ),
               ),
-            ],
+          ],
         );
       },
     );
@@ -3913,7 +3993,8 @@ SeatStatusKind resolveSeatStatus(PlayerState player, GameState gameState) {
   final snap = gameState.playbackSeatSnapshots[player.id];
   final effectiveBusted = snap?.busted ?? player.busted;
   final isPendingSelfBust = player.busted && !effectiveBusted;
-  final isPlayingSelfDrawBatch = gameState.activePlaybackEvent != null &&
+  final isPlayingSelfDrawBatch =
+      gameState.activePlaybackEvent != null &&
       gameState.lastDispatchEvents.any(
         (e) =>
             e.seatIndex == player.seatIndex &&
@@ -3940,68 +4021,65 @@ SeatStatusKind resolveSeatStatus(PlayerState player, GameState gameState) {
 SeatStatusStyle seatStatusStyle(SeatStatusKind status) {
   return switch (status) {
     SeatStatusKind.bust => const SeatStatusStyle(
-        label: '爆牌',
-        bg: EndfieldColors.magenta,
-        border: EndfieldColors.ink,
-        fg: Colors.white,
-        icon: Icons.warning_amber_rounded,
-      ),
+      label: '爆牌',
+      bg: EndfieldColors.magenta,
+      border: EndfieldColors.ink,
+      fg: Colors.white,
+      icon: Icons.warning_amber_rounded,
+    ),
     SeatStatusKind.stand => const SeatStatusStyle(
-        label: '停牌',
-        bg: EndfieldColors.ink,
-        border: EndfieldColors.yellow,
-        fg: EndfieldColors.yellow,
-        icon: Icons.pan_tool_alt,
-      ),
+      label: '停牌',
+      bg: EndfieldColors.ink,
+      border: EndfieldColors.yellow,
+      fg: EndfieldColors.yellow,
+      icon: Icons.pan_tool_alt,
+    ),
     SeatStatusKind.draw => const SeatStatusStyle(
-        label: '抽牌',
-        bg: EndfieldColors.yellow,
-        border: EndfieldColors.ink,
-        fg: EndfieldColors.ink,
-        icon: Icons.style,
-      ),
+      label: '抽牌',
+      bg: EndfieldColors.yellow,
+      border: EndfieldColors.ink,
+      fg: EndfieldColors.ink,
+      icon: Icons.style,
+    ),
     SeatStatusKind.decided => const SeatStatusStyle(
-        label: '已决策',
-        bg: EndfieldColors.emerald,
-        border: EndfieldColors.ink,
-        fg: Colors.white,
-        icon: Icons.check_circle_outline,
-      ),
+      label: '已决策',
+      bg: EndfieldColors.emerald,
+      border: EndfieldColors.ink,
+      fg: Colors.white,
+      icon: Icons.check_circle_outline,
+    ),
     SeatStatusKind.shopReady => const SeatStatusStyle(
-        label: '已就绪',
-        bg: EndfieldColors.emerald,
-        border: EndfieldColors.ink,
-        fg: Colors.white,
-        icon: Icons.check_circle_outline,
-      ),
+      label: '已就绪',
+      bg: EndfieldColors.emerald,
+      border: EndfieldColors.ink,
+      fg: Colors.white,
+      icon: Icons.check_circle_outline,
+    ),
     SeatStatusKind.shopPreparing => const SeatStatusStyle(
-        label: '准备中',
-        bg: EndfieldColors.bgSubtle,
-        border: Colors.transparent,
-        fg: EndfieldColors.textSecondary,
-        showBorder: false,
-      ),
+      label: '准备中',
+      bg: EndfieldColors.bgSubtle,
+      border: Colors.transparent,
+      fg: EndfieldColors.textSecondary,
+      showBorder: false,
+    ),
     SeatStatusKind.eliminated => const SeatStatusStyle(
-        label: '已淘汰',
-        bg: Color(0xFF232930),
-        border: EndfieldColors.dialRule,
-        fg: EndfieldColors.dialMuted,
-      ),
+      label: '已淘汰',
+      bg: Color(0xFF232930),
+      border: EndfieldColors.dialRule,
+      fg: EndfieldColors.dialMuted,
+    ),
     SeatStatusKind.none => const SeatStatusStyle(
-        label: '决策中',
-        bg: EndfieldColors.bgSubtle,
-        border: Colors.transparent,
-        fg: EndfieldColors.textSecondary,
-        showBorder: false,
-      ),
+      label: '决策中',
+      bg: EndfieldColors.bgSubtle,
+      border: Colors.transparent,
+      fg: EndfieldColors.textSecondary,
+      showBorder: false,
+    ),
   };
 }
 
 class _SeatStatusBadge extends StatelessWidget {
-  const _SeatStatusBadge({
-    required this.status,
-    this.scale = 1.0,
-  });
+  const _SeatStatusBadge({required this.status, this.scale = 1.0});
 
   static const double _bgAlpha = 0.58;
   static const double _borderAlpha = 0.72;
@@ -4072,6 +4150,7 @@ class _CenterScoreNode extends StatelessWidget {
     this.isHuman = false,
     this.isHighlighted = false,
     this.showHpBadge = false,
+    this.isPointsLeader = false,
     this.scale = 1.0,
     this.animationSpeed = AnimationSpeed.normal,
   });
@@ -4085,6 +4164,7 @@ class _CenterScoreNode extends StatelessWidget {
   final bool isHuman;
   final bool isHighlighted;
   final bool showHpBadge;
+  final bool isPointsLeader;
   final double scale;
   final AnimationSpeed animationSpeed;
 
@@ -4123,7 +4203,8 @@ class _CenterScoreNode extends StatelessWidget {
     final extraBadge = seatDelta?.resolvedExtraBadge;
 
     final limit =
-        snap?.pointLimit ?? player.pointLimit(gameState.config.defaultPointLimit);
+        snap?.pointLimit ??
+        player.pointLimit(gameState.config.defaultPointLimit);
     final busted = snap?.busted ?? player.busted;
 
     // During sequential playback or settlingEffects, show step-by-step live numbers!
@@ -4140,7 +4221,9 @@ class _CenterScoreNode extends StatelessWidget {
         ? snap.extraPoints
         : (settled != null ? settled.extraPoints : player.totalExtraPoints);
 
-    final targetRatio = busted ? 1.0 : (displayedPoints / limit).clamp(0.0, 1.0);
+    final targetRatio = busted
+        ? 1.0
+        : (displayedPoints / limit).clamp(0.0, 1.0);
 
     final fillColor = busted
         ? EndfieldColors.magenta
@@ -4156,8 +4239,9 @@ class _CenterScoreNode extends StatelessWidget {
     final limitDeltaIsNegative = (seatDelta?.limitDelta ?? 0) < 0;
     final extraDeltaIsNegative = (seatDelta?.extraDelta ?? 0) < 0;
     final isTopOrBottom = visualSlot == 0 || visualSlot == 2;
+    final isPointsFormat = gameState.config.isPointsFormat;
     final roundPenalty = gameState.config.damageForRound(gameState.roundNumber);
-    final isHpDanger = player.hp <= roundPenalty;
+    final isHpDanger = !isPointsFormat && player.hp <= roundPenalty;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -4189,17 +4273,18 @@ class _CenterScoreNode extends StatelessWidget {
                         color: isHighlighted
                             ? EndfieldColors.yellow
                             : (isFull
-                                ? fillColor
-                                : fillColor.withValues(alpha: 0.78)),
+                                  ? fillColor
+                                  : fillColor.withValues(alpha: 0.78)),
                         width: isHighlighted ? 2.0 : (isFull ? 1.6 : 1.1),
                       ),
                       boxShadow: (isFull || isHighlighted)
                           ? [
                               BoxShadow(
-                                color: (isHighlighted
-                                        ? EndfieldColors.yellow
-                                        : fillColor)
-                                    .withValues(alpha: 0.55),
+                                color:
+                                    (isHighlighted
+                                            ? EndfieldColors.yellow
+                                            : fillColor)
+                                        .withValues(alpha: 0.55),
                                 blurRadius: isHighlighted ? 12 : 8,
                               ),
                             ]
@@ -4260,9 +4345,65 @@ class _CenterScoreNode extends StatelessWidget {
                 );
               },
             ),
-            // Optional compact HP badge anchored on the upper-left corner of the score box
-            // (symmetric with +extra on the upper-right; controlled by AppSettings.showDialHpBadge, default OFF)
-            if (showHpBadge)
+            // Upper-left corner numeric badge on each dial score box:
+            // - Points format: ALWAYS shown as [CarrotPointIcon + carrotPoints]
+            //   with yellow/ink highlight for leader(s) when leaderScore > 0.
+            // - Survival format: optional ♥N badge controlled by showDialHpBadge.
+            if (isPointsFormat)
+              Positioned(
+                right: boxW - 5.5 * s,
+                top: -4.5 * s,
+                child: Container(
+                  key: ValueKey('dial_points_badge_${player.id}'),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 3.0 * s,
+                    vertical: 1.0 * s,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isPointsLeader
+                        ? EndfieldColors.yellow
+                        : const Color(0xF010141A),
+                    border: Border.all(
+                      color: isPointsLeader
+                          ? EndfieldColors.ink
+                          : const Color(0xCCFF6D2E),
+                      width: isPointsLeader ? 1.1 : 0.9,
+                    ),
+                    boxShadow: isPointsLeader
+                        ? [
+                            BoxShadow(
+                              color: EndfieldColors.yellow.withValues(
+                                alpha: 0.45,
+                              ),
+                              blurRadius: 5 * s,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CarrotPointIcon(
+                        size: 8.5 * s,
+                        color: isPointsLeader ? EndfieldColors.ink : null,
+                      ),
+                      SizedBox(width: 1.5 * s),
+                      Text(
+                        '${player.carrotPoints}',
+                        style: TextStyle(
+                          fontSize: 8.5 * s,
+                          fontWeight: FontWeight.w900,
+                          color: isPointsLeader
+                              ? EndfieldColors.ink
+                              : Colors.white,
+                          height: 1.0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (showHpBadge)
               Positioned(
                 right: boxW - 5.5 * s,
                 top: -4.5 * s,
@@ -4284,8 +4425,9 @@ class _CenterScoreNode extends StatelessWidget {
                     boxShadow: isHpDanger
                         ? [
                             BoxShadow(
-                              color:
-                                  EndfieldColors.magenta.withValues(alpha: 0.55),
+                              color: EndfieldColors.magenta.withValues(
+                                alpha: 0.55,
+                              ),
                               blurRadius: 5 * s,
                             ),
                           ]
@@ -4297,7 +4439,9 @@ class _CenterScoreNode extends StatelessWidget {
                       Icon(
                         Icons.favorite,
                         size: 7.5 * s,
-                        color: isHpDanger ? Colors.white : EndfieldColors.magenta,
+                        color: isHpDanger
+                            ? Colors.white
+                            : EndfieldColors.magenta,
                       ),
                       SizedBox(width: 1.5 * s),
                       Text(
@@ -4305,8 +4449,9 @@ class _CenterScoreNode extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 8.5 * s,
                           fontWeight: FontWeight.w900,
-                          color:
-                              isHpDanger ? Colors.white : EndfieldColors.magenta,
+                          color: isHpDanger
+                              ? Colors.white
+                              : EndfieldColors.magenta,
                           height: 1.0,
                         ),
                       ),
@@ -4408,14 +4553,17 @@ class _CenterScoreNode extends StatelessWidget {
           children: [
             AnimatedContainer(
               duration: MatchAnimationTimings.limitBoxDuration(animationSpeed),
-              padding: EdgeInsets.symmetric(horizontal: 3.5 * s, vertical: 1 * s),
+              padding: EdgeInsets.symmetric(
+                horizontal: 3.5 * s,
+                vertical: 1 * s,
+              ),
               decoration: BoxDecoration(
                 color: const Color(0xEB181C21),
                 border: Border.all(
                   color: limitBadge != null
                       ? (limitDeltaIsNegative
-                          ? EndfieldColors.magenta
-                          : EndfieldColors.yellow)
+                            ? EndfieldColors.magenta
+                            : EndfieldColors.yellow)
                       : const Color(0x40E7F2FF),
                   width: limitBadge != null ? 1.2 : 0.7,
                 ),
@@ -4430,8 +4578,8 @@ class _CenterScoreNode extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: limitBadge != null
                         ? (limitDeltaIsNegative
-                            ? EndfieldColors.magenta
-                            : EndfieldColors.yellow)
+                              ? EndfieldColors.magenta
+                              : EndfieldColors.yellow)
                         : EndfieldColors.dialInk,
                   ),
                 ),
@@ -4487,10 +4635,7 @@ class _DialDeltaBadge extends StatelessWidget {
       builder: (context, t, child) {
         return Transform.translate(
           offset: Offset(0, (1.0 - t) * 5.0 * scale),
-          child: Transform.scale(
-            scale: 0.72 + 0.28 * t,
-            child: child,
-          ),
+          child: Transform.scale(scale: 0.72 + 0.28 * t, child: child),
         );
       },
       child: Container(
@@ -4502,10 +4647,7 @@ class _DialDeltaBadge extends StatelessWidget {
           color: bg,
           border: Border.all(color: EndfieldColors.ink, width: 1.0),
           boxShadow: [
-            BoxShadow(
-              color: bg.withValues(alpha: 0.55),
-              blurRadius: 6,
-            ),
+            BoxShadow(color: bg.withValues(alpha: 0.55), blurRadius: 6),
           ],
         ),
         child: Text(
@@ -4538,10 +4680,7 @@ class _DestroyOverlayPainter extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3.0));
 
     if (showWarningBorder) {
-      canvas.drawRRect(
-        rrect,
-        Paint()..color = const Color(0x36FF6947),
-      );
+      canvas.drawRRect(rrect, Paint()..color = const Color(0x36FF6947));
       canvas.drawRRect(
         rrect,
         Paint()

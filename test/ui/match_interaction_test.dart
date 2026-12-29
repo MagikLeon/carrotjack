@@ -12,6 +12,7 @@ import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/main.dart';
 import 'package:carrotjack/state/animation_timings.dart';
 import 'package:carrotjack/state/match_controller.dart';
+import 'package:carrotjack/state/match_view_state.dart';
 import 'package:carrotjack/ui/screens/codex_screen.dart';
 import 'package:carrotjack/ui/screens/match_screen.dart';
 import 'package:carrotjack/ui/screens/home_screen.dart';
@@ -19,6 +20,7 @@ import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
+import 'package:carrotjack/ui/widgets/round_start_banner.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
 import 'package:carrotjack/ui/widgets/ultimate_vfx_overlay.dart';
 import 'package:carrotjack/ui/widgets/wushu_icon.dart';
@@ -61,67 +63,84 @@ class _ShopAnimTestController extends MatchController {
   void pushState(GameState next) => state = next;
 }
 
+class _BannerSpyController extends MatchController {
+  _BannerSpyController(this._initial);
+  final GameState _initial;
+  int skipBannerCalls = 0;
+
+  @override
+  GameState? build() => _initial;
+
+  void pushState(GameState next) => state = next;
+
+  @override
+  void skipRoundStartBanner() {
+    skipBannerCalls++;
+  }
+}
+
 void main() {
   testWidgets(
-      'Step 1 auto-deals clockwise, transitions to Step 2 with bust %, and opens PlayerInfoDialog',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(915, 412);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
+    'Step 1 auto-deals clockwise, transitions to Step 2 with bust %, and opens PlayerInfoDialog',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(915, 412);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const CarrotJackApp(),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const CarrotJackApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('巫数乱斗：改'), findsOneWidget);
+      expect(find.text('巫数乱斗：改'), findsOneWidget);
 
-    // Start a 4-player match -> Step 1 automatically begins clockwise dealing!
-    await tester.tap(find.text('开始 4 人对局'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('首轮自动发牌中...'), findsOneWidget);
+      // Start a 4-player match -> Step 1 automatically begins clockwise dealing!
+      await tester.tap(find.text('开始 4 人对局'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('首轮自动发牌中...'), findsOneWidget);
 
-    // Pump through all 4 clockwise sequential deals (~4 x 780ms)
-    for (int i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 450));
-    }
+      // Pump through all 4 clockwise sequential deals (~4 x 780ms)
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 450));
+      }
 
-    expect(find.text('1轮  第2回合'), findsOneWidget);
-    expect(find.text('抽牌  HIT'), findsOneWidget);
-    expect(find.text('停牌 STAND'), findsOneWidget);
-    expect(find.text('爆牌概率'), findsOneWidget);
-    expect(find.text('不含祝福影响'), findsOneWidget);
-    expect(find.text('牌桌成员 // ROSTER'), findsOneWidget);
+      expect(find.text('1轮  第2回合'), findsOneWidget);
+      expect(find.text('抽牌  HIT'), findsOneWidget);
+      expect(find.text('停牌 STAND'), findsOneWidget);
+      expect(find.text('爆牌概率'), findsOneWidget);
+      expect(find.text('不含祝福影响'), findsOneWidget);
+      expect(find.text('牌桌成员 // ROSTER'), findsOneWidget);
 
-    // Tap Draw on Step 2 and let clockwise reveal animate
-    await tester.tap(find.text('抽牌  HIT'));
-    for (int i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 450));
-    }
+      // Tap Draw on Step 2 and let clockwise reveal animate
+      await tester.tap(find.text('抽牌  HIT'));
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 450));
+      }
 
-    // Tap an AI row directly in the right roster to open unified PlayerInfoDialog!
-    await tester.tap(find.text('塞什卡信使'));
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('玩家信息 // PLAYER DOSSIER'), findsOneWidget);
-    expect(find.text('巫术祝福'), findsOneWidget);
-    expect(find.text('牌库'), findsOneWidget);
+      // Tap an AI row directly in the right roster to open unified PlayerInfoDialog!
+      await tester.tap(find.text('塞什卡信使'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('玩家信息 // PLAYER DOSSIER'), findsOneWidget);
+      expect(find.text('巫术祝福'), findsOneWidget);
+      expect(find.text('牌库'), findsOneWidget);
 
-    await tester.tap(find.text('牌库'));
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('本轮已抽出'), findsOneWidget);
-    expect(find.text('本轮已弃置'), findsOneWidget);
+      await tester.tap(find.text('牌库'));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('本轮已抽出'), findsOneWidget);
+      expect(find.text('本轮已弃置'), findsOneWidget);
 
-    // Cleanly stop match timers before tearing down widget test
-    container.read(matchControllerProvider.notifier).quitMatch();
-    await tester.pump(const Duration(milliseconds: 600));
-  });
+      // Cleanly stop match timers before tearing down widget test
+      container.read(matchControllerProvider.notifier).quitMatch();
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
 
   group('TabletopBoard seat status badge rules', () {
     GameState buildState({
@@ -145,7 +164,8 @@ void main() {
         lastDispatchEvents: lastDispatchEvents,
         activePlaybackEvent: activePlaybackEvent,
         playbackSeatSnapshots: playbackSeatSnapshots,
-        players: players ??
+        players:
+            players ??
             [
               const PlayerState(
                 id: 'human',
@@ -210,8 +230,9 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('Suppresses stood badge during pending bust snapshot',
-        (tester) async {
+    testWidgets('Suppresses stood badge during pending bust snapshot', (
+      tester,
+    ) async {
       final base = buildState(phase: GamePhase.resolvingStep, stepNumber: 2);
       final players = [...base.players];
       players[0] = players[0].copyWith(busted: true, stood: true);
@@ -232,48 +253,50 @@ void main() {
     });
 
     testWidgets(
-        'Suppresses 15-card auto-stand during self draw batch, keeps already-stood reaction badge visible',
-        (tester) async {
-      final base = buildState(phase: GamePhase.resolvingStep, stepNumber: 3);
-      final players = [...base.players];
-      // Seat 0 drew its 15th card and auto-stood
-      players[0] = players[0].copyWith(stood: true);
-      // Seat 1 was already stood and emits a reaction event during Seat 0's draw
-      players[1] = players[1].copyWith(stood: true);
+      'Suppresses 15-card auto-stand during self draw batch, keeps already-stood reaction badge visible',
+      (tester) async {
+        final base = buildState(phase: GamePhase.resolvingStep, stepNumber: 3);
+        final players = [...base.players];
+        // Seat 0 drew its 15th card and auto-stood
+        players[0] = players[0].copyWith(stood: true);
+        // Seat 1 was already stood and emits a reaction event during Seat 0's draw
+        players[1] = players[1].copyWith(stood: true);
 
-      const drawEvent = TriggerEvent(
-        id: 'ev_draw_0',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.cardDraw,
-        sourceName: '抽牌',
-        sourceSubtitle: '',
-        effects: [],
-      );
-      const reactionEvent = TriggerEvent(
-        id: 'ev_react_1',
-        seatIndex: 1,
-        playerId: 'ai_1',
-        playerName: '塞什卡信使',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '反应效果',
-        sourceSubtitle: '',
-        effects: [],
-      );
+        const drawEvent = TriggerEvent(
+          id: 'ev_draw_0',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.cardDraw,
+          sourceName: '抽牌',
+          sourceSubtitle: '',
+          effects: [],
+        );
+        const reactionEvent = TriggerEvent(
+          id: 'ev_react_1',
+          seatIndex: 1,
+          playerId: 'ai_1',
+          playerName: '塞什卡信使',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '反应效果',
+          sourceSubtitle: '',
+          effects: [],
+        );
 
-      final state = base.copyWith(
-        players: players,
-        lastDispatchEvents: const [drawEvent, reactionEvent],
-        activePlaybackEvent: reactionEvent,
-      );
-      await pumpBoard(tester, state);
-      // Only seat 1 (already stood) shows 停牌; seat 0 (self draw batch) is suppressed
-      expect(find.text('停牌'), findsOneWidget);
-    });
+        final state = base.copyWith(
+          players: players,
+          lastDispatchEvents: const [drawEvent, reactionEvent],
+          activePlaybackEvent: reactionEvent,
+        );
+        await pumpBoard(tester, state);
+        // Only seat 1 (already stood) shows 停牌; seat 0 (self draw batch) is suppressed
+        expect(find.text('停牌'), findsOneWidget);
+      },
+    );
 
-    testWidgets('Step 1 auto-deal hides 抽牌; Step 2+ shows 抽牌 and 已决策',
-        (tester) async {
+    testWidgets('Step 1 auto-deal hides 抽牌; Step 2+ shows 抽牌 and 已决策', (
+      tester,
+    ) async {
       // Step 1 auto-deal -> no 抽牌
       await pumpBoard(
         tester,
@@ -362,18 +385,12 @@ void main() {
       }
 
       // Exact spec contract values (0.5x / 1x / 2x)
-      expect(
-        MatchAnimationTimings.dealFlightWaitMs(AnimationSpeed.slow),
-        570,
-      );
+      expect(MatchAnimationTimings.dealFlightWaitMs(AnimationSpeed.slow), 570);
       expect(
         MatchAnimationTimings.dealFlightWaitMs(AnimationSpeed.normal),
         300,
       );
-      expect(
-        MatchAnimationTimings.dealFlightWaitMs(AnimationSpeed.fast),
-        165,
-      );
+      expect(MatchAnimationTimings.dealFlightWaitMs(AnimationSpeed.fast), 165);
 
       expect(
         MatchAnimationTimings.consumeFlipWaitMs(AnimationSpeed.slow),
@@ -383,23 +400,14 @@ void main() {
         MatchAnimationTimings.consumeFlipWaitMs(AnimationSpeed.normal),
         990,
       );
-      expect(
-        MatchAnimationTimings.consumeFlipWaitMs(AnimationSpeed.fast),
-        510,
-      );
+      expect(MatchAnimationTimings.consumeFlipWaitMs(AnimationSpeed.fast), 510);
 
-      expect(
-        MatchAnimationTimings.pointerTurnWaitMs(AnimationSpeed.slow),
-        580,
-      );
+      expect(MatchAnimationTimings.pointerTurnWaitMs(AnimationSpeed.slow), 580);
       expect(
         MatchAnimationTimings.pointerTurnWaitMs(AnimationSpeed.normal),
         300,
       );
-      expect(
-        MatchAnimationTimings.pointerTurnWaitMs(AnimationSpeed.fast),
-        160,
-      );
+      expect(MatchAnimationTimings.pointerTurnWaitMs(AnimationSpeed.fast), 160);
 
       // Destroy timings for n=2 (card 440 + step 170 = 610 at 1x)
       expect(
@@ -440,14 +448,8 @@ void main() {
         MatchAnimationTimings.bustPreventionHoldMs(AnimationSpeed.normal),
         820,
       );
-      expect(
-        MatchAnimationTimings.bustHoldMs(AnimationSpeed.normal),
-        640,
-      );
-      expect(
-        MatchAnimationTimings.eventHoldMs(AnimationSpeed.normal),
-        660,
-      );
+      expect(MatchAnimationTimings.bustHoldMs(AnimationSpeed.normal), 640);
+      expect(MatchAnimationTimings.eventHoldMs(AnimationSpeed.normal), 660);
     });
 
     test('AppSettings defaults to normal speed and decouples from fastAi', () {
@@ -481,8 +483,9 @@ void main() {
       expect(container.read(appSettingsProvider).fastAi, isTrue);
     });
 
-    testWidgets('RulesSettingsScreen switches animation speed and shows copy',
-        (tester) async {
+    testWidgets('RulesSettingsScreen switches animation speed and shows copy', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(800, 360);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -506,15 +509,14 @@ void main() {
       expect(find.text('0.5x'), findsOneWidget);
       expect(find.text('1x'), findsOneWidget);
       expect(find.text('2x'), findsOneWidget);
-      expect(
-        find.text('仅缩短 AI 决策与商店思考停顿，不影响动画速率'),
-        findsOneWidget,
-      );
+      expect(find.text('仅缩短 AI 决策与商店思考停顿，不影响动画速率'), findsOneWidget);
       expect(
         container.read(appSettingsProvider).animationSpeed,
         AnimationSpeed.normal,
       );
 
+      await tester.ensureVisible(find.text('2x'));
+      await tester.pump();
       await tester.tap(find.text('2x'));
       await tester.pump();
       expect(
@@ -522,6 +524,8 @@ void main() {
         AnimationSpeed.fast,
       );
 
+      await tester.ensureVisible(find.text('0.5x'));
+      await tester.pump();
       await tester.tap(find.text('0.5x'));
       await tester.pump();
       expect(
@@ -532,525 +536,46 @@ void main() {
     });
 
     testWidgets(
-        'MatchScreen propagates animationSpeed to TabletopBoard and trigger card switcher',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+      'MatchScreen propagates animationSpeed to TabletopBoard and trigger card switcher',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      const triggerEvent = TriggerEvent(
-        id: 'ev_speed_test',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '“壮大”',
-        sourceSubtitle: '巫术祝福效果触发',
-        effects: [],
-      );
-
-      final hand = [
-        const PlayingCard(
-          id: 'h0',
-          suit: CardSuit.spade,
-          rank: CardRank.seven,
-        ),
-        const PlayingCard(
-          id: 'h1',
-          suit: CardSuit.heart,
-          rank: CardRank.three,
-        ),
-      ];
-
-      final fixedState = GameState(
-        config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.normal,
-        roundNumber: 2,
-        stepNumber: 2,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.resolvingStep,
-        activePlaybackEvent: triggerEvent,
-        players: [
-          PlayerState(
-            id: 'human',
-            name: '管理员',
-            seatIndex: 0,
-            seatType: SeatType.human,
-            hp: 10,
-            gold: 0,
-            permanentDeck: hand,
-            hand: hand,
-            blessings: const [],
-          ),
-          const PlayerState(
-            id: 'ai_1',
-            name: '塞什卡信使',
-            seatIndex: 1,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          const PlayerState(
-            id: 'ai_2',
-            name: '卡兹戴尔巫师',
-            seatIndex: 2,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          const PlayerState(
-            id: 'ai_3',
-            name: '佩丽卡助手',
-            seatIndex: 3,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-        ],
-      );
-
-      final container = ProviderContainer(
-        overrides: [
-          matchControllerProvider
-              .overrideWith(() => _FixedMatchController(fixedState)),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: buildEndfieldTheme(),
-            home: const MatchScreen(),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      void expectSpeedSynced(AnimationSpeed speed) {
-        final board = tester.widget<TabletopBoard>(find.byType(TabletopBoard));
-        expect(board.animationSpeed, speed);
-
-        final switcher = tester.widget<AnimatedSwitcher>(
-          find.byType(AnimatedSwitcher),
-        );
-        expect(
-          switcher.duration,
-          MatchAnimationTimings.triggerCardSwitchDuration(speed),
-        );
-
-        final positioned = tester.widget<AnimatedPositioned>(
-          find.byKey(const ValueKey('pos_human_h0')),
-        );
-        expect(
-          positioned.duration,
-          MatchAnimationTimings.handReorderDuration(speed),
-        );
-      }
-
-      // Default 1x (even if fastAi is toggled on, animationSpeed stays independent)
-      expectSpeedSynced(AnimationSpeed.normal);
-      container.read(appSettingsProvider.notifier).setFastAi(true);
-      await tester.pump();
-      expectSpeedSynced(AnimationSpeed.normal);
-
-      // Dynamic switch to 2x
-      container
-          .read(appSettingsProvider.notifier)
-          .setAnimationSpeed(AnimationSpeed.fast);
-      await tester.pump();
-      expectSpeedSynced(AnimationSpeed.fast);
-
-      // Dynamic switch to 0.5x
-      container
-          .read(appSettingsProvider.notifier)
-          .setAnimationSpeed(AnimationSpeed.slow);
-      await tester.pump();
-      expectSpeedSynced(AnimationSpeed.slow);
-
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-        'TabletopBoard didUpdateWidget syncs active destroy timing across 0.5x / 2x',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final hand = [
-        const PlayingCard(
-          id: 'd0',
-          suit: CardSuit.spade,
-          rank: CardRank.seven,
-        ),
-        const PlayingCard(
-          id: 'd1',
-          suit: CardSuit.heart,
-          rank: CardRank.two,
-        ),
-        const PlayingCard(
-          id: 'd2',
-          suit: CardSuit.club,
-          rank: CardRank.three,
-        ),
-      ];
-
-      final destroyEvent = TriggerEvent(
-        id: 'ev_destroy_sync',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.settlement,
-        sourceName: '7的膨胀',
-        sourceSubtitle: '结算祝福效果触发',
-        removedCardIds: const ['d1', 'd2'],
-        effects: const [],
-      );
-
-      final state = GameState(
-        config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.normal,
-        roundNumber: 2,
-        stepNumber: 3,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.settlingEffects,
-        activePlaybackEvent: destroyEvent,
-        players: [
-          PlayerState(
-            id: 'human',
-            name: '管理员',
-            seatIndex: 0,
-            seatType: SeatType.human,
-            hp: 10,
-            gold: 0,
-            permanentDeck: hand,
-            hand: hand,
-            blessings: const [],
-          ),
-          const PlayerState(
-            id: 'ai_1',
-            name: '塞什卡信使',
-            seatIndex: 1,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          const PlayerState(
-            id: 'ai_2',
-            name: '卡兹戴尔巫师',
-            seatIndex: 2,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          const PlayerState(
-            id: 'ai_3',
-            name: '佩丽卡助手',
-            seatIndex: 3,
-            seatType: SeatType.ai,
-            hp: 10,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-        ],
-      );
-
-      Widget wrapBoard(AnimationSpeed speed) => MaterialApp(
-            theme: buildEndfieldTheme(),
-            home: Scaffold(
-              body: SizedBox(
-                width: 720,
-                height: 360,
-                child: TabletopBoard(
-                  gameState: state,
-                  animationSpeed: speed,
-                ),
-              ),
-            ),
-          );
-
-      // Start at 2x (total destroy duration for 2 cards = 220 + 85 = 305ms)
-      await tester.pumpWidget(wrapBoard(AnimationSpeed.fast));
-      // At 120ms into 2x destroy, first card (0..220ms) is in slashPhase (>=0.36) -> '删' visible
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('删'), findsOneWidget);
-
-      // Dynamically switch active TabletopBoard to 0.5x (total = 880 + 340 = 1220ms)
-      await tester.pumpWidget(wrapBoard(AnimationSpeed.slow));
-      await tester.pump();
-      // Verify widget property updated and key secondary widgets reflect 0.5x duration
-      final board = tester.widget<TabletopBoard>(find.byType(TabletopBoard));
-      expect(board.animationSpeed, AnimationSpeed.slow);
-      final pointerTween = tester.widget<TweenAnimationBuilder<double>>(
-        find.byType(TweenAnimationBuilder<double>).first,
-      );
-      expect(
-        pointerTween.duration,
-        MatchAnimationTimings.pointerTurnAnimDuration(AnimationSpeed.slow),
-      );
-      expect(tester.takeException(), isNull);
-
-      // Fresh mount at 0.5x: at 120ms, first card (0..880ms) has progress ~0.136 < 0.36 -> no '删' yet!
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(wrapBoard(AnimationSpeed.slow));
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('删'), findsNothing);
-      // Advance to 400ms (progress ~0.45 >= 0.36) -> '删' appears!
-      await tester.pump(const Duration(milliseconds: 280));
-      expect(find.text('删'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-        '黄金/王国 drawn cards keep enchanted face during deal flight and turn plain after consume flip',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      for (final enchantment in const [
-        CardEnchantment.gold,
-        CardEnchantment.kingdom,
-      ]) {
-        final cardId = 'ench_${enchantment.name}';
-        final deckCard = PlayingCard(
-          id: cardId,
-          suit: CardSuit.heart,
-          rank: CardRank.king,
-          enchantment: enchantment,
-        );
-        final strippedHandCard = deckCard.copyWith(clearEnchantment: true);
-        // For 王国, place a plain card on top of drawPile to also verify non-top draws (入伍检查).
-        final initialDrawPile = enchantment == CardEnchantment.kingdom
-            ? [
-                const PlayingCard(
-                  id: 'plain_top',
-                  suit: CardSuit.club,
-                  rank: CardRank.two,
-                ),
-                deckCard,
-              ]
-            : [deckCard];
-        final afterDrawPile = enchantment == CardEnchantment.kingdom
-            ? [
-                const PlayingCard(
-                  id: 'plain_top',
-                  suit: CardSuit.club,
-                  rank: CardRank.two,
-                ),
-              ]
-            : const <PlayingCard>[];
-
-        List<PlayerState> buildPlayers({
-          required List<PlayingCard> hand,
-          required List<PlayingCard> drawPile,
-        }) =>
-            [
-              PlayerState(
-                id: 'human',
-                name: '管理员',
-                seatIndex: 0,
-                seatType: SeatType.human,
-                hp: 10,
-                gold: 0,
-                permanentDeck: initialDrawPile,
-                drawPile: drawPile,
-                hand: hand,
-                blessings: const [],
-              ),
-              const PlayerState(
-                id: 'ai_1',
-                name: '塞什卡信使',
-                seatIndex: 1,
-                seatType: SeatType.ai,
-                hp: 10,
-                gold: 0,
-                permanentDeck: [],
-                blessings: [],
-              ),
-              const PlayerState(
-                id: 'ai_2',
-                name: '卡兹戴尔巫师',
-                seatIndex: 2,
-                seatType: SeatType.ai,
-                hp: 10,
-                gold: 0,
-                permanentDeck: [],
-                blessings: [],
-              ),
-              const PlayerState(
-                id: 'ai_3',
-                name: '佩丽卡助手',
-                seatIndex: 3,
-                seatType: SeatType.ai,
-                hp: 10,
-                gold: 0,
-                permanentDeck: [],
-                blessings: [],
-              ),
-            ];
-
-        final drawEvent = TriggerEvent(
-          id: 'ev_draw_${enchantment.name}',
-          seatIndex: 0,
-          playerId: 'human',
-          playerName: '管理员',
-          timing: TriggerTiming.cardDraw,
-          sourceName: '抽牌 ♥K',
-          sourceSubtitle: '新抽手牌',
-          effects: const [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreUp,
-              label: '当前点数 +10',
-            ),
-          ],
-        );
-        final consumeEvent = TriggerEvent(
-          id: 'ev_consume_${enchantment.name}',
+        const triggerEvent = TriggerEvent(
+          id: 'ev_speed_test',
           seatIndex: 0,
           playerId: 'human',
           playerName: '管理员',
           timing: TriggerTiming.drawEffect,
-          sourceName: enchantment == CardEnchantment.gold ? '附术·黄金' : '附术·王国',
-          sourceSubtitle: '附术效果触发',
-          enchantment: enchantment,
-          subjectCardId: cardId,
-          effects: const [],
+          sourceName: '“壮大”',
+          sourceSubtitle: '巫术祝福效果触发',
+          effects: [],
         );
 
-        final beforeDraw = GameState(
+        final hand = [
+          const PlayingCard(
+            id: 'h0',
+            suit: CardSuit.spade,
+            rank: CardRank.seven,
+          ),
+          const PlayingCard(
+            id: 'h1',
+            suit: CardSuit.heart,
+            rank: CardRank.three,
+          ),
+        ];
+
+        final fixedState = GameState(
           config: GameBalanceConfig.standard,
           aiDifficulty: AiDifficulty.normal,
-          roundNumber: 1,
-          stepNumber: 1,
+          roundNumber: 2,
+          stepNumber: 2,
           startingPlayerIndex: 0,
           activePointerSeatIndex: 0,
           phase: GamePhase.resolvingStep,
-          players: buildPlayers(hand: const [], drawPile: initialDrawPile),
-        );
-        final afterDraw = beforeDraw.copyWith(
-          players: buildPlayers(
-            hand: [strippedHandCard],
-            drawPile: afterDrawPile,
-          ),
-          lastDispatchEvents: [drawEvent, consumeEvent],
-          activePlaybackEvent: drawEvent,
-        );
-        final duringConsume = afterDraw.copyWith(
-          activePlaybackEvent: consumeEvent,
-        );
-
-        Widget wrapBoard(GameState s) => MaterialApp(
-              theme: buildEndfieldTheme(),
-              home: EnchantmentClockScope(
-                pinnedPhase: 0.25,
-                child: Scaffold(
-                  body: SizedBox(
-                    width: 720,
-                    height: 360,
-                    child: TabletopBoard(gameState: s),
-                  ),
-                ),
-              ),
-            );
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpWidget(wrapBoard(beforeDraw));
-        await tester.pump();
-
-        // Dispatch card draw (engine already cleared enchantment on hand card)
-        await tester.pumpWidget(wrapBoard(afterDraw));
-        // Early flight (rawT < 0.26): card back must show the enchantment back
-        await tester.pump(const Duration(milliseconds: 50));
-        final earlyFlightCard = tester
-            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
-            .firstWhere((w) => w.key == null);
-        expect(earlyFlightCard.faceUp, isFalse);
-        expect(earlyFlightCard.backEnchantment, enchantment);
-        expect(earlyFlightCard.card?.enchantment, enchantment);
-
-        // Mid-flight after flip (rawT >= 0.26): card face must stay enchanted!
-        await tester.pump(const Duration(milliseconds: 180));
-        final faceUpFlightCard = tester
-            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
-            .firstWhere((w) => w.key == null);
-        expect(faceUpFlightCard.faceUp, isTrue);
-        expect(faceUpFlightCard.card?.enchantment, enchantment);
-
-        // Flight finishes before consume playback starts: hand card stays enchanted
-        await tester.pump(const Duration(milliseconds: 300));
-        final landedHandCard = tester.widget<PlayingCardWidget>(
-          find.byKey(ValueKey('human_$cardId')),
-        );
-        expect(landedHandCard.card?.enchantment, enchantment);
-
-        // Advance to consume event & complete flip: card turns plain!
-        await tester.pumpWidget(wrapBoard(duringConsume));
-        await tester.pump(
-          Duration(
-            milliseconds:
-                MatchAnimationTimings.consumeFlipAnimMs(AnimationSpeed.normal) +
-                    50,
-          ),
-        );
-        final consumedHandCard = tester.widget<PlayingCardWidget>(
-          find.byKey(ValueKey('human_$cardId')),
-        );
-        expect(consumedHandCard.card?.enchantment, isNull);
-        expect(tester.takeException(), isNull);
-      }
-    });
-
-    testWidgets(
-        '换血 + 黄金 preserves pre-mutation 8 through draw & consume flip, then morphs 8->7 with -1 badge; multi-card 众魂 morphs with official change glyphs',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      const cardId = 'hx_gold_8';
-      const originalGold8 = PlayingCard(
-        id: cardId,
-        suit: CardSuit.heart,
-        rank: CardRank.eight,
-        enchantment: CardEnchantment.gold,
-      );
-      const plain8 = PlayingCard(
-        id: cardId,
-        suit: CardSuit.heart,
-        rank: CardRank.eight,
-      );
-      const mutatedPlain7 = PlayingCard(
-        id: cardId,
-        suit: CardSuit.heart,
-        rank: CardRank.seven,
-      );
-      const filler = PlayingCard(
-        id: 'filler_2',
-        suit: CardSuit.club,
-        rank: CardRank.two,
-      );
-
-      List<PlayerState> makePlayers({
-        required List<PlayingCard> hand,
-        required List<PlayingCard> drawPile,
-      }) =>
-          [
+          activePlaybackEvent: triggerEvent,
+          players: [
             PlayerState(
               id: 'human',
               name: '管理员',
@@ -1058,10 +583,9 @@ void main() {
               seatType: SeatType.human,
               hp: 10,
               gold: 0,
-              permanentDeck: [...hand, ...drawPile],
-              drawPile: drawPile,
+              permanentDeck: hand,
               hand: hand,
-              blessings: const [OwnedBlessing(id: BlessingId.huanXue)],
+              blessings: const [],
             ),
             const PlayerState(
               id: 'ai_1',
@@ -1093,225 +617,119 @@ void main() {
               permanentDeck: [],
               blessings: [],
             ),
-          ];
+          ],
+        );
 
-      const drawEvent = TriggerEvent(
-        id: 'ev_draw_hx',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.cardDraw,
-        sourceName: '抽牌 ♥8',
-        sourceSubtitle: '新抽手牌',
-        effects: [
-          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +8'),
-        ],
-      );
-      const consumeEvent = TriggerEvent(
-        id: 'ev_consume_gold_hx',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '附术·黄金',
-        sourceSubtitle: '附术效果触发',
-        enchantment: CardEnchantment.gold,
-        subjectCardId: cardId,
-        effects: [
-          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +5'),
-        ],
-      );
-      const huanXueEvent = TriggerEvent(
-        id: 'ev_huanxue_shift',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '换血',
-        sourceSubtitle: '巫术祝福效果触发',
-        blessingId: BlessingId.huanXue,
-        cardMutations: [
-          CardMutationRecord(before: plain8, after: mutatedPlain7),
-        ],
-        effects: [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.scoreDown,
-            label: '该牌点数 -1（变为 7）',
-          ),
-        ],
-      );
-
-      final beforeDraw = GameState(
-        config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.normal,
-        roundNumber: 1,
-        stepNumber: 1,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.resolvingStep,
-        players: makePlayers(hand: const [], drawPile: const [originalGold8, filler]),
-      );
-      final afterDraw = beforeDraw.copyWith(
-        players: makePlayers(hand: const [mutatedPlain7], drawPile: const [filler]),
-        lastDispatchEvents: const [drawEvent, consumeEvent, huanXueEvent],
-        activePlaybackEvent: drawEvent,
-      );
-      final duringConsume = afterDraw.copyWith(activePlaybackEvent: consumeEvent);
-      final duringHuanXue = afterDraw.copyWith(activePlaybackEvent: huanXueEvent);
-
-      Widget wrapBoard(GameState s) => MaterialApp(
-            theme: buildEndfieldTheme(),
-            home: EnchantmentClockScope(
-              pinnedPhase: 0.25,
-              child: Scaffold(
-                body: SizedBox(
-                  width: 720,
-                  height: 360,
-                  child: TabletopBoard(gameState: s),
-                ),
-              ),
+        final container = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(fixedState),
             ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const MatchScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        void expectSpeedSynced(AnimationSpeed speed) {
+          final board = tester.widget<TabletopBoard>(
+            find.byType(TabletopBoard),
+          );
+          expect(board.animationSpeed, speed);
+
+          final switcher = tester.widget<AnimatedSwitcher>(
+            find.byType(AnimatedSwitcher),
+          );
+          expect(
+            switcher.duration,
+            MatchAnimationTimings.triggerCardSwitchDuration(speed),
           );
 
-      await tester.pumpWidget(wrapBoard(beforeDraw));
-      await tester.pump();
+          final positioned = tester.widget<AnimatedPositioned>(
+            find.byKey(const ValueKey('pos_human_h0')),
+          );
+          expect(
+            positioned.duration,
+            MatchAnimationTimings.handReorderDuration(speed),
+          );
+        }
 
-      // 1. Deal flight: card flies & lands as original ♥8[黄金] despite engine hand already holding ♥7!
-      await tester.pumpWidget(wrapBoard(afterDraw));
-      await tester.pump(const Duration(milliseconds: 180));
-      final flyingCard = tester
-          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
-          .firstWhere((w) => w.key == null);
-      expect(flyingCard.card?.rank, CardRank.eight);
-      expect(flyingCard.card?.enchantment, CardEnchantment.gold);
+        // Default 1x (even if fastAi is toggled on, animationSpeed stays independent)
+        expectSpeedSynced(AnimationSpeed.normal);
+        container.read(appSettingsProvider.notifier).setFastAi(true);
+        await tester.pump();
+        expectSpeedSynced(AnimationSpeed.normal);
 
-      await tester.pump(const Duration(milliseconds: 220));
-      final landedBeforeConsume = tester.widget<PlayingCardWidget>(
-        find.byKey(const ValueKey('human_$cardId')),
-      );
-      expect(landedBeforeConsume.card?.rank, CardRank.eight);
-      expect(landedBeforeConsume.card?.enchantment, CardEnchantment.gold);
+        // Dynamic switch to 2x
+        container
+            .read(appSettingsProvider.notifier)
+            .setAnimationSpeed(AnimationSpeed.fast);
+        await tester.pump();
+        expectSpeedSynced(AnimationSpeed.fast);
 
-      // 2. 黄金 consume flip: finishes as plain ♥8 (still NOT ♥7 yet!)
-      await tester.pumpWidget(wrapBoard(duringConsume));
-      await tester.pump(
-        Duration(
-          milliseconds:
-              MatchAnimationTimings.consumeFlipAnimMs(AnimationSpeed.normal) +
-                  40,
-        ),
-      );
-      final afterConsumeBeforeHx = tester.widget<PlayingCardWidget>(
-        find.byKey(const ValueKey('human_$cardId')),
-      );
-      expect(afterConsumeBeforeHx.card?.rank, CardRank.eight);
-      expect(afterConsumeBeforeHx.card?.enchantment, isNull);
+        // Dynamic switch to 0.5x
+        container
+            .read(appSettingsProvider.notifier)
+            .setAnimationSpeed(AnimationSpeed.slow);
+        await tester.pump();
+        expectSpeedSynced(AnimationSpeed.slow);
 
-      // 3. 换血 morph: mid-morph displays '-1' badge and flips from 8 -> 7, then settles as 7!
-      await tester.pumpWidget(wrapBoard(duringHuanXue));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('-1'), findsOneWidget);
-      await tester.pump(
-        Duration(
-          milliseconds:
-              MatchAnimationTimings.cardMorphAnimMs(AnimationSpeed.normal),
-        ),
-      );
-      final afterHuanXue = tester.widget<PlayingCardWidget>(
-        find.byKey(const ValueKey('human_$cardId')),
-      );
-      expect(afterHuanXue.card?.rank, CardRank.seven);
-      expect(tester.takeException(), isNull);
-
-      // 4. Multi-card enchantment morph (众魂) uses official ChangeGlyphIcon without overflow
-      const cA = PlayingCard(id: 'zh_1', suit: CardSuit.spade, rank: CardRank.five);
-      const cB = PlayingCard(id: 'zh_2', suit: CardSuit.diamond, rank: CardRank.six);
-      const cAGold = PlayingCard(
-        id: 'zh_1',
-        suit: CardSuit.spade,
-        rank: CardRank.five,
-        enchantment: CardEnchantment.gold,
-      );
-      const cBMulti = PlayingCard(
-        id: 'zh_2',
-        suit: CardSuit.diamond,
-        rank: CardRank.six,
-        enchantment: CardEnchantment.multicolor,
-      );
-      const zhongHunEvent = TriggerEvent(
-        id: 'ev_zhonghun_morph',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.settlement,
-        sourceName: '众魂',
-        sourceSubtitle: '结算祝福效果触发',
-        blessingId: BlessingId.zhongHun,
-        cardMutations: [
-          CardMutationRecord(before: cA, after: cAGold),
-          CardMutationRecord(before: cB, after: cBMulti),
-        ],
-        effects: [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.enchant,
-            label: '为手牌随机赋予附术',
-          ),
-        ],
-      );
-      final settleState = beforeDraw.copyWith(
-        phase: GamePhase.settlingEffects,
-        players: makePlayers(hand: const [cAGold, cBMulti], drawPile: const []),
-        lastDispatchEvents: const [zhongHunEvent],
-        activePlaybackEvent: zhongHunEvent,
-      );
-      await tester.pumpWidget(wrapBoard(settleState));
-      await tester.pump(const Duration(milliseconds: 320));
-      expect(find.byType(ChangeGlyphIcon), findsNWidgets(2));
-      expect(find.text('黄金'), findsOneWidget);
-      expect(find.text('多彩'), findsOneWidget);
-
-      await tester.pump(
-        Duration(
-          milliseconds:
-              MatchAnimationTimings.cardMorphAnimMs(AnimationSpeed.normal),
-        ),
-      );
-      expect(
-        tester.widget<PlayingCardWidget>(find.byKey(const ValueKey('human_zh_1'))).card?.enchantment,
-        CardEnchantment.gold,
-      );
-      expect(
-        tester.widget<PlayingCardWidget>(find.byKey(const ValueKey('human_zh_2'))).card?.enchantment,
-        CardEnchantment.multicolor,
-      );
-      expect(tester.takeException(), isNull);
-    });
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
-        '回溯 card flies into staged hand slot, discards with 回溯 flip animation, and 裁军 plays generic 弃 discard animation',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+      'TabletopBoard didUpdateWidget syncs active destroy timing across 0.5x / 2x',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      const baseCard = PlayingCard(
-        id: 'h0',
-        suit: CardSuit.spade,
-        rank: CardRank.five,
-      );
-      const retroCard = PlayingCard(
-        id: 'r1',
-        suit: CardSuit.heart,
-        rank: CardRank.ten,
-        enchantment: CardEnchantment.retrospect,
-      );
+        final hand = [
+          const PlayingCard(
+            id: 'd0',
+            suit: CardSuit.spade,
+            rank: CardRank.seven,
+          ),
+          const PlayingCard(id: 'd1', suit: CardSuit.heart, rank: CardRank.two),
+          const PlayingCard(
+            id: 'd2',
+            suit: CardSuit.club,
+            rank: CardRank.three,
+          ),
+        ];
 
-      List<PlayerState> makePlayers({
-        required List<PlayingCard> hand,
-        List<PendingInteraction> interactions = const [],
-        List<PlayingCard> discarded = const [],
-      }) =>
-          [
+        final destroyEvent = TriggerEvent(
+          id: 'ev_destroy_sync',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '7的膨胀',
+          sourceSubtitle: '结算祝福效果触发',
+          removedCardIds: const ['d1', 'd2'],
+          effects: const [],
+        );
+
+        final state = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 2,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.settlingEffects,
+          activePlaybackEvent: destroyEvent,
+          players: [
             PlayerState(
               id: 'human',
               name: '管理员',
@@ -1319,10 +737,141 @@ void main() {
               seatType: SeatType.human,
               hp: 10,
               gold: 0,
-              permanentDeck: [baseCard, retroCard],
+              permanentDeck: hand,
               hand: hand,
-              discardedThisRound: discarded,
-              pendingInteractions: interactions,
+              blessings: const [],
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        Widget wrapBoard(AnimationSpeed speed) => MaterialApp(
+          theme: buildEndfieldTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 720,
+              height: 360,
+              child: TabletopBoard(gameState: state, animationSpeed: speed),
+            ),
+          ),
+        );
+
+        // Start at 2x (total destroy duration for 2 cards = 220 + 85 = 305ms)
+        await tester.pumpWidget(wrapBoard(AnimationSpeed.fast));
+        // At 120ms into 2x destroy, first card (0..220ms) is in slashPhase (>=0.36) -> '删' visible
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('删'), findsOneWidget);
+
+        // Dynamically switch active TabletopBoard to 0.5x (total = 880 + 340 = 1220ms)
+        await tester.pumpWidget(wrapBoard(AnimationSpeed.slow));
+        await tester.pump();
+        // Verify widget property updated and key secondary widgets reflect 0.5x duration
+        final board = tester.widget<TabletopBoard>(find.byType(TabletopBoard));
+        expect(board.animationSpeed, AnimationSpeed.slow);
+        final pointerTween = tester.widget<TweenAnimationBuilder<double>>(
+          find.byType(TweenAnimationBuilder<double>).first,
+        );
+        expect(
+          pointerTween.duration,
+          MatchAnimationTimings.pointerTurnAnimDuration(AnimationSpeed.slow),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Fresh mount at 0.5x: at 120ms, first card (0..880ms) has progress ~0.136 < 0.36 -> no '删' yet!
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(wrapBoard(AnimationSpeed.slow));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('删'), findsNothing);
+        // Advance to 400ms (progress ~0.45 >= 0.36) -> '删' appears!
+        await tester.pump(const Duration(milliseconds: 280));
+        expect(find.text('删'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '黄金/王国 drawn cards keep enchanted face during deal flight and turn plain after consume flip',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        for (final enchantment in const [
+          CardEnchantment.gold,
+          CardEnchantment.kingdom,
+        ]) {
+          final cardId = 'ench_${enchantment.name}';
+          final deckCard = PlayingCard(
+            id: cardId,
+            suit: CardSuit.heart,
+            rank: CardRank.king,
+            enchantment: enchantment,
+          );
+          final strippedHandCard = deckCard.copyWith(clearEnchantment: true);
+          // For 王国, place a plain card on top of drawPile to also verify non-top draws (入伍检查).
+          final initialDrawPile = enchantment == CardEnchantment.kingdom
+              ? [
+                  const PlayingCard(
+                    id: 'plain_top',
+                    suit: CardSuit.club,
+                    rank: CardRank.two,
+                  ),
+                  deckCard,
+                ]
+              : [deckCard];
+          final afterDrawPile = enchantment == CardEnchantment.kingdom
+              ? [
+                  const PlayingCard(
+                    id: 'plain_top',
+                    suit: CardSuit.club,
+                    rank: CardRank.two,
+                  ),
+                ]
+              : const <PlayingCard>[];
+
+          List<PlayerState> buildPlayers({
+            required List<PlayingCard> hand,
+            required List<PlayingCard> drawPile,
+          }) => [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: initialDrawPile,
+              drawPile: drawPile,
+              hand: hand,
               blessings: const [],
             ),
             const PlayerState(
@@ -1357,66 +906,57 @@ void main() {
             ),
           ];
 
-      final beforeRetro = GameState(
-        config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.normal,
-        roundNumber: 1,
-        stepNumber: 2,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.resolvingStep,
-        players: makePlayers(hand: const [baseCard]),
-      );
+          final drawEvent = TriggerEvent(
+            id: 'ev_draw_${enchantment.name}',
+            seatIndex: 0,
+            playerId: 'human',
+            playerName: '管理员',
+            timing: TriggerTiming.cardDraw,
+            sourceName: '抽牌 ♥K',
+            sourceSubtitle: '新抽手牌',
+            effects: const [
+              TriggerEffectItem(
+                icon: TriggerEffectIcon.scoreUp,
+                label: '当前点数 +10',
+              ),
+            ],
+          );
+          final consumeEvent = TriggerEvent(
+            id: 'ev_consume_${enchantment.name}',
+            seatIndex: 0,
+            playerId: 'human',
+            playerName: '管理员',
+            timing: TriggerTiming.drawEffect,
+            sourceName: enchantment == CardEnchantment.gold ? '附术·黄金' : '附术·王国',
+            sourceSubtitle: '附术效果触发',
+            enchantment: enchantment,
+            subjectCardId: cardId,
+            effects: const [],
+          );
 
-      const retroPreviewEv = TriggerEvent(
-        id: 'ev_retro_preview',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.cardDraw,
-        sourceName: '抽牌 ♥10',
-        sourceSubtitle: '附术·回溯待决',
-        enchantment: CardEnchantment.retrospect,
-        effects: [],
-      );
-      final retroInteraction = const PendingInteraction(
-        id: 'int_retro',
-        kind: PendingInteractionKind.retrospectDiscard,
-        title: '附术·回溯',
-        subtitle: '是否丢弃？',
-        cardCandidates: [retroCard],
-      );
-      final afterRetroDraw = beforeRetro.copyWith(
-        players: makePlayers(
-          hand: const [baseCard],
-          interactions: [retroInteraction],
-        ),
-        lastDispatchEvents: const [retroPreviewEv],
-        activePlaybackEvent: retroPreviewEv,
-      );
+          final beforeDraw = GameState(
+            config: GameBalanceConfig.standard,
+            aiDifficulty: AiDifficulty.normal,
+            roundNumber: 1,
+            stepNumber: 1,
+            startingPlayerIndex: 0,
+            activePointerSeatIndex: 0,
+            phase: GamePhase.resolvingStep,
+            players: buildPlayers(hand: const [], drawPile: initialDrawPile),
+          );
+          final afterDraw = beforeDraw.copyWith(
+            players: buildPlayers(
+              hand: [strippedHandCard],
+              drawPile: afterDrawPile,
+            ),
+            lastDispatchEvents: [drawEvent, consumeEvent],
+            activePlaybackEvent: drawEvent,
+          );
+          final duringConsume = afterDraw.copyWith(
+            activePlaybackEvent: consumeEvent,
+          );
 
-      const retroDiscardEv = TriggerEvent(
-        id: 'ev_retro_discard',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '附术·回溯',
-        sourceSubtitle: '附术效果触发',
-        enchantment: CardEnchantment.retrospect,
-        discardedCard: retroCard,
-        effects: [],
-      );
-      final duringRetroDiscard = beforeRetro.copyWith(
-        players: makePlayers(
-          hand: const [baseCard],
-          discarded: const [retroCard],
-        ),
-        lastDispatchEvents: const [retroDiscardEv],
-        activePlaybackEvent: retroDiscardEv,
-      );
-
-      Widget wrapBoard(GameState s) => MaterialApp(
+          Widget wrapBoard(GameState s) => MaterialApp(
             theme: buildEndfieldTheme(),
             home: EnchantmentClockScope(
               pinnedPhase: 0.25,
@@ -1430,472 +970,715 @@ void main() {
             ),
           );
 
-      await tester.pumpWidget(wrapBoard(beforeRetro));
-      await tester.pump();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpWidget(wrapBoard(beforeDraw));
+          await tester.pump();
 
-      // 1. Draw 回溯 card: flies onto tabletop hand slot before decision
-      await tester.pumpWidget(wrapBoard(afterRetroDraw));
-      await tester.pump(const Duration(milliseconds: 160));
-      final flyingRetro = tester
-          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
-          .firstWhere((w) => w.key == null);
-      expect(flyingRetro.card?.id, 'r1');
-      expect(flyingRetro.card?.enchantment, CardEnchantment.retrospect);
+          // Dispatch card draw (engine already cleared enchantment on hand card)
+          await tester.pumpWidget(wrapBoard(afterDraw));
+          // Early flight (rawT < 0.26): card back must show the enchantment back
+          await tester.pump(const Duration(milliseconds: 50));
+          final earlyFlightCard = tester
+              .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+              .firstWhere((w) => w.key == null);
+          expect(earlyFlightCard.faceUp, isFalse);
+          expect(earlyFlightCard.backEnchantment, enchantment);
+          expect(earlyFlightCard.card?.enchantment, enchantment);
 
-      // Flight lands in staged hand slot
-      await tester.pump(const Duration(milliseconds: 220));
-      expect(find.byKey(const ValueKey('human_r1')), findsOneWidget);
+          // Mid-flight after flip (rawT >= 0.26): card face must stay enchanted!
+          await tester.pump(const Duration(milliseconds: 180));
+          final faceUpFlightCard = tester
+              .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+              .firstWhere((w) => w.key == null);
+          expect(faceUpFlightCard.faceUp, isTrue);
+          expect(faceUpFlightCard.card?.enchantment, enchantment);
 
-      // 2. Choose discard: 回溯 discard overlay shows '回溯' badge & flips to retrospect back
-      await tester.pumpWidget(wrapBoard(duringRetroDiscard));
-      await tester.pump(const Duration(milliseconds: 240));
-      expect(find.text('回溯'), findsOneWidget);
-      final discardingRetro = tester
-          .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
-          .firstWhere((w) => w.key == null);
-      expect(discardingRetro.faceUp, isFalse);
-      expect(discardingRetro.backEnchantment, CardEnchantment.retrospect);
+          // Flight finishes before consume playback starts: hand card stays enchanted
+          await tester.pump(const Duration(milliseconds: 300));
+          final landedHandCard = tester.widget<PlayingCardWidget>(
+            find.byKey(ValueKey('human_$cardId')),
+          );
+          expect(landedHandCard.card?.enchantment, enchantment);
 
-      // After discard completes, r1 leaves the hand cleanly
-      await tester.pump(
-        Duration(
-          milliseconds:
-              MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
-        ),
-      );
-      expect(find.byKey(const ValueKey('human_r1')), findsNothing);
-      expect(find.byKey(const ValueKey('human_h0')), findsOneWidget);
-
-      // 3. 裁军 generic discard animation keeps 1st card during draw, then plays '弃' overlay
-      const cj1 = PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.nine);
-      const cj2 = PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.five);
-      const cj3 = PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.six);
-      const cj4 = PlayingCard(id: 'c4', suit: CardSuit.diamond, rank: CardRank.ten);
-      const cjDrawEv = TriggerEvent(
-        id: 'ev_cj_draw',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.cardDraw,
-        sourceName: '抽牌 ♦10',
-        sourceSubtitle: '新抽手牌',
-        effects: [],
-      );
-      const cjDiscardEv = TriggerEvent(
-        id: 'ev_cj_discard',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.drawEffect,
-        sourceName: '裁军',
-        sourceSubtitle: '附加祝福效果触发',
-        discardedCard: cj1,
-        discardedHandIndex: 0,
-        effects: [],
-      );
-      final beforeCaiJun = beforeRetro.copyWith(
-        roundNumber: 2,
-        players: makePlayers(hand: const [cj1, cj2, cj3]),
-      );
-      final duringCaiJunDraw = beforeCaiJun.copyWith(
-        players: makePlayers(
-          hand: const [cj2, cj3, cj4],
-          discarded: const [cj1],
-        ),
-        lastDispatchEvents: const [cjDrawEv, cjDiscardEv],
-        activePlaybackEvent: cjDrawEv,
-      );
-      final duringCaiJunDiscard = duringCaiJunDraw.copyWith(
-        activePlaybackEvent: cjDiscardEv,
-      );
-
-      await tester.pumpWidget(wrapBoard(beforeCaiJun));
-      await tester.pump();
-      await tester.pumpWidget(wrapBoard(duringCaiJunDraw));
-      await tester.pump(const Duration(milliseconds: 160));
-      // c1 stays visible while c4 flies in
-      expect(find.byKey(const ValueKey('human_c1')), findsOneWidget);
-
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pumpWidget(wrapBoard(duringCaiJunDiscard));
-      await tester.pump(const Duration(milliseconds: 140));
-      expect(find.text('弃'), findsOneWidget);
-      expect(find.text('删'), findsNothing);
-
-      await tester.pump(
-        Duration(
-          milliseconds:
-              MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
-        ),
-      );
-      expect(find.byKey(const ValueKey('human_c1')), findsNothing);
-      expect(find.byKey(const ValueKey('human_c4')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  });
-
-  testWidgets(
-      'Right rail hides action buttons when !canAct so multi-effect trigger cards are never clipped on 800x360',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 360);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
-    const cuYongEvent = TriggerEvent(
-      id: 'ev_cuyong_compact',
-      seatIndex: 2,
-      playerId: 'ai_2',
-      playerName: '卡兹戴尔巫师',
-      timing: TriggerTiming.settlement,
-      sourceName: '簇拥',
-      sourceSubtitle: '结算祝福效果触发',
-      blessingId: BlessingId.cuYong,
-      effects: [
-        TriggerEffectItem(
-          icon: TriggerEffectIcon.extraUp,
-          label: '本轮额外点数 +2',
-        ),
-        TriggerEffectItem(
-          icon: TriggerEffectIcon.gold,
-          label: '巫术金块 +2',
-        ),
-      ],
-    );
-
-    const players = [
-      PlayerState(
-        id: 'human',
-        name: '管理员',
-        seatIndex: 0,
-        seatType: SeatType.human,
-        hp: 7,
-        gold: 5,
-        permanentDeck: [],
-        blessings: [],
-        stood: true,
-      ),
-      PlayerState(
-        id: 'ai_1',
-        name: '塞什卡信使',
-        seatIndex: 1,
-        seatType: SeatType.ai,
-        hp: 5,
-        gold: 0,
-        permanentDeck: [],
-        blessings: [],
-        stood: true,
-      ),
-      PlayerState(
-        id: 'ai_2',
-        name: '卡兹戴尔巫师',
-        seatIndex: 2,
-        seatType: SeatType.ai,
-        hp: 8,
-        gold: 5,
-        permanentDeck: [],
-        blessings: [],
-        stood: true,
-      ),
-      PlayerState(
-        id: 'ai_3',
-        name: '佩丽卡助手',
-        seatIndex: 3,
-        seatType: SeatType.ai,
-        hp: 5,
-        gold: 0,
-        permanentDeck: [],
-        blessings: [],
-        busted: true,
-      ),
-    ];
-
-    const fixedState = GameState(
-      config: GameBalanceConfig.standard,
-      aiDifficulty: AiDifficulty.normal,
-      roundNumber: 4,
-      stepNumber: 7,
-      startingPlayerIndex: 2,
-      activePointerSeatIndex: 2,
-      phase: GamePhase.settlingEffects,
-      activePlaybackEvent: cuYongEvent,
-      players: players,
-    );
-
-    final container = ProviderContainer(
-      overrides: [
-        matchControllerProvider
-            .overrideWith(() => _FixedMatchController(fixedState)),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: buildEndfieldTheme(),
-          home: const MatchScreen(),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('抽牌  HIT'), findsNothing);
-    expect(find.text('停牌 STAND'), findsNothing);
-    expect(find.text('爆牌概率'), findsNothing);
-
-    final effect1 = find.text('本轮额外点数 +2');
-    final effect2 = find.text('巫术金块 +2');
-    expect(effect1, findsOneWidget);
-    expect(effect2, findsOneWidget);
-
-    final scrollRect = tester.getRect(find.byType(SingleChildScrollView));
-    final effect2Rect = tester.getRect(effect2);
-    expect(effect2Rect.bottom, lessThanOrEqualTo(scrollRect.bottom));
-    expect(tester.takeException(), isNull);
-  });
-
-  group('Bust feedback, winner sector sweep, and MatchOver recap', () {
-    testWidgets('TabletopBoard animates bust shake/pulse and winner sector sweep cleanly',
-        (tester) async {
-      tester.view.physicalSize = const Size(915, 412);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      const bustEvent = TriggerEvent(
-        id: 'ev_bust_human_1',
-        seatIndex: 0,
-        playerId: 'human',
-        playerName: '管理员',
-        timing: TriggerTiming.bust,
-        sourceName: '爆牌',
-        sourceSubtitle: '点数超出上限',
-        effects: [
-          TriggerEffectItem(icon: TriggerEffectIcon.bust, label: '超出上限 21'),
-        ],
-        seatDeltas: [
-          TriggerSeatDelta(
-            seatIndex: 0,
-            playerId: 'human',
-            snapshot: VisualSeatSnapshot(
-              currentPoints: 25,
-              pointLimit: 21,
-              extraPoints: 0,
-              busted: true,
+          // Advance to consume event & complete flip: card turns plain!
+          await tester.pumpWidget(wrapBoard(duringConsume));
+          await tester.pump(
+            Duration(
+              milliseconds:
+                  MatchAnimationTimings.consumeFlipAnimMs(
+                    AnimationSpeed.normal,
+                  ) +
+                  50,
             ),
-          ),
-        ],
-      );
+          );
+          final consumedHandCard = tester.widget<PlayingCardWidget>(
+            find.byKey(ValueKey('human_$cardId')),
+          );
+          expect(consumedHandCard.card?.enchantment, isNull);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
 
-      final bustState = GameState(
-        config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.normal,
-        roundNumber: 3,
-        stepNumber: 4,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.resolvingStep,
-        activePlaybackEvent: bustEvent,
-        players: const [
+    testWidgets(
+      '换血 + 黄金 preserves pre-mutation 8 through draw & consume flip, then morphs 8->7 with -1 badge; multi-card 众魂 morphs with official change glyphs',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const cardId = 'hx_gold_8';
+        const originalGold8 = PlayingCard(
+          id: cardId,
+          suit: CardSuit.heart,
+          rank: CardRank.eight,
+          enchantment: CardEnchantment.gold,
+        );
+        const plain8 = PlayingCard(
+          id: cardId,
+          suit: CardSuit.heart,
+          rank: CardRank.eight,
+        );
+        const mutatedPlain7 = PlayingCard(
+          id: cardId,
+          suit: CardSuit.heart,
+          rank: CardRank.seven,
+        );
+        const filler = PlayingCard(
+          id: 'filler_2',
+          suit: CardSuit.club,
+          rank: CardRank.two,
+        );
+
+        List<PlayerState> makePlayers({
+          required List<PlayingCard> hand,
+          required List<PlayingCard> drawPile,
+        }) => [
           PlayerState(
             id: 'human',
             name: '管理员',
             seatIndex: 0,
             seatType: SeatType.human,
-            hp: 8,
-            gold: 5,
-            permanentDeck: [],
-            blessings: [],
-            busted: true,
-            stood: true,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [...hand, ...drawPile],
+            drawPile: drawPile,
+            hand: hand,
+            blessings: const [OwnedBlessing(id: BlessingId.huanXue)],
           ),
-          PlayerState(
+          const PlayerState(
             id: 'ai_1',
             name: '塞什卡信使',
             seatIndex: 1,
             seatType: SeatType.ai,
-            hp: 8,
-            gold: 4,
+            hp: 10,
+            gold: 0,
             permanentDeck: [],
             blessings: [],
-            stood: true,
           ),
-          PlayerState(
+          const PlayerState(
             id: 'ai_2',
             name: '卡兹戴尔巫师',
             seatIndex: 2,
             seatType: SeatType.ai,
-            hp: 8,
-            gold: 4,
+            hp: 10,
+            gold: 0,
             permanentDeck: [],
             blessings: [],
-            stood: true,
           ),
-          PlayerState(
+          const PlayerState(
             id: 'ai_3',
             name: '佩丽卡助手',
             seatIndex: 3,
             seatType: SeatType.ai,
-            hp: 8,
-            gold: 4,
+            hp: 10,
+            gold: 0,
             permanentDeck: [],
             blessings: [],
-            stood: true,
           ),
-        ],
-      );
+        ];
 
-      await tester.pumpWidget(
-        MaterialApp(
+        const drawEvent = TriggerEvent(
+          id: 'ev_draw_hx',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.cardDraw,
+          sourceName: '抽牌 ♥8',
+          sourceSubtitle: '新抽手牌',
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreUp,
+              label: '当前点数 +8',
+            ),
+          ],
+        );
+        const consumeEvent = TriggerEvent(
+          id: 'ev_consume_gold_hx',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·黄金',
+          sourceSubtitle: '附术效果触发',
+          enchantment: CardEnchantment.gold,
+          subjectCardId: cardId,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +5'),
+          ],
+        );
+        const huanXueEvent = TriggerEvent(
+          id: 'ev_huanxue_shift',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '换血',
+          sourceSubtitle: '巫术祝福效果触发',
+          blessingId: BlessingId.huanXue,
+          cardMutations: [
+            CardMutationRecord(before: plain8, after: mutatedPlain7),
+          ],
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreDown,
+              label: '该牌点数 -1（变为 7）',
+            ),
+          ],
+        );
+
+        final beforeDraw = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 1,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          players: makePlayers(
+            hand: const [],
+            drawPile: const [originalGold8, filler],
+          ),
+        );
+        final afterDraw = beforeDraw.copyWith(
+          players: makePlayers(
+            hand: const [mutatedPlain7],
+            drawPile: const [filler],
+          ),
+          lastDispatchEvents: const [drawEvent, consumeEvent, huanXueEvent],
+          activePlaybackEvent: drawEvent,
+        );
+        final duringConsume = afterDraw.copyWith(
+          activePlaybackEvent: consumeEvent,
+        );
+        final duringHuanXue = afterDraw.copyWith(
+          activePlaybackEvent: huanXueEvent,
+        );
+
+        Widget wrapBoard(GameState s) => MaterialApp(
           theme: buildEndfieldTheme(),
-          home: Scaffold(
-            body: TabletopBoard(gameState: bustState),
+          home: EnchantmentClockScope(
+            pinnedPhase: 0.25,
+            child: Scaffold(
+              body: SizedBox(
+                width: 720,
+                height: 360,
+                child: TabletopBoard(gameState: s),
+              ),
+            ),
           ),
-        ),
-      );
-      // Advance into mid-shake/pulse frame and then completion
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(tester.takeException(), isNull);
+        );
 
-      // Transition into final settlement beat -> triggers golden sector sweep for seat 1 (best non-busted)
-      final sweepState = bustState.copyWith(
-        phase: GamePhase.settlingEffects,
-        settleQueue: const [],
-        clearActivePlaybackEvent: true,
-        settledScores: const {
-          'human': SettledScoreSnapshot(
-            basePoints: 25,
-            extraPoints: 0,
-            finalPoints: 25,
-            triggeredNotes: [],
-          ),
-          'ai_1': SettledScoreSnapshot(
-            basePoints: 21,
-            extraPoints: 2,
-            finalPoints: 23,
-            triggeredNotes: [],
-          ),
-          'ai_2': SettledScoreSnapshot(
-            basePoints: 19,
-            extraPoints: 0,
-            finalPoints: 19,
-            triggeredNotes: [],
-          ),
-          'ai_3': SettledScoreSnapshot(
-            basePoints: 20,
-            extraPoints: 0,
-            finalPoints: 20,
-            triggeredNotes: [],
-          ),
-        },
-      );
+        await tester.pumpWidget(wrapBoard(beforeDraw));
+        await tester.pump();
 
-      await tester.pumpWidget(
-        MaterialApp(
+        // 1. Deal flight: card flies & lands as original ♥8[黄金] despite engine hand already holding ♥7!
+        await tester.pumpWidget(wrapBoard(afterDraw));
+        await tester.pump(const Duration(milliseconds: 180));
+        final flyingCard = tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .firstWhere((w) => w.key == null);
+        expect(flyingCard.card?.rank, CardRank.eight);
+        expect(flyingCard.card?.enchantment, CardEnchantment.gold);
+
+        await tester.pump(const Duration(milliseconds: 220));
+        final landedBeforeConsume = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('human_$cardId')),
+        );
+        expect(landedBeforeConsume.card?.rank, CardRank.eight);
+        expect(landedBeforeConsume.card?.enchantment, CardEnchantment.gold);
+
+        // 2. 黄金 consume flip: finishes as plain ♥8 (still NOT ♥7 yet!)
+        await tester.pumpWidget(wrapBoard(duringConsume));
+        await tester.pump(
+          Duration(
+            milliseconds:
+                MatchAnimationTimings.consumeFlipAnimMs(AnimationSpeed.normal) +
+                40,
+          ),
+        );
+        final afterConsumeBeforeHx = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('human_$cardId')),
+        );
+        expect(afterConsumeBeforeHx.card?.rank, CardRank.eight);
+        expect(afterConsumeBeforeHx.card?.enchantment, isNull);
+
+        // 3. 换血 morph: mid-morph displays '-1' badge and flips from 8 -> 7, then settles as 7!
+        await tester.pumpWidget(wrapBoard(duringHuanXue));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('-1'), findsOneWidget);
+        await tester.pump(
+          Duration(
+            milliseconds: MatchAnimationTimings.cardMorphAnimMs(
+              AnimationSpeed.normal,
+            ),
+          ),
+        );
+        final afterHuanXue = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('human_$cardId')),
+        );
+        expect(afterHuanXue.card?.rank, CardRank.seven);
+        expect(tester.takeException(), isNull);
+
+        // 4. Multi-card enchantment morph (众魂) uses official ChangeGlyphIcon without overflow
+        const cA = PlayingCard(
+          id: 'zh_1',
+          suit: CardSuit.spade,
+          rank: CardRank.five,
+        );
+        const cB = PlayingCard(
+          id: 'zh_2',
+          suit: CardSuit.diamond,
+          rank: CardRank.six,
+        );
+        const cAGold = PlayingCard(
+          id: 'zh_1',
+          suit: CardSuit.spade,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.gold,
+        );
+        const cBMulti = PlayingCard(
+          id: 'zh_2',
+          suit: CardSuit.diamond,
+          rank: CardRank.six,
+          enchantment: CardEnchantment.multicolor,
+        );
+        const zhongHunEvent = TriggerEvent(
+          id: 'ev_zhonghun_morph',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '众魂',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.zhongHun,
+          cardMutations: [
+            CardMutationRecord(before: cA, after: cAGold),
+            CardMutationRecord(before: cB, after: cBMulti),
+          ],
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '为手牌随机赋予附术',
+            ),
+          ],
+        );
+        final settleState = beforeDraw.copyWith(
+          phase: GamePhase.settlingEffects,
+          players: makePlayers(
+            hand: const [cAGold, cBMulti],
+            drawPile: const [],
+          ),
+          lastDispatchEvents: const [zhongHunEvent],
+          activePlaybackEvent: zhongHunEvent,
+        );
+        await tester.pumpWidget(wrapBoard(settleState));
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(find.byType(ChangeGlyphIcon), findsNWidgets(2));
+        expect(find.text('黄金'), findsOneWidget);
+        expect(find.text('多彩'), findsOneWidget);
+
+        await tester.pump(
+          Duration(
+            milliseconds: MatchAnimationTimings.cardMorphAnimMs(
+              AnimationSpeed.normal,
+            ),
+          ),
+        );
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('human_zh_1')),
+              )
+              .card
+              ?.enchantment,
+          CardEnchantment.gold,
+        );
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('human_zh_2')),
+              )
+              .card
+              ?.enchantment,
+          CardEnchantment.multicolor,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '回溯 card flies into staged hand slot, discards with 回溯 flip animation, and 裁军 plays generic 弃 discard animation',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const baseCard = PlayingCard(
+          id: 'h0',
+          suit: CardSuit.spade,
+          rank: CardRank.five,
+        );
+        const retroCard = PlayingCard(
+          id: 'r1',
+          suit: CardSuit.heart,
+          rank: CardRank.ten,
+          enchantment: CardEnchantment.retrospect,
+        );
+
+        List<PlayerState> makePlayers({
+          required List<PlayingCard> hand,
+          List<PendingInteraction> interactions = const [],
+          List<PlayingCard> discarded = const [],
+        }) => [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [baseCard, retroCard],
+            hand: hand,
+            discardedThisRound: discarded,
+            pendingInteractions: interactions,
+            blessings: const [],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ];
+
+        final beforeRetro = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 1,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          players: makePlayers(hand: const [baseCard]),
+        );
+
+        const retroPreviewEv = TriggerEvent(
+          id: 'ev_retro_preview',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.cardDraw,
+          sourceName: '抽牌 ♥10',
+          sourceSubtitle: '附术·回溯待决',
+          enchantment: CardEnchantment.retrospect,
+          effects: [],
+        );
+        final retroInteraction = const PendingInteraction(
+          id: 'int_retro',
+          kind: PendingInteractionKind.retrospectDiscard,
+          title: '附术·回溯',
+          subtitle: '是否丢弃？',
+          cardCandidates: [retroCard],
+        );
+        final afterRetroDraw = beforeRetro.copyWith(
+          players: makePlayers(
+            hand: const [baseCard],
+            interactions: [retroInteraction],
+          ),
+          lastDispatchEvents: const [retroPreviewEv],
+          activePlaybackEvent: retroPreviewEv,
+        );
+
+        const retroDiscardEv = TriggerEvent(
+          id: 'ev_retro_discard',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·回溯',
+          sourceSubtitle: '附术效果触发',
+          enchantment: CardEnchantment.retrospect,
+          discardedCard: retroCard,
+          effects: [],
+        );
+        final duringRetroDiscard = beforeRetro.copyWith(
+          players: makePlayers(
+            hand: const [baseCard],
+            discarded: const [retroCard],
+          ),
+          lastDispatchEvents: const [retroDiscardEv],
+          activePlaybackEvent: retroDiscardEv,
+        );
+
+        Widget wrapBoard(GameState s) => MaterialApp(
           theme: buildEndfieldTheme(),
-          home: Scaffold(
-            body: TabletopBoard(gameState: sweepState),
+          home: EnchantmentClockScope(
+            pinnedPhase: 0.25,
+            child: Scaffold(
+              body: SizedBox(
+                width: 720,
+                height: 360,
+                child: TabletopBoard(gameState: s),
+              ),
+            ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 220));
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(milliseconds: 420));
-      expect(tester.takeException(), isNull);
-    });
+        );
 
-    testWidgets('MatchOverOverlay displays recap summary (rounds, best points, blessings, final deck)',
-        (tester) async {
+        await tester.pumpWidget(wrapBoard(beforeRetro));
+        await tester.pump();
+
+        // 1. Draw 回溯 card: flies onto tabletop hand slot before decision
+        await tester.pumpWidget(wrapBoard(afterRetroDraw));
+        await tester.pump(const Duration(milliseconds: 160));
+        final flyingRetro = tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .firstWhere((w) => w.key == null);
+        expect(flyingRetro.card?.id, 'r1');
+        expect(flyingRetro.card?.enchantment, CardEnchantment.retrospect);
+
+        // Flight lands in staged hand slot
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(find.byKey(const ValueKey('human_r1')), findsOneWidget);
+
+        // 2. Choose discard: 回溯 discard overlay shows '回溯' badge & flips to retrospect back
+        await tester.pumpWidget(wrapBoard(duringRetroDiscard));
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(find.text('回溯'), findsOneWidget);
+        final discardingRetro = tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .firstWhere((w) => w.key == null);
+        expect(discardingRetro.faceUp, isFalse);
+        expect(discardingRetro.backEnchantment, CardEnchantment.retrospect);
+
+        // After discard completes, r1 leaves the hand cleanly
+        await tester.pump(
+          Duration(
+            milliseconds:
+                MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
+          ),
+        );
+        expect(find.byKey(const ValueKey('human_r1')), findsNothing);
+        expect(find.byKey(const ValueKey('human_h0')), findsOneWidget);
+
+        // 3. 裁军 generic discard animation keeps 1st card during draw, then plays '弃' overlay
+        const cj1 = PlayingCard(
+          id: 'c1',
+          suit: CardSuit.spade,
+          rank: CardRank.nine,
+        );
+        const cj2 = PlayingCard(
+          id: 'c2',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+        );
+        const cj3 = PlayingCard(
+          id: 'c3',
+          suit: CardSuit.club,
+          rank: CardRank.six,
+        );
+        const cj4 = PlayingCard(
+          id: 'c4',
+          suit: CardSuit.diamond,
+          rank: CardRank.ten,
+        );
+        const cjDrawEv = TriggerEvent(
+          id: 'ev_cj_draw',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.cardDraw,
+          sourceName: '抽牌 ♦10',
+          sourceSubtitle: '新抽手牌',
+          effects: [],
+        );
+        const cjDiscardEv = TriggerEvent(
+          id: 'ev_cj_discard',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '裁军',
+          sourceSubtitle: '附加祝福效果触发',
+          discardedCard: cj1,
+          discardedHandIndex: 0,
+          effects: [],
+        );
+        final beforeCaiJun = beforeRetro.copyWith(
+          roundNumber: 2,
+          players: makePlayers(hand: const [cj1, cj2, cj3]),
+        );
+        final duringCaiJunDraw = beforeCaiJun.copyWith(
+          players: makePlayers(
+            hand: const [cj2, cj3, cj4],
+            discarded: const [cj1],
+          ),
+          lastDispatchEvents: const [cjDrawEv, cjDiscardEv],
+          activePlaybackEvent: cjDrawEv,
+        );
+        final duringCaiJunDiscard = duringCaiJunDraw.copyWith(
+          activePlaybackEvent: cjDiscardEv,
+        );
+
+        await tester.pumpWidget(wrapBoard(beforeCaiJun));
+        await tester.pump();
+        await tester.pumpWidget(wrapBoard(duringCaiJunDraw));
+        await tester.pump(const Duration(milliseconds: 160));
+        // c1 stays visible while c4 flies in
+        expect(find.byKey(const ValueKey('human_c1')), findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpWidget(wrapBoard(duringCaiJunDiscard));
+        await tester.pump(const Duration(milliseconds: 140));
+        expect(find.text('弃'), findsOneWidget);
+        expect(find.text('删'), findsNothing);
+
+        await tester.pump(
+          Duration(
+            milliseconds:
+                MatchAnimationTimings.discardAnimMs(AnimationSpeed.normal) + 50,
+          ),
+        );
+        expect(find.byKey(const ValueKey('human_c1')), findsNothing);
+        expect(find.byKey(const ValueKey('human_c4')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  testWidgets(
+    'Right rail hides action buttons when !canAct so multi-effect trigger cards are never clipped on 800x360',
+    (tester) async {
       tester.view.physicalSize = const Size(800, 360);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
-      const deck = [
-        PlayingCard(
-          id: 'd1',
-          suit: CardSuit.spade,
-          rank: CardRank.ace,
-          enchantment: CardEnchantment.gold,
+      const cuYongEvent = TriggerEvent(
+        id: 'ev_cuyong_compact',
+        seatIndex: 2,
+        playerId: 'ai_2',
+        playerName: '卡兹戴尔巫师',
+        timing: TriggerTiming.settlement,
+        sourceName: '簇拥',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.cuYong,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +2',
+          ),
+          TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +2'),
+        ],
+      );
+
+      const players = [
+        PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 7,
+          gold: 5,
+          permanentDeck: [],
+          blessings: [],
+          stood: true,
         ),
-        PlayingCard(
-          id: 'd2',
-          suit: CardSuit.heart,
-          rank: CardRank.king,
-          enchantment: CardEnchantment.multicolor,
+        PlayerState(
+          id: 'ai_1',
+          name: '塞什卡信使',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 5,
+          gold: 0,
+          permanentDeck: [],
+          blessings: [],
+          stood: true,
         ),
-        PlayingCard(id: 'd3', suit: CardSuit.club, rank: CardRank.seven),
-        PlayingCard(id: 'd4', suit: CardSuit.diamond, rank: CardRank.ten),
+        PlayerState(
+          id: 'ai_2',
+          name: '卡兹戴尔巫师',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 8,
+          gold: 5,
+          permanentDeck: [],
+          blessings: [],
+          stood: true,
+        ),
+        PlayerState(
+          id: 'ai_3',
+          name: '佩丽卡助手',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 5,
+          gold: 0,
+          permanentDeck: [],
+          blessings: [],
+          busted: true,
+        ),
       ];
 
-      final matchOverState = GameState(
+      const fixedState = GameState(
         config: GameBalanceConfig.standard,
-        aiDifficulty: AiDifficulty.hard,
-        roundNumber: 7,
-        stepNumber: 4,
-        startingPlayerIndex: 0,
-        activePointerSeatIndex: 0,
-        phase: GamePhase.matchOver,
-        winnerId: 'human',
-        players: const [
-          PlayerState(
-            id: 'human',
-            name: '管理员',
-            seatIndex: 0,
-            seatType: SeatType.human,
-            hp: 4,
-            gold: 12,
-            bestRoundPoints: 29,
-            permanentDeck: deck,
-            blessings: [
-              OwnedBlessing(id: BlessingId.sanWeiMoWang),
-              OwnedBlessing(id: BlessingId.lieWang),
-            ],
-          ),
-          PlayerState(
-            id: 'ai_1',
-            name: '塞什卡信使',
-            seatIndex: 1,
-            seatType: SeatType.ai,
-            hp: 0,
-            eliminated: true,
-            eliminatedRound: 7,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          PlayerState(
-            id: 'ai_2',
-            name: '卡兹戴尔巫师',
-            seatIndex: 2,
-            seatType: SeatType.ai,
-            hp: 0,
-            eliminated: true,
-            eliminatedRound: 6,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-          PlayerState(
-            id: 'ai_3',
-            name: '佩丽卡助手',
-            seatIndex: 3,
-            seatType: SeatType.ai,
-            hp: 0,
-            eliminated: true,
-            eliminatedRound: 5,
-            gold: 0,
-            permanentDeck: [],
-            blessings: [],
-          ),
-        ],
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 4,
+        stepNumber: 7,
+        startingPlayerIndex: 2,
+        activePointerSeatIndex: 2,
+        phase: GamePhase.settlingEffects,
+        activePlaybackEvent: cuYongEvent,
+        players: players,
       );
 
       final container = ProviderContainer(
         overrides: [
-          matchControllerProvider
-              .overrideWith(() => _FixedMatchController(matchOverState)),
+          matchControllerProvider.overrideWith(
+            () => _FixedMatchController(fixedState),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -1909,18 +1692,291 @@ void main() {
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
 
-      expect(find.text('恭喜吃鸡！'), findsOneWidget);
-      expect(find.text('7 轮'), findsOneWidget);
-      expect(find.text('29 点'), findsOneWidget);
-      expect(find.text('核心祝福 2'), findsOneWidget);
-      expect(find.text('三位魔王'), findsOneWidget);
-      expect(find.text('列王'), findsOneWidget);
-      expect(find.text('最终牌库 · 4 张'), findsOneWidget);
-      expect(find.text('附术牌 2 张'), findsOneWidget);
+      expect(find.text('抽牌  HIT'), findsNothing);
+      expect(find.text('停牌 STAND'), findsNothing);
+      expect(find.text('爆牌概率'), findsNothing);
+
+      final effect1 = find.text('本轮额外点数 +2');
+      final effect2 = find.text('巫术金块 +2');
+      expect(effect1, findsOneWidget);
+      expect(effect2, findsOneWidget);
+
+      final scrollRect = tester.getRect(find.byType(SingleChildScrollView));
+      final effect2Rect = tester.getRect(effect2);
+      expect(effect2Rect.bottom, lessThanOrEqualTo(scrollRect.bottom));
       expect(tester.takeException(), isNull);
-    });
+    },
+  );
+
+  group('Bust feedback, winner sector sweep, and MatchOver recap', () {
+    testWidgets(
+      'TabletopBoard animates bust shake/pulse and winner sector sweep cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const bustEvent = TriggerEvent(
+          id: 'ev_bust_human_1',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.bust,
+          sourceName: '爆牌',
+          sourceSubtitle: '点数超出上限',
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.bust, label: '超出上限 21'),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 0,
+              playerId: 'human',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 25,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: true,
+              ),
+            ),
+          ],
+        );
+
+        final bustState = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 4,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          activePlaybackEvent: bustEvent,
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 8,
+              gold: 5,
+              permanentDeck: [],
+              blessings: [],
+              busted: true,
+              stood: true,
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 4,
+              permanentDeck: [],
+              blessings: [],
+              stood: true,
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 4,
+              permanentDeck: [],
+              blessings: [],
+              stood: true,
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 8,
+              gold: 4,
+              permanentDeck: [],
+              blessings: [],
+              stood: true,
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(body: TabletopBoard(gameState: bustState)),
+          ),
+        );
+        // Advance into mid-shake/pulse frame and then completion
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(tester.takeException(), isNull);
+
+        // Transition into final settlement beat -> triggers golden sector sweep for seat 1 (best non-busted)
+        final sweepState = bustState.copyWith(
+          phase: GamePhase.settlingEffects,
+          settleQueue: const [],
+          clearActivePlaybackEvent: true,
+          settledScores: const {
+            'human': SettledScoreSnapshot(
+              basePoints: 25,
+              extraPoints: 0,
+              finalPoints: 25,
+              triggeredNotes: [],
+            ),
+            'ai_1': SettledScoreSnapshot(
+              basePoints: 21,
+              extraPoints: 2,
+              finalPoints: 23,
+              triggeredNotes: [],
+            ),
+            'ai_2': SettledScoreSnapshot(
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              triggeredNotes: [],
+            ),
+            'ai_3': SettledScoreSnapshot(
+              basePoints: 20,
+              extraPoints: 0,
+              finalPoints: 20,
+              triggeredNotes: [],
+            ),
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(body: TabletopBoard(gameState: sweepState)),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 420));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'MatchOverOverlay displays recap summary (rounds, best points, blessings, final deck)',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const deck = [
+          PlayingCard(
+            id: 'd1',
+            suit: CardSuit.spade,
+            rank: CardRank.ace,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'd2',
+            suit: CardSuit.heart,
+            rank: CardRank.king,
+            enchantment: CardEnchantment.multicolor,
+          ),
+          PlayingCard(id: 'd3', suit: CardSuit.club, rank: CardRank.seven),
+          PlayingCard(id: 'd4', suit: CardSuit.diamond, rank: CardRank.ten),
+        ];
+
+        final matchOverState = GameState(
+          config: GameBalanceConfig.standard,
+          aiDifficulty: AiDifficulty.hard,
+          roundNumber: 7,
+          stepNumber: 4,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.matchOver,
+          winnerId: 'human',
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 4,
+              gold: 12,
+              bestRoundPoints: 29,
+              permanentDeck: deck,
+              blessings: [
+                OwnedBlessing(id: BlessingId.sanWeiMoWang),
+                OwnedBlessing(id: BlessingId.lieWang),
+              ],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 0,
+              eliminated: true,
+              eliminatedRound: 7,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 0,
+              eliminated: true,
+              eliminatedRound: 6,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 0,
+              eliminated: true,
+              eliminatedRound: 5,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(matchOverState),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const MatchScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.text('恭喜吃鸡！'), findsOneWidget);
+        expect(find.text('7 轮'), findsOneWidget);
+        expect(find.text('29 点'), findsOneWidget);
+        expect(find.text('核心祝福 2'), findsOneWidget);
+        expect(find.text('三位魔王'), findsOneWidget);
+        expect(find.text('列王'), findsOneWidget);
+        expect(find.text('最终牌库 · 4 张'), findsOneWidget);
+        expect(find.text('附术牌 2 张'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('HomeScreen & RulesSettingsScreen interactions', () {
@@ -1999,7 +2055,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull);
 
-        expect(find.byKey(const Key('copy_github_repo_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('copy_github_repo_button')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const Key('copy_github_release_button')),
           findsOneWidget,
@@ -2008,12 +2067,12 @@ void main() {
         String? copiedText;
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData') {
-            final args = call.arguments as Map<dynamic, dynamic>?;
-            copiedText = args?['text'] as String?;
-          }
-          return null;
-        });
+              if (call.method == 'Clipboard.setData') {
+                final args = call.arguments as Map<dynamic, dynamic>?;
+                copiedText = args?['text'] as String?;
+              }
+              return null;
+            });
         addTearDown(() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(SystemChannels.platform, null);
@@ -2034,20 +2093,51 @@ void main() {
 
   group('UltimateVfxOverlay & signature ultimate timings', () {
     test('MatchAnimationTimings registers all 8 ultimates with 3-tier durations & busted 集群 guard', () {
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.sanWeiMoWang), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeJieFang), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.moWeiZhiJin), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.jiQun), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.tongHua), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.baoJun), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeWanGe), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.mingJie), isTrue);
-      expect(MatchAnimationTimings.isUltimateBlessing(BlessingId.lieWang), isFalse);
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.sanWeiMoWang),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeJieFang),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.moWeiZhiJin),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.jiQun),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.tongHua),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.baoJun),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.qiDeWanGe),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.mingJie),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isUltimateBlessing(BlessingId.lieWang),
+        isFalse,
+      );
       expect(MatchAnimationTimings.isUltimateBlessing(null), isFalse);
 
-      final goldCapEv = UltimateVfxOverlay.previewEventFor(BlessingId.moWeiZhiJin)!;
+      final goldCapEv = UltimateVfxOverlay.previewEventFor(
+        BlessingId.moWeiZhiJin,
+      )!;
       final clusterEv = UltimateVfxOverlay.previewEventFor(BlessingId.jiQun)!;
-      final assimilationEv = UltimateVfxOverlay.previewEventFor(BlessingId.tongHua)!;
+      final assimilationEv = UltimateVfxOverlay.previewEventFor(
+        BlessingId.tongHua,
+      )!;
       final tyrantEv = UltimateVfxOverlay.previewEventFor(BlessingId.baoJun)!;
       final elegyEv = UltimateVfxOverlay.previewEventFor(BlessingId.qiDeWanGe)!;
       final knotEv = UltimateVfxOverlay.previewEventFor(BlessingId.mingJie)!;
@@ -2119,7 +2209,9 @@ void main() {
                 width: 600,
                 height: 320,
                 child: UltimateVfxOverlay(
-                  event: UltimateVfxOverlay.previewEventFor(BlessingId.moWeiZhiJin),
+                  event: UltimateVfxOverlay.previewEventFor(
+                    BlessingId.moWeiZhiJin,
+                  ),
                   pinnedProgress: 0.65,
                 ),
               ),
@@ -2237,10 +2329,7 @@ void main() {
               icon: TriggerEffectIcon.scoreSet,
               label: '当前点数变为 66',
             ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.hp,
-              label: '恢复 2 萝卜点',
-            ),
+            TriggerEffectItem(icon: TriggerEffectIcon.hp, label: '恢复 2 萝卜点'),
           ],
         );
 
@@ -2280,10 +2369,7 @@ void main() {
               icon: TriggerEffectIcon.scoreSet,
               label: '点数翻倍（21 → 42）',
             ),
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +3',
-            ),
+            TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +3'),
           ],
         );
 
@@ -2388,7 +2474,9 @@ void main() {
                 width: 600,
                 height: 320,
                 child: UltimateVfxOverlay(
-                  event: UltimateVfxOverlay.previewEventFor(BlessingId.qiDeWanGe),
+                  event: UltimateVfxOverlay.previewEventFor(
+                    BlessingId.qiDeWanGe,
+                  ),
                   pinnedProgress: 0.65,
                 ),
               ),
@@ -2472,7 +2560,10 @@ void main() {
         await tester.tap(find.text('众魂'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsNothing);
+        expect(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+          findsNothing,
+        );
         await tester.tap(find.byIcon(Icons.close));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
@@ -2485,9 +2576,14 @@ void main() {
         await tester.tap(find.text('三位魔王').last);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+          findsOneWidget,
+        );
 
-        await tester.tap(find.byKey(const Key('codex_preview_ultimate_button')));
+        await tester.tap(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 850));
         expect(find.text('OVERRIDE // 066'), findsOneWidget);
@@ -2504,17 +2600,24 @@ void main() {
         await tester.tap(find.text('7的解放').last);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.byKey(const Key('codex_preview_ultimate_button')));
+        await tester.tap(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('SYNC 21 // ×2'), findsOneWidget);
         expect(find.text('42'), findsOneWidget);
 
         // Tapping another card during preview dismisses the preview instead of opening a dialog on top
-        await tester.tap(find.byKey(const Key('codex_preview_dismiss_barrier')));
+        await tester.tap(
+          find.byKey(const Key('codex_preview_dismiss_barrier')),
+        );
         await tester.pump();
         expect(find.text('SYNC 21 // ×2'), findsNothing);
-        expect(find.byKey(const Key('codex_preview_ultimate_button')), findsNothing);
+        expect(
+          find.byKey(const Key('codex_preview_ultimate_button')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -2583,9 +2686,21 @@ void main() {
               hp: 8,
               gold: 10,
               hand: [
-                PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.seven),
-                PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.seven),
-                PlayingCard(id: 'c3', suit: CardSuit.club, rank: CardRank.seven),
+                PlayingCard(
+                  id: 'c1',
+                  suit: CardSuit.heart,
+                  rank: CardRank.seven,
+                ),
+                PlayingCard(
+                  id: 'c2',
+                  suit: CardSuit.spade,
+                  rank: CardRank.seven,
+                ),
+                PlayingCard(
+                  id: 'c3',
+                  suit: CardSuit.club,
+                  rank: CardRank.seven,
+                ),
               ],
               permanentDeck: [],
               drawPile: [],
@@ -2832,9 +2947,7 @@ void main() {
             changePackType: ChangePackType.suit,
           ),
         ];
-        ctrl.pushState(
-          buildShopState(slots: refreshedSlots, refreshesDone: 1),
-        );
+        ctrl.pushState(buildShopState(slots: refreshedSlots, refreshesDone: 1));
         await tester.pump();
         // Mid-sweep: old item still visible before swap threshold on unlocked slot 1.
         await tester.pump(const Duration(milliseconds: 60));
@@ -3064,6 +3177,683 @@ void main() {
         await tester.tap(standFinder);
         await tester.pump();
         expect(spy.standCalls, 1);
+      },
+    );
+  });
+
+  group('Points format UI & RoundStartBanner', () {
+    const pointsConfig = GameBalanceConfig(matchFormat: MatchFormat.points);
+    const dummyDeck = [
+      PlayingCard(id: 'pd1', suit: CardSuit.heart, rank: CardRank.seven),
+      PlayingCard(id: 'pd2', suit: CardSuit.spade, rank: CardRank.ace),
+    ];
+
+    GameState buildPointsState({
+      int roundNumber = 1,
+      int stepNumber = 1,
+      GamePhase phase = GamePhase.resolvingStep,
+      List<int> carrotPoints = const [0, 0, 0, 0],
+      List<PlayingCard> humanHand = const [],
+      ShopState? humanShop,
+      RoundSettlementRecord? lastSettlement,
+    }) {
+      return GameState(
+        config: pointsConfig,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: roundNumber,
+        stepNumber: stepNumber,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: phase,
+        lastSettlement: lastSettlement,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            carrotPoints: carrotPoints[0],
+            gold: 6,
+            permanentDeck: dummyDeck,
+            drawPile: dummyDeck,
+            hand: humanHand,
+            blessings: const [],
+            shopState: humanShop,
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            carrotPoints: carrotPoints[1],
+            gold: 4,
+            permanentDeck: dummyDeck,
+            drawPile: dummyDeck,
+            blessings: const [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            carrotPoints: carrotPoints[2],
+            gold: 3,
+            permanentDeck: dummyDeck,
+            drawPile: dummyDeck,
+            blessings: const [],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            carrotPoints: carrotPoints[3],
+            gold: 2,
+            permanentDeck: dummyDeck,
+            drawPile: dummyDeck,
+            blessings: const [],
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'RoundStartBanner renders survival, points R1-R6, points R7-R8 copy and triggers tap dismiss',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        int dismissed = 0;
+
+        // 1. Survival mode R2
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: Center(
+                child: RoundStartBanner(
+                  roundNumber: 2,
+                  config: GameBalanceConfig.standard,
+                  pinnedProgress: 0.5,
+                  onTapDismiss: () => dismissed++,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('第 2 轮'), findsOneWidget);
+        expect(find.text('本轮失败惩罚 -2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('round_start_banner_tap')));
+        await tester.pump();
+        expect(dismissed, 1);
+
+        // 2. Points mode R3 (regular)
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: Center(
+                child: RoundStartBanner(
+                  roundNumber: 3,
+                  config: pointsConfig,
+                  pinnedProgress: 0.5,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('第 3 / 8 轮'), findsOneWidget);
+        expect(find.text('名次积分 +4 / +2 / +1 / 0'), findsOneWidget);
+        expect(find.byType(CarrotPointIcon), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 3. Points mode R7 (final double sprint)
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: Center(
+                child: RoundStartBanner(
+                  roundNumber: 7,
+                  config: pointsConfig,
+                  pinnedProgress: 0.5,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('第 7 / 8 轮'), findsOneWidget);
+        expect(find.text('决胜轮 · 名次积分 ×2'), findsOneWidget);
+        expect(find.text('+8 / +4 / +2 / 0'), findsOneWidget);
+        expect(find.byType(YhDiagonalStripes), findsAtLeastNWidgets(2));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'MatchScreen banner tap-skip, anti-reentry from settings, new round & rematch nonce, and no pop on reconnect',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final ctrl = _BannerSpyController(
+          buildPointsState(
+            roundNumber: 1,
+            stepNumber: 1,
+            phase: GamePhase.resolvingStep,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Fresh R1 shows RoundStartBanner
+        expect(find.byType(RoundStartBanner), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RoundStartBanner),
+            matching: find.text('第 1 / 8 轮'),
+          ),
+          findsOneWidget,
+        );
+
+        // Tap banner -> closes immediately & notifies controller.skipRoundStartBanner()
+        await tester.tap(find.byKey(const ValueKey('round_start_banner_tap')));
+        await tester.pump();
+        expect(find.byType(RoundStartBanner), findsNothing);
+        expect(ctrl.skipBannerCalls, 1);
+
+        // Open RulesSettingsScreen from points match -> dial HP badge toggle is disabled
+        await tester.tap(find.byIcon(Icons.help_outline));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(RulesSettingsScreen), findsOneWidget);
+        await tester.ensureVisible(find.text('表盘数字血量徽章'));
+        await tester.pump();
+        expect(find.text('仅生存淘汰生效'), findsOneWidget);
+        expect(container.read(appSettingsProvider).showDialHpBadge, isFalse);
+        await tester.tap(find.text('表盘数字血量徽章'));
+        await tester.pump();
+        expect(container.read(appSettingsProvider).showDialHpBadge, isFalse);
+
+        // Return to MatchScreen -> banner MUST NOT reappear
+        Navigator.of(tester.element(find.byType(RulesSettingsScreen))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(RoundStartBanner), findsNothing);
+
+        // Advance to R2 resolvingStep step 1 -> banner appears once for R2
+        ctrl.pushState(
+          buildPointsState(
+            roundNumber: 2,
+            stepNumber: 1,
+            phase: GamePhase.resolvingStep,
+            carrotPoints: const [4, 2, 1, 0],
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(RoundStartBanner), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RoundStartBanner),
+            matching: find.text('第 2 / 8 轮'),
+          ),
+          findsOneWidget,
+        );
+
+        // Let banner finish naturally -> auto-dismisses cleanly
+        await tester.pump(
+          Duration(
+            milliseconds:
+                MatchAnimationTimings.roundStartBannerAnimMs(
+                  AnimationSpeed.normal,
+                ) +
+                60,
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(RoundStartBanner), findsNothing);
+
+        // Simulate rematch via new sessionNonce returning to R1 -> banner shows once
+        container
+            .read(matchUiMetaProvider.notifier)
+            .update(const MatchUiMeta(sessionNonce: 2));
+        ctrl.pushState(
+          buildPointsState(
+            roundNumber: 1,
+            stepNumber: 1,
+            phase: GamePhase.resolvingStep,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(RoundStartBanner), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('round_start_banner_tap')));
+        await tester.pump();
+        expect(find.byType(RoundStartBanner), findsNothing);
+
+        // Mid-match reconnect mount (non-empty hand in stepDecision) MUST NOT pop banner
+        final reconnectCtrl = _BannerSpyController(
+          buildPointsState(
+            roundNumber: 4,
+            stepNumber: 2,
+            phase: GamePhase.stepDecision,
+            carrotPoints: const [8, 6, 4, 2],
+            humanHand: const [
+              PlayingCard(id: 'rh1', suit: CardSuit.heart, rank: CardRank.nine),
+            ],
+          ),
+        );
+        final reconnectContainer = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(() => reconnectCtrl),
+          ],
+        );
+        addTearDown(reconnectContainer.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: reconnectContainer,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byType(RoundStartBanner), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'TabletopBoard points format always shows CarrotPointIcon badges and highlights leaders only when score > 0',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        Widget wrapBoard(GameState s) => MaterialApp(
+          theme: buildEndfieldTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 720,
+              height: 360,
+              child: TabletopBoard(gameState: s, showDialHpBadge: false),
+            ),
+          ),
+        );
+
+        // 1. R1 all-zero points: 4 badges shown despite showDialHpBadge=false, NO yellow highlight
+        await tester.pumpWidget(
+          wrapBoard(
+            buildPointsState(
+              roundNumber: 1,
+              stepNumber: 2,
+              phase: GamePhase.stepDecision,
+              carrotPoints: const [0, 0, 0, 0],
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(CarrotPointIcon), findsNWidgets(4));
+        expect(find.byIcon(Icons.favorite), findsNothing);
+
+        for (final id in const ['human', 'ai_1', 'ai_2', 'ai_3']) {
+          final container = tester.widget<Container>(
+            find.byKey(ValueKey('dial_points_badge_$id')),
+          );
+          final dec = container.decoration! as BoxDecoration;
+          expect(dec.color, isNot(EndfieldColors.yellow));
+        }
+
+        // 2. R4 tied leaders (human=12, ai_1=12): both highlighted yellow with ink icon; others dark
+        await tester.pumpWidget(
+          wrapBoard(
+            buildPointsState(
+              roundNumber: 4,
+              stepNumber: 2,
+              phase: GamePhase.stepDecision,
+              carrotPoints: const [12, 12, 6, 4],
+            ),
+          ),
+        );
+        await tester.pump();
+
+        for (final leaderId in const ['human', 'ai_1']) {
+          final badgeFinder = find.byKey(
+            ValueKey('dial_points_badge_$leaderId'),
+          );
+          final dec =
+              tester.widget<Container>(badgeFinder).decoration!
+                  as BoxDecoration;
+          expect(dec.color, EndfieldColors.yellow);
+          final icon = tester.widget<CarrotPointIcon>(
+            find.descendant(
+              of: badgeFinder,
+              matching: find.byType(CarrotPointIcon),
+            ),
+          );
+          expect(icon.color, EndfieldColors.ink);
+        }
+        for (final trailingId in const ['ai_2', 'ai_3']) {
+          final badgeFinder = find.byKey(
+            ValueKey('dial_points_badge_$trailingId'),
+          );
+          final dec =
+              tester.widget<Container>(badgeFinder).decoration!
+                  as BoxDecoration;
+          expect(dec.color, isNot(EndfieldColors.yellow));
+          final icon = tester.widget<CarrotPointIcon>(
+            find.descendant(
+              of: badgeFinder,
+              matching: find.byType(CarrotPointIcon),
+            ),
+          );
+          expect(icon.color, isNull);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Points format MatchScreen top bar, R7 决胜 ×2, Roster +Δ, shop bar, and PlayerInfoDialog fit 800x360 cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final ctrl = _BannerSpyController(
+          buildPointsState(
+            roundNumber: 3,
+            stepNumber: 2,
+            phase: GamePhase.stepDecision,
+            carrotPoints: const [8, 5, 3, 1],
+            humanHand: const [
+              PlayingCard(id: 'ph1', suit: CardSuit.spade, rank: CardRank.six),
+            ],
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // R3 top bar & roster checks
+        expect(find.text('第 3 / 8 轮'), findsOneWidget);
+        expect(find.text('积分赛 +4/+2/+1'), findsOneWidget);
+        expect(find.textContaining('本轮失败惩罚'), findsNothing);
+        expect(find.text('#1'), findsOneWidget);
+        expect(find.text('#2'), findsOneWidget);
+        expect(find.text('#3'), findsOneWidget);
+        expect(find.text('#4'), findsOneWidget);
+        expect(find.byIcon(Icons.favorite), findsNothing);
+
+        // Push R7 shop with lastSettlement -> top bar shows 决胜 ×2, Roster shows +Δ, shop bar shows points card
+        const shopSlots = [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 6,
+            purchased: false,
+            blessingId: BlessingId.baoJun,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.small,
+          ),
+        ];
+        const r7Settlement = RoundSettlementRecord(
+          roundNumber: 7,
+          results: [
+            PlayerRoundResult(
+              playerId: 'human',
+              playerName: '管理员',
+              rank: 1,
+              busted: false,
+              basePoints: 21,
+              extraPoints: 0,
+              finalPoints: 21,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 9,
+              hpAfter: 10,
+              pointsDelta: 8,
+              rankPointsDelta: 8,
+              bonusPointsDelta: 0,
+              pointsAfter: 20,
+              handSnapshot: [],
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_1',
+              playerName: '塞什卡信使',
+              rank: 2,
+              busted: false,
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 8,
+              hpAfter: 10,
+              pointsDelta: 4,
+              rankPointsDelta: 4,
+              bonusPointsDelta: 0,
+              pointsAfter: 14,
+              handSnapshot: [],
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_2',
+              playerName: '卡兹戴尔巫师',
+              rank: 3,
+              busted: false,
+              basePoints: 18,
+              extraPoints: 0,
+              finalPoints: 18,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 7,
+              hpAfter: 10,
+              pointsDelta: 2,
+              rankPointsDelta: 2,
+              bonusPointsDelta: 0,
+              pointsAfter: 10,
+              handSnapshot: [],
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_3',
+              playerName: '佩丽卡助手',
+              rank: 4,
+              busted: true,
+              basePoints: 0,
+              extraPoints: 0,
+              finalPoints: 0,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 6,
+              hpAfter: 10,
+              pointsDelta: 0,
+              rankPointsDelta: 0,
+              bonusPointsDelta: 0,
+              pointsAfter: 5,
+              handSnapshot: [],
+              notes: [],
+            ),
+          ],
+        );
+
+        ctrl.pushState(
+          buildPointsState(
+            roundNumber: 7,
+            stepNumber: 3,
+            phase: GamePhase.shop,
+            carrotPoints: const [20, 14, 10, 5],
+            humanShop: const ShopState(
+              slots: shopSlots,
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: false,
+            ),
+            lastSettlement: r7Settlement,
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('第 7 / 8 轮'), findsOneWidget);
+        final finalBadge = find.byKey(
+          const ValueKey('top_bar_final_double_badge'),
+        );
+        expect(finalBadge, findsOneWidget);
+        expect(
+          find.descendant(of: finalBadge, matching: find.text('决胜 ×2')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: finalBadge,
+            matching: find.byType(YhDiagonalStripes),
+          ),
+          findsOneWidget,
+        );
+        // Roster shows +Δ only for seats with pointsDelta > 0
+        final rosterPanel = find
+            .ancestor(
+              of: find.text('牌桌成员 // ROSTER'),
+              matching: find.byType(Column),
+            )
+            .first;
+        expect(
+          find.descendant(of: rosterPanel, matching: find.text('+8')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: rosterPanel, matching: find.text('+4')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: rosterPanel, matching: find.text('+2')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: rosterPanel, matching: find.text('+0')),
+          findsNothing,
+        );
+
+        // Shop bottom bar shows CarrotPointIcon + total points + rank, without /10
+        final shopPointsCard = find.byKey(
+          const ValueKey('shop_bar_points_card'),
+        );
+        expect(shopPointsCard, findsOneWidget);
+        expect(
+          find.descendant(of: shopPointsCard, matching: find.text('萝卜积分')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: shopPointsCard, matching: find.text('20')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: shopPointsCard, matching: find.text('#1')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: shopPointsCard,
+            matching: find.byType(CarrotPointIcon),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('10/10'), findsNothing);
+
+        // Open PlayerInfoDialog from shop blessing area -> shows 萝卜积分 + CarrotPointIcon + #1 领先
+        await tester.tap(find.text('巫术祝福'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('玩家信息 // PLAYER DOSSIER'), findsOneWidget);
+        expect(find.text('#1 领先'), findsOneWidget);
+        expect(find.text('10/10'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Transition to R8 resolvingStep -> Roster +Δ automatically disappears
+        ctrl.pushState(
+          buildPointsState(
+            roundNumber: 8,
+            stepNumber: 1,
+            phase: GamePhase.resolvingStep,
+            carrotPoints: const [20, 14, 10, 5],
+            lastSettlement: r7Settlement,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('+8'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(RoundStartBanner),
+            matching: find.text('第 8 / 8 轮'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
       },
     );
   });

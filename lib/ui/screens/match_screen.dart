@@ -13,6 +13,7 @@ import '../../engine/models/player_model.dart';
 import '../../engine/models/shop_model.dart';
 import '../../engine/models/trigger_event.dart';
 import '../../engine/rules/match_log_exporter.dart';
+import '../../engine/rules/points_standings.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
@@ -22,6 +23,7 @@ import '../widgets/blessing_badge.dart';
 import '../widgets/interaction_overlay.dart';
 import '../widgets/phase_countdown_chip.dart';
 import '../widgets/player_info_dialog.dart';
+import '../widgets/round_start_banner.dart';
 import '../widgets/settlement_overlay.dart';
 import '../widgets/tabletop_board.dart';
 import '../widgets/ultimate_vfx_overlay.dart';
@@ -38,9 +40,89 @@ class MatchScreen extends ConsumerStatefulWidget {
 
 class _MatchScreenState extends ConsumerState<MatchScreen> {
   int? _dismissedSettlementRound;
+  int? _lastBannerSessionNonce;
+  int _lastShownBannerRound = 0;
+  bool _showRoundStartBanner = false;
+  int _activeBannerRound = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = ref.read(matchViewStateProvider);
+    if (initial != null) {
+      _syncRoundStartBanner(initial, fromListener: false);
+    }
+  }
+
+  void _syncRoundStartBanner(
+    MatchViewState viewState, {
+    required bool fromListener,
+  }) {
+    final state = viewState.gameState;
+    final isNewRoundStepOne =
+        state.phase == GamePhase.resolvingStep && state.stepNumber == 1;
+    final isFreshEmptyRoundStart =
+        isNewRoundStepOne && state.players.every((p) => p.hand.isEmpty);
+
+    bool nextShow = _showRoundStartBanner;
+    int nextActiveRound = _activeBannerRound;
+
+    if (_lastBannerSessionNonce == null ||
+        viewState.sessionNonce != _lastBannerSessionNonce) {
+      _lastBannerSessionNonce = viewState.sessionNonce;
+      _lastShownBannerRound = state.roundNumber;
+      if (isFreshEmptyRoundStart) {
+        nextShow = true;
+        nextActiveRound = state.roundNumber;
+      } else {
+        nextShow = false;
+      }
+    } else if (state.roundNumber > _lastShownBannerRound) {
+      _lastShownBannerRound = state.roundNumber;
+      if (isNewRoundStepOne) {
+        nextShow = true;
+        nextActiveRound = state.roundNumber;
+      } else {
+        nextShow = false;
+      }
+    } else if (_showRoundStartBanner &&
+        (state.phase == GamePhase.roundSettlement ||
+            state.phase == GamePhase.shop ||
+            state.phase == GamePhase.matchOver ||
+            state.roundNumber != _activeBannerRound)) {
+      nextShow = false;
+    }
+
+    if (nextShow != _showRoundStartBanner ||
+        nextActiveRound != _activeBannerRound) {
+      if (fromListener && mounted) {
+        setState(() {
+          _showRoundStartBanner = nextShow;
+          _activeBannerRound = nextActiveRound;
+        });
+      } else {
+        _showRoundStartBanner = nextShow;
+        _activeBannerRound = nextActiveRound;
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<MatchViewState?>(matchViewStateProvider, (_, next) {
+      if (next == null) {
+        _lastBannerSessionNonce = null;
+        _lastShownBannerRound = 0;
+        if (_showRoundStartBanner && mounted) {
+          setState(() => _showRoundStartBanner = false);
+        } else {
+          _showRoundStartBanner = false;
+        }
+        return;
+      }
+      _syncRoundStartBanner(next, fromListener: true);
+    });
+
     final viewState = ref.watch(matchViewStateProvider);
     final controller = ref.read(matchControllerProvider.notifier);
 
@@ -53,6 +135,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     final settings = ref.watch(appSettingsProvider);
     final animationSpeed =
         viewState.animationSpeedOverride ?? settings.animationSpeed;
+    final isPointsFormat = state.config.isPointsFormat;
+    final isFinalDoubleRound = state.config.isFinalDoubleRound(
+      state.roundNumber,
+    );
     final roundDmg = state.config.damageForRound(state.roundNumber);
     final canAct =
         state.phase == GamePhase.stepDecision &&
@@ -179,47 +265,145 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                   color: EndfieldColors.borderBright,
                                 ),
                               ),
-                              child: Text(
-                                '${state.roundNumber}轮  第${state.stepNumber}回合',
-                                style: TextStyle(
-                                  fontSize: 11 * uiScale,
-                                  fontWeight: FontWeight.w900,
-                                  color: EndfieldColors.ink,
-                                ),
-                              ),
+                              child: isPointsFormat
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '第 ${state.roundNumber} / ${state.config.pointsMatchTotalRounds} 轮',
+                                          style: TextStyle(
+                                            fontSize: 10.5 * uiScale,
+                                            fontWeight: FontWeight.w900,
+                                            color: EndfieldColors.ink,
+                                          ),
+                                        ),
+                                        Container(
+                                          width: 1,
+                                          height: 10 * uiScale,
+                                          margin: EdgeInsets.symmetric(
+                                            horizontal: 5 * uiScale,
+                                          ),
+                                          color: EndfieldColors.borderBright,
+                                        ),
+                                        Text(
+                                          '第${state.stepNumber}回合',
+                                          style: TextStyle(
+                                            fontSize: 10.5 * uiScale,
+                                            fontWeight: FontWeight.w800,
+                                            color: EndfieldColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      '${state.roundNumber}轮  第${state.stepNumber}回合',
+                                      style: TextStyle(
+                                        fontSize: 11 * uiScale,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
                             ),
                             SizedBox(width: 6 * uiScale),
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 6 * uiScale,
-                                vertical: 3 * uiScale,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                border: Border.all(
-                                  color: EndfieldColors.magenta,
+                            if (!isPointsFormat)
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 6 * uiScale,
+                                  vertical: 3 * uiScale,
                                 ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.warning_amber_rounded,
-                                    size: 11 * uiScale,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  border: Border.all(
                                     color: EndfieldColors.magenta,
                                   ),
-                                  SizedBox(width: 2 * uiScale),
-                                  Text(
-                                    '本轮失败惩罚 -$roundDmg',
-                                    style: TextStyle(
-                                      fontSize: 10 * uiScale,
-                                      fontWeight: FontWeight.w900,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 11 * uiScale,
+                                      color: EndfieldColors.magenta,
+                                    ),
+                                    SizedBox(width: 2 * uiScale),
+                                    Text(
+                                      '本轮失败惩罚 -$roundDmg',
+                                      style: TextStyle(
+                                        fontSize: 10 * uiScale,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (isFinalDoubleRound)
+                              Container(
+                                key: const ValueKey(
+                                  'top_bar_final_double_badge',
+                                ),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 6 * uiScale,
+                                  vertical: 3 * uiScale,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: EndfieldColors.yellow,
+                                  border: Border.all(
+                                    color: EndfieldColors.ink,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    YhDiagonalStripes(
+                                      width: 12 * uiScale,
+                                      height: 9 * uiScale,
                                       color: EndfieldColors.ink,
                                     ),
+                                    SizedBox(width: 4 * uiScale),
+                                    Text(
+                                      '决胜 ×2',
+                                      style: TextStyle(
+                                        fontSize: 10 * uiScale,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Container(
+                                key: const ValueKey(
+                                  'top_bar_points_rule_badge',
+                                ),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 6 * uiScale,
+                                  vertical: 3 * uiScale,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  border: Border.all(
+                                    color: EndfieldColors.borderBright,
                                   ),
-                                ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CarrotPointIcon(size: 11 * uiScale),
+                                    SizedBox(width: 3 * uiScale),
+                                    Text(
+                                      '积分赛 +4/+2/+1',
+                                      style: TextStyle(
+                                        fontSize: 10 * uiScale,
+                                        fontWeight: FontWeight.w900,
+                                        color: EndfieldColors.ink,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
                             SizedBox(width: 6 * uiScale),
                             Expanded(
                               child: Row(
@@ -464,6 +648,34 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                       ],
                     ),
                   ),
+
+                  // 2.5. Universal Round-Start Banner Overlay (decoupled from TabletopBoard geometry)
+                  if (_showRoundStartBanner)
+                    Positioned.fill(
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: RoundStartBanner(
+                          key: ValueKey(
+                            'round_start_banner_${viewState.sessionNonce}_$_activeBannerRound',
+                          ),
+                          roundNumber: _activeBannerRound,
+                          config: state.config,
+                          animationSpeed: animationSpeed,
+                          scale: uiScale,
+                          onTapDismiss: () {
+                            if (_showRoundStartBanner) {
+                              setState(() => _showRoundStartBanner = false);
+                            }
+                            controller.skipRoundStartBanner();
+                          },
+                          onCompleted: () {
+                            if (mounted && _showRoundStartBanner) {
+                              setState(() => _showRoundStartBanner = false);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
 
                   // 3. Witch Shop Overlay Panel (hides cleanly once local player clicks Ready so they can watch tabletop!)
                   if (state.phase == GamePhase.shop &&
@@ -726,6 +938,22 @@ class _PlayerRosterPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = scale;
+    final isPointsFormat = gameState.config.isPointsFormat;
+    final liveStandings = isPointsFormat
+        ? PointsStandingsCalculator.rankLiveStandings(gameState)
+        : null;
+    final showPointsDelta =
+        isPointsFormat &&
+        (gameState.phase == GamePhase.roundSettlement ||
+            gameState.phase == GamePhase.shop) &&
+        gameState.lastSettlement != null;
+    final pointsDeltaById = showPointsDelta
+        ? {
+            for (final r in gameState.lastSettlement!.results)
+              r.playerId: r.pointsDelta,
+          }
+        : const <String, int>{};
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -773,6 +1001,9 @@ class _PlayerRosterPanel extends StatelessWidget {
               stationCode: TabletopBoard.stationMeta[i].$1,
               stationColor: TabletopBoard.stationMeta[i].$2,
               isStarter: gameState.startingPlayerIndex == i,
+              pointsStanding:
+                  liveStandings?.byPlayerId[gameState.players[i].id],
+              roundPointsDelta: pointsDeltaById[gameState.players[i].id],
               scale: s,
               onTap: () => showPlayerInfoDialog(
                 context,
@@ -799,6 +1030,8 @@ class _RosterRow extends StatelessWidget {
     required this.stationColor,
     required this.isStarter,
     required this.onTap,
+    this.pointsStanding,
+    this.roundPointsDelta,
     this.scale = 1.0,
   });
 
@@ -810,6 +1043,8 @@ class _RosterRow extends StatelessWidget {
   final Color stationColor;
   final bool isStarter;
   final VoidCallback onTap;
+  final LivePointsStandingEntry? pointsStanding;
+  final int? roundPointsDelta;
   final double scale;
 
   @override
@@ -916,13 +1151,73 @@ class _RosterRow extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _rosterStat(
-                            icon: Icons.favorite,
-                            value: '${player.hp}',
-                            color: EndfieldColors.magenta,
-                            fontWeight: FontWeight.w900,
-                            scale: s,
-                          ),
+                          if (gameState.config.isPointsFormat) ...[
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 3.5 * s,
+                                vertical: 0.5 * s,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (pointsStanding?.isLeader ?? false)
+                                    ? EndfieldColors.yellow
+                                    : EndfieldColors.bgSubtle,
+                                border: (pointsStanding?.isLeader ?? false)
+                                    ? Border.all(
+                                        color: EndfieldColors.ink,
+                                        width: 0.8,
+                                      )
+                                    : null,
+                              ),
+                              child: Text(
+                                '#${pointsStanding?.rank ?? 1}',
+                                style: TextStyle(
+                                  fontSize: 8.5 * s,
+                                  fontWeight: FontWeight.w900,
+                                  color: (pointsStanding?.isLeader ?? false)
+                                      ? EndfieldColors.ink
+                                      : EndfieldColors.textSecondary,
+                                  height: 1.05,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 4 * s),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CarrotPointIcon(size: 9.5 * s),
+                                SizedBox(width: 1.5 * s),
+                                Text(
+                                  '${player.carrotPoints}',
+                                  style: TextStyle(
+                                    fontSize: 9 * s,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
+                                    height: 1.05,
+                                  ),
+                                ),
+                                if (roundPointsDelta != null &&
+                                    roundPointsDelta! > 0) ...[
+                                  SizedBox(width: 2.5 * s),
+                                  Text(
+                                    '+$roundPointsDelta',
+                                    style: TextStyle(
+                                      fontSize: 8.5 * s,
+                                      fontWeight: FontWeight.w900,
+                                      color: EndfieldColors.emerald,
+                                      height: 1.05,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ] else
+                            _rosterStat(
+                              icon: Icons.favorite,
+                              value: '${player.hp}',
+                              color: EndfieldColors.magenta,
+                              fontWeight: FontWeight.w900,
+                              scale: s,
+                            ),
                           SizedBox(width: 6 * s),
                           _rosterStat(
                             icon: Icons.monetization_on,
@@ -2098,59 +2393,145 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   ),
                   SizedBox(width: 10 * s),
 
-                  // 2. Carrot HP Pips
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '萝卜点',
-                            style: TextStyle(
-                              fontSize: 9.5 * s,
-                              fontWeight: FontWeight.w800,
-                              color: EndfieldColors.textSecondary,
+                  // 2. Carrot HP Pips (survival) or Carrot Points & Live Rank card (points)
+                  if (state.config.isPointsFormat)
+                    Builder(
+                      builder: (_) {
+                        final standings =
+                            PointsStandingsCalculator.rankLiveStandings(state);
+                        final rank = standings.rankOf(human.id);
+                        final isLeader = standings.isLeader(human.id);
+                        return Container(
+                          key: const ValueKey('shop_bar_points_card'),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8 * s,
+                            vertical: 3 * s,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            border: Border.all(
+                              color: isLeader
+                                  ? EndfieldColors.ink
+                                  : EndfieldColors.borderBright,
+                              width: isLeader ? 1.2 : 1.0,
                             ),
                           ),
-                          SizedBox(width: 5 * s),
-                          Text(
-                            '${human.hp}/${state.config.maxHp}',
-                            style: TextStyle(
-                              fontSize: 11 * s,
-                              fontWeight: FontWeight.w900,
-                              color: EndfieldColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 3 * s),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (int i = 0; i < state.config.maxHp; i++) ...[
-                            if (i > 0) SizedBox(width: 2 * s),
-                            Container(
-                              width: 7 * s,
-                              height: 9 * s,
-                              decoration: BoxDecoration(
-                                color: i < human.hp
-                                    ? const Color(0xFFFF6D3B)
-                                    : const Color(0xFFD5D9DC),
-                                border: Border.all(
-                                  color: i < human.hp
-                                      ? EndfieldColors.ink
-                                      : const Color(0xFFB4BCC3),
-                                  width: 0.7,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '萝卜积分',
+                                style: TextStyle(
+                                  fontSize: 9 * s,
+                                  fontWeight: FontWeight.w800,
+                                  color: EndfieldColors.textSecondary,
                                 ),
+                              ),
+                              SizedBox(height: 1.5 * s),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CarrotPointIcon(size: 12 * s),
+                                  SizedBox(width: 3 * s),
+                                  Text(
+                                    '${human.carrotPoints}',
+                                    style: TextStyle(
+                                      fontSize: 12.5 * s,
+                                      fontWeight: FontWeight.w900,
+                                      color: EndfieldColors.ink,
+                                      height: 1.05,
+                                    ),
+                                  ),
+                                  SizedBox(width: 5 * s),
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 4 * s,
+                                      vertical: 1 * s,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isLeader
+                                          ? EndfieldColors.yellow
+                                          : EndfieldColors.bgSubtle,
+                                      border: isLeader
+                                          ? Border.all(
+                                              color: EndfieldColors.ink,
+                                              width: 0.8,
+                                            )
+                                          : null,
+                                    ),
+                                    child: Text(
+                                      '#$rank',
+                                      style: TextStyle(
+                                        fontSize: 9.5 * s,
+                                        fontWeight: FontWeight.w900,
+                                        color: isLeader
+                                            ? EndfieldColors.ink
+                                            : EndfieldColors.textSecondary,
+                                        height: 1.05,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '萝卜点',
+                              style: TextStyle(
+                                fontSize: 9.5 * s,
+                                fontWeight: FontWeight.w800,
+                                color: EndfieldColors.textSecondary,
+                              ),
+                            ),
+                            SizedBox(width: 5 * s),
+                            Text(
+                              '${human.hp}/${state.config.maxHp}',
+                              style: TextStyle(
+                                fontSize: 11 * s,
+                                fontWeight: FontWeight.w900,
+                                color: EndfieldColors.ink,
                               ),
                             ),
                           ],
-                        ],
-                      ),
-                    ],
-                  ),
+                        ),
+                        SizedBox(height: 3 * s),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (int i = 0; i < state.config.maxHp; i++) ...[
+                              if (i > 0) SizedBox(width: 2 * s),
+                              Container(
+                                width: 7 * s,
+                                height: 9 * s,
+                                decoration: BoxDecoration(
+                                  color: i < human.hp
+                                      ? const Color(0xFFFF6D3B)
+                                      : const Color(0xFFD5D9DC),
+                                  border: Border.all(
+                                    color: i < human.hp
+                                        ? EndfieldColors.ink
+                                        : const Color(0xFFB4BCC3),
+                                    width: 0.7,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
                   SizedBox(width: 12 * s),
                   Container(
                     width: 1,
