@@ -52,6 +52,10 @@ class PlayerRoundResult {
     required this.hpDelta,
     required this.goldDelta,
     required this.hpAfter,
+    this.pointsDelta = 0,
+    this.rankPointsDelta = 0,
+    this.bonusPointsDelta = 0,
+    this.pointsAfter = 0,
     required this.handSnapshot,
     required this.notes,
   });
@@ -67,6 +71,19 @@ class PlayerRoundResult {
   final int hpDelta;
   final int goldDelta;
   final int hpAfter;
+
+  /// Total carrot points gained this round (`rankPointsDelta + bonusPointsDelta`).
+  final int pointsDelta;
+
+  /// Carrot points awarded from round ranking (`+4/+2/+1/0` or `×2` in final rounds).
+  final int rankPointsDelta;
+
+  /// Carrot points converted from healing blessings during this round.
+  final int bonusPointsDelta;
+
+  /// Cumulative carrot points after settling this round.
+  final int pointsAfter;
+
   final List<PlayingCard> handSnapshot;
   final List<String> notes;
 }
@@ -155,19 +172,17 @@ class GameState {
   final List<String> battleLog;
 
   PlayerState get humanPlayer => players.firstWhere(
-        (p) => p.seatType == SeatType.human,
-        orElse: () => players.first,
-      );
+    (p) => p.seatType == SeatType.human,
+    orElse: () => players.first,
+  );
 
   List<PlayerState> get alivePlayers =>
       players.where((p) => p.isAlive).toList(growable: false);
 
   PlayerState playerById(String id) => players.firstWhere((p) => p.id == id);
 
-  PlayerState playerByIdOrFallback(String id) => players.firstWhere(
-        (p) => p.id == id,
-        orElse: () => humanPlayer,
-      );
+  PlayerState playerByIdOrFallback(String id) =>
+      players.firstWhere((p) => p.id == id, orElse: () => humanPlayer);
 
   GameState copyWith({
     int? roundNumber,

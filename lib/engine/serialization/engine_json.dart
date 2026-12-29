@@ -84,6 +84,12 @@ abstract final class EngineJson {
         .map((e) => e.name)
         .toList(growable: false),
     'cardPoolMode': c.cardPoolMode.name,
+    'matchFormat': c.matchFormat.name,
+    'pointsMatchTotalRounds': c.pointsMatchTotalRounds,
+    'pointsByRank': c.pointsByRank,
+    'pointsDoubleStartRound': c.pointsDoubleStartRound,
+    'pointsHealMaxCarrotPerTrigger': c.pointsHealMaxCarrotPerTrigger,
+    'pointsHealOverflowGoldPerUnit': c.pointsHealOverflowGoldPerUnit,
     'awakeningExtraWeightMultiplier': c.awakeningExtraWeightMultiplier,
     'goldByRank': c.goldByRank,
     'bustedGold': c.bustedGold,
@@ -139,6 +145,18 @@ abstract final class EngineJson {
     cardPoolMode: m['cardPoolMode'] != null
         ? _enumByName(CardPoolMode.values, m['cardPoolMode'], 'cardPoolMode')
         : CardPoolMode.classic,
+    matchFormat: m['matchFormat'] != null
+        ? _enumByName(MatchFormat.values, m['matchFormat'], 'matchFormat')
+        : MatchFormat.survival,
+    pointsMatchTotalRounds: (m['pointsMatchTotalRounds'] as num?)?.toInt() ?? 8,
+    pointsByRank: m['pointsByRank'] != null
+        ? _intList(m['pointsByRank'])
+        : const [4, 2, 1, 0],
+    pointsDoubleStartRound: (m['pointsDoubleStartRound'] as num?)?.toInt() ?? 7,
+    pointsHealMaxCarrotPerTrigger:
+        (m['pointsHealMaxCarrotPerTrigger'] as num?)?.toInt() ?? 1,
+    pointsHealOverflowGoldPerUnit:
+        (m['pointsHealOverflowGoldPerUnit'] as num?)?.toInt() ?? 3,
     awakeningExtraWeightMultiplier:
         (m['awakeningExtraWeightMultiplier'] as num?)?.toDouble() ?? 2.0,
     goldByRank: m['goldByRank'] != null
@@ -354,6 +372,10 @@ abstract final class EngineJson {
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
+    'carrotPoints': p.carrotPoints,
+    'roundWinCount': p.roundWinCount,
+    'bustCount': p.bustCount,
+    'roundBonusCarrotPoints': p.roundBonusCarrotPoints,
     if (p.shopState != null) 'shopState': shopStateToJson(p.shopState!),
     'lockedShopSlots': [for (final s in p.lockedShopSlots) shopSlotToJson(s)],
     if (p.shopSeenBlessingCounts.isNotEmpty)
@@ -424,6 +446,10 @@ abstract final class EngineJson {
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),
     bestRoundPoints: (m['bestRoundPoints'] as num?)?.toInt(),
+    carrotPoints: (m['carrotPoints'] as num?)?.toInt() ?? 0,
+    roundWinCount: (m['roundWinCount'] as num?)?.toInt() ?? 0,
+    bustCount: (m['bustCount'] as num?)?.toInt() ?? 0,
+    roundBonusCarrotPoints: (m['roundBonusCarrotPoints'] as num?)?.toInt() ?? 0,
     shopState: m['shopState'] != null
         ? shopStateFromJson(_map(m['shopState']))
         : null,
@@ -610,6 +636,10 @@ abstract final class EngineJson {
     'hpDelta': r.hpDelta,
     'goldDelta': r.goldDelta,
     'hpAfter': r.hpAfter,
+    'pointsDelta': r.pointsDelta,
+    'rankPointsDelta': r.rankPointsDelta,
+    'bonusPointsDelta': r.bonusPointsDelta,
+    'pointsAfter': r.pointsAfter,
     'handSnapshot': [for (final c in r.handSnapshot) cardToJson(c)],
     'notes': r.notes,
   };
@@ -627,6 +657,10 @@ abstract final class EngineJson {
         hpDelta: (m['hpDelta'] as num).toInt(),
         goldDelta: (m['goldDelta'] as num).toInt(),
         hpAfter: (m['hpAfter'] as num).toInt(),
+        pointsDelta: (m['pointsDelta'] as num?)?.toInt() ?? 0,
+        rankPointsDelta: (m['rankPointsDelta'] as num?)?.toInt() ?? 0,
+        bonusPointsDelta: (m['bonusPointsDelta'] as num?)?.toInt() ?? 0,
+        pointsAfter: (m['pointsAfter'] as num?)?.toInt() ?? 0,
         handSnapshot: List<PlayingCard>.unmodifiable(
           (m['handSnapshot'] as List? ?? const []).map(
             (e) => cardFromJson(_map(e)),

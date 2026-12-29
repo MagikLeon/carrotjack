@@ -13,9 +13,13 @@ import '../models/shop_model.dart';
 ///    are mapped to [StepDecision.lockedHidden] during [GamePhase.stepDecision]).
 /// 3. Non-viewer seats never receive shop slot contents, locked slots, or
 ///    [PendingInteraction] candidates (e.g. 入伍检查 top-3, 回溯, pack choices).
-/// 4. Public round state — including [PlayerState.sevenTransgressionCount] — is
-///    preserved verbatim for all viewers so opponent clients evaluate visible
-///    hands (e.g. 4–5 sevens locked at 21) consistently with the server.
+/// 4. Public round & standings state — including
+///    [PlayerState.sevenTransgressionCount], [PlayerState.carrotPoints],
+///    [PlayerState.roundWinCount], [PlayerState.bustCount],
+///    [PlayerState.bestRoundPoints], and [PlayerState.roundBonusCarrotPoints] —
+///    is preserved verbatim for all viewers so opponent clients evaluate visible
+///    hands (e.g. 4–5 sevens locked at 21) and points leaderboards consistently
+///    with the server.
 /// 5. [PlayerState.shopSeenBlessingCounts] is internal anti-repeat sampling
 ///    state and is always cleared on projected snapshots for every seat.
 abstract final class StateProjector {

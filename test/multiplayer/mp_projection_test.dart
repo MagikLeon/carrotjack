@@ -145,6 +145,7 @@ void main() {
         config: const GameBalanceConfig(
           timerPreset: TurnTimerPreset.relaxed,
           cardPoolMode: CardPoolMode.reverie,
+          matchFormat: MatchFormat.points,
           awakeningExtraWeightMultiplier: 3.0,
         ),
         seed: 101,
@@ -230,10 +231,39 @@ void main() {
       final richPlayers = [...engine.state.players];
       richPlayers[1] = richPlayers[1].copyWith(
         sevenTransgressionCount: 2,
+        carrotPoints: 12,
+        roundWinCount: 2,
+        bustCount: 1,
+        roundBonusCarrotPoints: 1,
+        bestRoundPoints: 21,
         shopSeenBlessingCounts: const {
           BlessingId.baoJun: 3,
           BlessingId.qiDeJieFang: 1,
         },
+      );
+      final richSettlement = RoundSettlementRecord(
+        roundNumber: 7,
+        results: const [
+          PlayerRoundResult(
+            playerId: 'p1',
+            playerName: '乙',
+            rank: 1,
+            busted: false,
+            basePoints: 21,
+            extraPoints: 0,
+            finalPoints: 21,
+            pointLimit: 21,
+            hpDelta: 0,
+            goldDelta: 9,
+            hpAfter: 10,
+            pointsDelta: 9,
+            rankPointsDelta: 8,
+            bonusPointsDelta: 1,
+            pointsAfter: 12,
+            handSnapshot: [],
+            notes: ['决胜轮×2'],
+          ),
+        ],
       );
       final richState = engine.state.copyWith(
         players: richPlayers,
@@ -247,6 +277,7 @@ void main() {
             busted: false,
           ),
         },
+        lastSettlement: richSettlement,
         settlementReadyPlayerIds: const ['p0'],
       );
 
@@ -261,8 +292,18 @@ void main() {
       );
       expect(restored.config.timerPreset, TurnTimerPreset.relaxed);
       expect(restored.config.cardPoolMode, CardPoolMode.reverie);
+      expect(restored.config.matchFormat, MatchFormat.points);
       expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
       expect(restored.players[1].sevenTransgressionCount, 2);
+      expect(restored.players[1].carrotPoints, 12);
+      expect(restored.players[1].roundWinCount, 2);
+      expect(restored.players[1].bustCount, 1);
+      expect(restored.players[1].roundBonusCarrotPoints, 1);
+      expect(restored.players[1].bestRoundPoints, 21);
+      expect(restored.lastSettlement?.results.first.pointsDelta, 9);
+      expect(restored.lastSettlement?.results.first.rankPointsDelta, 8);
+      expect(restored.lastSettlement?.results.first.bonusPointsDelta, 1);
+      expect(restored.lastSettlement?.results.first.pointsAfter, 12);
       expect(restored.players[1].shopSeenBlessingCounts, const {
         BlessingId.baoJun: 3,
         BlessingId.qiDeJieFang: 1,
@@ -273,13 +314,21 @@ void main() {
       );
       expect(restored.players[0].shopState?.slots.first.locked, isTrue);
 
-      // Missing sevenTransgressionCount & shopSeenBlessingCounts default cleanly (v2 backwards-compatible)
+      // Missing v3/v2 optional fields default cleanly (backwards-compatible)
       final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
         ..remove('sevenTransgressionCount')
-        ..remove('shopSeenBlessingCounts');
+        ..remove('shopSeenBlessingCounts')
+        ..remove('carrotPoints')
+        ..remove('roundWinCount')
+        ..remove('bustCount')
+        ..remove('roundBonusCarrotPoints');
       final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
       expect(decodedLegacy.sevenTransgressionCount, 0);
       expect(decodedLegacy.shopSeenBlessingCounts, isEmpty);
+      expect(decodedLegacy.carrotPoints, 0);
+      expect(decodedLegacy.roundWinCount, 0);
+      expect(decodedLegacy.bustCount, 0);
+      expect(decodedLegacy.roundBonusCarrotPoints, 0);
 
       // Empty shopSeenBlessingCounts is omitted from wire JSON
       expect(
@@ -358,6 +407,11 @@ void main() {
           blessings: const [],
           stepDecision: StepDecision.draw,
           sevenTransgressionCount: 1,
+          bestRoundPoints: 21,
+          carrotPoints: 10,
+          roundWinCount: 2,
+          bustCount: 0,
+          roundBonusCarrotPoints: 1,
           shopState: const ShopState(
             slots: [
               ShopSlot(
@@ -409,6 +463,11 @@ void main() {
           blessings: const [],
           stepDecision: StepDecision.stand,
           sevenTransgressionCount: 2,
+          bestRoundPoints: 19,
+          carrotPoints: 7,
+          roundWinCount: 1,
+          bustCount: 2,
+          roundBonusCarrotPoints: 1,
           shopState: const ShopState(
             slots: [
               ShopSlot(
@@ -502,9 +561,19 @@ void main() {
       expect(opp.lockedShopSlots, isEmpty);
       expect(opp.pendingInteractions, isEmpty);
 
-      // 4. sevenTransgressionCount is public round state preserved for both self & opponent
+      // 4. Public round & points standings state is preserved verbatim for both self & opponent
       expect(self.sevenTransgressionCount, 1);
       expect(opp.sevenTransgressionCount, 2);
+      expect(self.carrotPoints, 10);
+      expect(self.roundWinCount, 2);
+      expect(self.bustCount, 0);
+      expect(self.bestRoundPoints, 21);
+      expect(self.roundBonusCarrotPoints, 1);
+      expect(opp.carrotPoints, 7);
+      expect(opp.roundWinCount, 1);
+      expect(opp.bustCount, 2);
+      expect(opp.bestRoundPoints, 19);
+      expect(opp.roundBonusCarrotPoints, 1);
       expect(self.drawPileProjected, isTrue);
       expect(opp.drawPileProjected, isTrue);
 

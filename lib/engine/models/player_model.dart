@@ -97,6 +97,10 @@ class PlayerState {
     this.eliminated = false,
     this.eliminatedRound,
     this.bestRoundPoints,
+    this.carrotPoints = 0,
+    this.roundWinCount = 0,
+    this.bustCount = 0,
+    this.roundBonusCarrotPoints = 0,
     this.shopState,
     this.lockedShopSlots = const [],
     this.shopSeenBlessingCounts = const {},
@@ -157,6 +161,18 @@ class PlayerState {
 
   /// Highest non-busted settled final points achieved by this player during the match.
   final int? bestRoundPoints;
+
+  /// Cumulative carrot points in [MatchFormat.points] mode (starts at 0, uncapped).
+  final int carrotPoints;
+
+  /// Number of rounds where this player finished rank 1 (including ties, non-busted).
+  final int roundWinCount;
+
+  /// Number of rounds where this player ended settled as busted.
+  final int bustCount;
+
+  /// Carrot points gained via healing blessings during the current round (reset each round).
+  final int roundBonusCarrotPoints;
 
   final ShopState? shopState;
   final List<ShopSlot> lockedShopSlots;
@@ -228,6 +244,10 @@ class PlayerState {
     bool? eliminated,
     int? eliminatedRound,
     int? bestRoundPoints,
+    int? carrotPoints,
+    int? roundWinCount,
+    int? bustCount,
+    int? roundBonusCarrotPoints,
     ShopState? shopState,
     bool clearShopState = false,
     List<ShopSlot>? lockedShopSlots,
@@ -271,6 +291,11 @@ class PlayerState {
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,
+      carrotPoints: carrotPoints ?? this.carrotPoints,
+      roundWinCount: roundWinCount ?? this.roundWinCount,
+      bustCount: bustCount ?? this.bustCount,
+      roundBonusCarrotPoints:
+          roundBonusCarrotPoints ?? this.roundBonusCarrotPoints,
       shopState: clearShopState ? null : (shopState ?? this.shopState),
       lockedShopSlots: lockedShopSlots ?? this.lockedShopSlots,
       shopSeenBlessingCounts:

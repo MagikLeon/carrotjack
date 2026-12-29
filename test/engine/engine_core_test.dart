@@ -671,6 +671,182 @@ void main() {
       expect(defaultRules.animationSpeed, AnimationSpeed.normal);
       expect(defaultRules.archetypeBoostPreset, ArchetypeBoostPreset.standard);
       expect(defaultRules.cardPoolMode, CardPoolMode.classic);
+      expect(defaultRules.matchFormat, MatchFormat.survival);
+    });
+
+    test('MatchFormat config, points helpers, and JSON codecs round-trip with safe legacy defaults', () {
+      // 1. MatchFormat metadata & MatchRulesConfig serialization / fallback
+      expect(MatchFormat.survival.shortLabel, '淘汰');
+      expect(MatchFormat.survival.label, '生存淘汰');
+      expect(MatchFormat.points.shortLabel, '积分');
+      expect(MatchFormat.points.label, '定轮积分');
+
+      const pointsRules = MatchRulesConfig(
+        cardPoolMode: CardPoolMode.reverie,
+        matchFormat: MatchFormat.points,
+      );
+      final copiedRules = pointsRules.copyWith(
+        matchFormat: MatchFormat.survival,
+      );
+      expect(copiedRules.matchFormat, MatchFormat.survival);
+      expect(copiedRules.cardPoolMode, CardPoolMode.reverie);
+
+      final rulesJson = pointsRules.toJson();
+      expect(rulesJson['matchFormat'], 'points');
+      final decodedRules = MatchRulesConfig.fromJson(rulesJson);
+      expect(decodedRules.matchFormat, MatchFormat.points);
+      expect(decodedRules.cardPoolMode, CardPoolMode.reverie);
+
+      // Missing or unknown matchFormat safely falls back to MatchFormat.survival
+      expect(
+        MatchRulesConfig.fromJson(const {}).matchFormat,
+        MatchFormat.survival,
+      );
+      expect(
+        MatchRulesConfig.fromJson(const {'matchFormat': 'unknown_mode'})
+            .matchFormat,
+        MatchFormat.survival,
+      );
+
+      // 2. GameBalanceConfig points helpers
+      final pointsConfig = pointsRules.toGameBalanceConfig();
+      expect(pointsConfig.matchFormat, MatchFormat.points);
+      expect(pointsConfig.isPointsFormat, isTrue);
+      expect(pointsConfig.pointsMatchTotalRounds, 8);
+      expect(pointsConfig.pointsByRank, const [4, 2, 1, 0]);
+      expect(pointsConfig.pointsDoubleStartRound, 7);
+      expect(pointsConfig.pointsHealMaxCarrotPerTrigger, 1);
+      expect(pointsConfig.pointsHealOverflowGoldPerUnit, 3);
+
+      expect(pointsConfig.isFinalDoubleRound(6), isFalse);
+      expect(pointsConfig.isFinalDoubleRound(7), isTrue);
+      expect(pointsConfig.isFinalDoubleRound(8), isTrue);
+      expect(pointsConfig.pointsMultiplierForRound(6), 1);
+      expect(pointsConfig.pointsMultiplierForRound(7), 2);
+      expect(pointsConfig.pointsMultiplierForRound(8), 2);
+
+      // Normal rounds 1..6: +4 / +2 / +1 / 0; busted always 0; out-of-bounds 0
+      expect(pointsConfig.pointsForRank(1, busted: false, roundNumber: 1), 4);
+      expect(pointsConfig.pointsForRank(2, busted: false, roundNumber: 6), 2);
+      expect(pointsConfig.pointsForRank(3, busted: false, roundNumber: 3), 1);
+      expect(pointsConfig.pointsForRank(4, busted: false, roundNumber: 4), 0);
+      expect(pointsConfig.pointsForRank(0, busted: false, roundNumber: 1), 0);
+      expect(pointsConfig.pointsForRank(5, busted: false, roundNumber: 1), 0);
+      expect(pointsConfig.pointsForRank(1, busted: true, roundNumber: 1), 0);
+      expect(pointsConfig.pointsForRank(2, busted: true, roundNumber: 7), 0);
+
+      // Final double rounds 7..8: +8 / +4 / +2 / 0; busted still 0
+      expect(pointsConfig.pointsForRank(1, busted: false, roundNumber: 7), 8);
+      expect(pointsConfig.pointsForRank(2, busted: false, roundNumber: 7), 4);
+      expect(pointsConfig.pointsForRank(3, busted: false, roundNumber: 8), 2);
+      expect(pointsConfig.pointsForRank(4, busted: false, roundNumber: 8), 0);
+      expect(pointsConfig.pointsForRank(1, busted: true, roundNumber: 8), 0);
+
+      // Survival mode does not double
+      expect(GameBalanceConfig.standard.isPointsFormat, isFalse);
+      expect(GameBalanceConfig.standard.isFinalDoubleRound(7), isFalse);
+      expect(GameBalanceConfig.standard.pointsMultiplierForRound(8), 1);
+
+      // 3. EngineJson.configToJson / configFromJson round-trip & legacy fallback
+      const customPointsConfig = GameBalanceConfig(
+        matchFormat: MatchFormat.points,
+        pointsMatchTotalRounds: 10,
+        pointsByRank: [5, 3, 1, 0],
+        pointsDoubleStartRound: 9,
+        pointsHealMaxCarrotPerTrigger: 2,
+        pointsHealOverflowGoldPerUnit: 4,
+      );
+      final decodedConfig = EngineJson.configFromJson(
+        EngineJson.configToJson(customPointsConfig),
+      );
+      expect(decodedConfig.matchFormat, MatchFormat.points);
+      expect(decodedConfig.pointsMatchTotalRounds, 10);
+      expect(decodedConfig.pointsByRank, const [5, 3, 1, 0]);
+      expect(decodedConfig.pointsDoubleStartRound, 9);
+      expect(decodedConfig.pointsHealMaxCarrotPerTrigger, 2);
+      expect(decodedConfig.pointsHealOverflowGoldPerUnit, 4);
+
+      final legacyConfig = EngineJson.configFromJson(const {});
+      expect(legacyConfig.matchFormat, MatchFormat.survival);
+      expect(legacyConfig.pointsMatchTotalRounds, 8);
+      expect(legacyConfig.pointsByRank, const [4, 2, 1, 0]);
+      expect(legacyConfig.pointsDoubleStartRound, 7);
+      expect(legacyConfig.pointsHealMaxCarrotPerTrigger, 1);
+      expect(legacyConfig.pointsHealOverflowGoldPerUnit, 3);
+
+      // 4. PlayerState & PlayerRoundResult new points fields round-trip & legacy fallback
+      const pointsPlayer = PlayerState(
+        id: 'p_pts',
+        name: '积分测试',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 5,
+        permanentDeck: [],
+        blessings: [],
+        bestRoundPoints: 21,
+        carrotPoints: 14,
+        roundWinCount: 3,
+        bustCount: 1,
+        roundBonusCarrotPoints: 1,
+      );
+      final playerJson = EngineJson.playerToJson(pointsPlayer);
+      final decodedPlayer = EngineJson.playerFromJson(playerJson);
+      expect(decodedPlayer.carrotPoints, 14);
+      expect(decodedPlayer.roundWinCount, 3);
+      expect(decodedPlayer.bustCount, 1);
+      expect(decodedPlayer.roundBonusCarrotPoints, 1);
+      expect(decodedPlayer.bestRoundPoints, 21);
+
+      final legacyPlayerJson = Map<String, dynamic>.from(playerJson)
+        ..remove('carrotPoints')
+        ..remove('roundWinCount')
+        ..remove('bustCount')
+        ..remove('roundBonusCarrotPoints');
+      final decodedLegacyPlayer = EngineJson.playerFromJson(legacyPlayerJson);
+      expect(decodedLegacyPlayer.carrotPoints, 0);
+      expect(decodedLegacyPlayer.roundWinCount, 0);
+      expect(decodedLegacyPlayer.bustCount, 0);
+      expect(decodedLegacyPlayer.roundBonusCarrotPoints, 0);
+
+      const roundResult = PlayerRoundResult(
+        playerId: 'p_pts',
+        playerName: '积分测试',
+        rank: 1,
+        busted: false,
+        basePoints: 21,
+        extraPoints: 0,
+        finalPoints: 21,
+        pointLimit: 21,
+        hpDelta: 0,
+        goldDelta: 6,
+        hpAfter: 10,
+        pointsDelta: 5,
+        rankPointsDelta: 4,
+        bonusPointsDelta: 1,
+        pointsAfter: 14,
+        handSnapshot: [],
+        notes: ['名次+4', '祝福+1'],
+      );
+      final resultJson = EngineJson.playerRoundResultToJson(roundResult);
+      final decodedResult = EngineJson.playerRoundResultFromJson(resultJson);
+      expect(decodedResult.pointsDelta, 5);
+      expect(decodedResult.rankPointsDelta, 4);
+      expect(decodedResult.bonusPointsDelta, 1);
+      expect(decodedResult.pointsAfter, 14);
+
+      final legacyResultJson = Map<String, dynamic>.from(resultJson)
+        ..remove('pointsDelta')
+        ..remove('rankPointsDelta')
+        ..remove('bonusPointsDelta')
+        ..remove('pointsAfter');
+      final decodedLegacyResult = EngineJson.playerRoundResultFromJson(
+        legacyResultJson,
+      );
+      expect(decodedLegacyResult.pointsDelta, 0);
+      expect(decodedLegacyResult.rankPointsDelta, 0);
+      expect(decodedLegacyResult.bonusPointsDelta, 0);
+      expect(decodedLegacyResult.pointsAfter, 0);
     });
 
     test('Classic mode shop has zero expanded leaks across normal, extra, and locked slots', () {

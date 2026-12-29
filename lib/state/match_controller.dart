@@ -42,6 +42,7 @@ class AppSettings {
   ArchetypeBoostPreset get archetypeBoostPreset =>
       matchRules.archetypeBoostPreset;
   CardPoolMode get cardPoolMode => matchRules.cardPoolMode;
+  MatchFormat get matchFormat => matchRules.matchFormat;
 
   AppSettings copyWith({
     MatchRulesConfig? matchRules,
@@ -152,6 +153,14 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   void setCardPoolMode(CardPoolMode mode) {
     _update(
       state.copyWith(matchRules: state.matchRules.copyWith(cardPoolMode: mode)),
+    );
+  }
+
+  void setMatchFormat(MatchFormat format) {
+    _update(
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(matchFormat: format),
+      ),
     );
   }
 

@@ -96,6 +96,30 @@ enum CardPoolMode {
   final String description;
 }
 
+/// Match scoring/progression format (orthogonal to [CardPoolMode]).
+enum MatchFormat {
+  survival(
+    shortLabel: '淘汰',
+    label: '生存淘汰',
+    description: '10 萝卜点起局，轮末扣点归零淘汰，活到最后获胜',
+  ),
+  points(
+    shortLabel: '积分',
+    label: '定轮积分',
+    description: '固定 8 轮不淘汰，名次积分 +4/+2/+1/0，第 7–8 轮积分 ×2',
+  );
+
+  const MatchFormat({
+    required this.shortLabel,
+    required this.label,
+    required this.description,
+  });
+
+  final String shortLabel;
+  final String label;
+  final String description;
+}
+
 /// Shared match-level ruleset used by both single-player settings and
 /// multiplayer rooms (`RoomConfig` is a direct alias of this class).
 ///
@@ -108,6 +132,7 @@ class MatchRulesConfig {
     this.animationSpeed = AnimationSpeed.normal,
     this.archetypeBoostPreset = ArchetypeBoostPreset.standard,
     this.cardPoolMode = CardPoolMode.classic,
+    this.matchFormat = MatchFormat.survival,
   });
 
   /// Default ruleset for offline single-player matches (unlimited turn timers).
@@ -120,6 +145,7 @@ class MatchRulesConfig {
   final AnimationSpeed animationSpeed;
   final ArchetypeBoostPreset archetypeBoostPreset;
   final CardPoolMode cardPoolMode;
+  final MatchFormat matchFormat;
 
   MatchRulesConfig copyWith({
     AiDifficulty? aiDifficulty,
@@ -127,6 +153,7 @@ class MatchRulesConfig {
     AnimationSpeed? animationSpeed,
     ArchetypeBoostPreset? archetypeBoostPreset,
     CardPoolMode? cardPoolMode,
+    MatchFormat? matchFormat,
   }) {
     return MatchRulesConfig(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
@@ -134,6 +161,7 @@ class MatchRulesConfig {
       animationSpeed: animationSpeed ?? this.animationSpeed,
       archetypeBoostPreset: archetypeBoostPreset ?? this.archetypeBoostPreset,
       cardPoolMode: cardPoolMode ?? this.cardPoolMode,
+      matchFormat: matchFormat ?? this.matchFormat,
     );
   }
 
@@ -144,6 +172,7 @@ class MatchRulesConfig {
       ownedArchetypeWeightMultiplier: archetypeBoostPreset.weightMultiplier,
       ownedArchetypeStackBonus: archetypeBoostPreset.stackBonus,
       cardPoolMode: cardPoolMode,
+      matchFormat: matchFormat,
     );
   }
 
@@ -153,6 +182,7 @@ class MatchRulesConfig {
     'animationSpeed': animationSpeed.name,
     'archetypeBoostPreset': archetypeBoostPreset.name,
     'cardPoolMode': cardPoolMode.name,
+    'matchFormat': matchFormat.name,
   };
 
   static MatchRulesConfig fromJson(Map<String, dynamic> m) {
@@ -161,6 +191,7 @@ class MatchRulesConfig {
     final speedName = m['animationSpeed'] as String?;
     final boostName = m['archetypeBoostPreset'] as String?;
     final poolName = m['cardPoolMode'] as String?;
+    final formatName = m['matchFormat'] as String?;
     return MatchRulesConfig(
       aiDifficulty: AiDifficulty.values.firstWhere(
         (v) => v.name == diffName,
@@ -181,6 +212,10 @@ class MatchRulesConfig {
       cardPoolMode: CardPoolMode.values.firstWhere(
         (v) => v.name == poolName,
         orElse: () => CardPoolMode.classic,
+      ),
+      matchFormat: MatchFormat.values.firstWhere(
+        (v) => v.name == formatName,
+        orElse: () => MatchFormat.survival,
       ),
     );
   }
@@ -212,6 +247,12 @@ class GameBalanceConfig {
     this.ownedArchetypeStackBonus = 0.5,
     this.archetypeBoostExclusions = const {BlessingArchetype.utility},
     this.cardPoolMode = CardPoolMode.classic,
+    this.matchFormat = MatchFormat.survival,
+    this.pointsMatchTotalRounds = 8,
+    this.pointsByRank = const [4, 2, 1, 0],
+    this.pointsDoubleStartRound = 7,
+    this.pointsHealMaxCarrotPerTrigger = 1,
+    this.pointsHealOverflowGoldPerUnit = 3,
     this.awakeningExtraWeightMultiplier = 2.0,
     this.goldByRank = const [6, 5, 4, 4],
     this.bustedGold = 3,
@@ -267,6 +308,24 @@ class GameBalanceConfig {
   /// Active blessing card pool mode (classic 55 official vs reverie expanded).
   final CardPoolMode cardPoolMode;
 
+  /// Active match format (survival elimination vs fixed-round points race).
+  final MatchFormat matchFormat;
+
+  /// Total rounds in [MatchFormat.points] mode (fixed 8 rounds, no elimination).
+  final int pointsMatchTotalRounds;
+
+  /// Base carrot points awarded by 1-based rank in [MatchFormat.points] mode.
+  final List<int> pointsByRank;
+
+  /// First 1-based round in [MatchFormat.points] mode where rank points are ×2.
+  final int pointsDoubleStartRound;
+
+  /// Max carrot points converted per heal trigger in [MatchFormat.points] mode.
+  final int pointsHealMaxCarrotPerTrigger;
+
+  /// Gold converted per overflow heal unit in [MatchFormat.points] mode.
+  final int pointsHealOverflowGoldPerUnit;
+
   /// Relative sampling weight for archetype-awakening extra blessings when
   /// eligible (generic extra blessings have baseline weight 1.0).
   final double awakeningExtraWeightMultiplier;
@@ -286,6 +345,23 @@ class GameBalanceConfig {
 
   /// Per-phase soft countdown preset used in multiplayer rooms.
   final TurnTimerPreset timerPreset;
+
+  bool get isPointsFormat => matchFormat == MatchFormat.points;
+
+  bool isFinalDoubleRound(int roundNumber) =>
+      isPointsFormat && roundNumber >= pointsDoubleStartRound;
+
+  int pointsMultiplierForRound(int roundNumber) =>
+      isFinalDoubleRound(roundNumber) ? 2 : 1;
+
+  /// Carrot points awarded for a given 1-based [rank] in [roundNumber].
+  /// Busted seats always receive `0` regardless of tie rank.
+  int pointsForRank(int rank, {required bool busted, int roundNumber = 1}) {
+    if (busted) return 0;
+    final idx = rank - 1;
+    if (idx < 0 || idx >= pointsByRank.length) return 0;
+    return pointsByRank[idx] * pointsMultiplierForRound(roundNumber);
+  }
 
   /// Official round HP deduction for non-1st-place players:
   /// Round 1: -1, Round 2-3: -2, Round 4+: -3.
