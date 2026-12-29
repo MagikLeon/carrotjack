@@ -228,9 +228,30 @@ void main() {
         ],
       );
 
+      final sampleLoot = const ShopPackLoot(
+        id: 'loot_42',
+        packType: CardPackType.large,
+        cards: [
+          PlayingCard(id: 'l_1', suit: CardSuit.heart, rank: CardRank.eight),
+          PlayingCard(
+            id: 'l_2',
+            suit: CardSuit.spade,
+            rank: CardRank.nine,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(id: 'l_3', suit: CardSuit.club, rank: CardRank.ten),
+        ],
+        doubledByKuoJun: true,
+      );
       final richPlayers = [...engine.state.players];
+      richPlayers[0] = richPlayers[0].copyWith(
+        freeAllPackUsedThisShop: true,
+        shopState: richPlayers[0].shopState?.copyWith(lastPackLoot: sampleLoot),
+      );
       richPlayers[1] = richPlayers[1].copyWith(
         sevenTransgressionCount: 2,
+        colossusOverstepTriggeredThisRound: true,
+        freeAllPackUsedThisShop: true,
         carrotPoints: 12,
         roundWinCount: 2,
         bustCount: 1,
@@ -294,7 +315,20 @@ void main() {
       expect(restored.config.cardPoolMode, CardPoolMode.reverie);
       expect(restored.config.matchFormat, MatchFormat.points);
       expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
+      expect(restored.players[0].freeAllPackUsedThisShop, isTrue);
+      expect(restored.players[0].shopState?.lastPackLoot?.id, 'loot_42');
+      expect(
+        restored.players[0].shopState?.lastPackLoot?.packType,
+        CardPackType.large,
+      );
+      expect(restored.players[0].shopState?.lastPackLoot?.cards.length, 3);
+      expect(
+        restored.players[0].shopState?.lastPackLoot?.doubledByKuoJun,
+        isTrue,
+      );
       expect(restored.players[1].sevenTransgressionCount, 2);
+      expect(restored.players[1].colossusOverstepTriggeredThisRound, isTrue);
+      expect(restored.players[1].freeAllPackUsedThisShop, isTrue);
       expect(restored.players[1].carrotPoints, 12);
       expect(restored.players[1].roundWinCount, 2);
       expect(restored.players[1].bustCount, 1);
@@ -317,6 +351,8 @@ void main() {
       // Missing v3/v2 optional fields default cleanly (backwards-compatible)
       final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
         ..remove('sevenTransgressionCount')
+        ..remove('colossusOverstepTriggeredThisRound')
+        ..remove('freeAllPackUsedThisShop')
         ..remove('shopSeenBlessingCounts')
         ..remove('carrotPoints')
         ..remove('roundWinCount')
@@ -324,6 +360,8 @@ void main() {
         ..remove('roundBonusCarrotPoints');
       final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
       expect(decodedLegacy.sevenTransgressionCount, 0);
+      expect(decodedLegacy.colossusOverstepTriggeredThisRound, isFalse);
+      expect(decodedLegacy.freeAllPackUsedThisShop, isFalse);
       expect(decodedLegacy.shopSeenBlessingCounts, isEmpty);
       expect(decodedLegacy.carrotPoints, 0);
       expect(decodedLegacy.roundWinCount, 0);
@@ -407,13 +445,15 @@ void main() {
           blessings: const [],
           stepDecision: StepDecision.draw,
           sevenTransgressionCount: 1,
+          colossusOverstepTriggeredThisRound: true,
+          freeAllPackUsedThisShop: true,
           bestRoundPoints: 21,
           carrotPoints: 10,
           roundWinCount: 2,
           bustCount: 0,
           roundBonusCarrotPoints: 1,
-          shopState: const ShopState(
-            slots: [
+          shopState: ShopState(
+            slots: const [
               ShopSlot(
                 slotIndex: 0,
                 kind: ShopItemKind.blessing,
@@ -426,6 +466,12 @@ void main() {
             blessingDiscountActive: true,
             refreshesDone: 1,
             ready: false,
+            lastPackLoot: ShopPackLoot(
+              id: 'loot_self',
+              packType: CardPackType.heart,
+              cards: [enchantedTop, midCard, lowCard],
+              doubledByKuoJun: true,
+            ),
           ),
           lockedShopSlots: const [
             ShopSlot(
@@ -463,13 +509,15 @@ void main() {
           blessings: const [],
           stepDecision: StepDecision.stand,
           sevenTransgressionCount: 2,
+          colossusOverstepTriggeredThisRound: true,
+          freeAllPackUsedThisShop: true,
           bestRoundPoints: 19,
           carrotPoints: 7,
           roundWinCount: 1,
           bustCount: 2,
           roundBonusCarrotPoints: 1,
-          shopState: const ShopState(
-            slots: [
+          shopState: ShopState(
+            slots: const [
               ShopSlot(
                 slotIndex: 0,
                 kind: ShopItemKind.cardPack,
@@ -481,6 +529,12 @@ void main() {
             blessingDiscountActive: false,
             refreshesDone: 2,
             ready: true,
+            lastPackLoot: ShopPackLoot(
+              id: 'loot_opp_secret',
+              packType: CardPackType.small,
+              cards: [lowCard, midCard, enchantedTop],
+              doubledByKuoJun: false,
+            ),
           ),
           lockedShopSlots: const [
             ShopSlot(
@@ -547,23 +601,31 @@ void main() {
       expect(opp.drawPile.first.id, 'c_low');
       expect(opp.visibleTopDrawEnchantment, CardEnchantment.gold);
 
-      // 2. Self keeps own real decision, shop slots, locked slots, and interactions
+      // 2. Self keeps own real decision, shop slots, lastPackLoot, freeAllPackUsedThisShop, locked slots, and interactions
       expect(self.stepDecision, StepDecision.draw);
+      expect(self.freeAllPackUsedThisShop, isTrue);
       expect(self.shopState?.slots.length, 1);
+      expect(self.shopState?.lastPackLoot?.id, 'loot_self');
+      expect(self.shopState?.lastPackLoot?.cards.length, 3);
+      expect(self.shopState?.lastPackLoot?.doubledByKuoJun, isTrue);
       expect(self.lockedShopSlots.length, 1);
       expect(self.pendingInteractions.length, 1);
 
-      // 3. Opponent's draw/stand is masked as lockedHidden; shop/locks/interactions stripped
+      // 3. Opponent's draw/stand is masked as lockedHidden; shop/loot/freeAllPackUsedThisShop/locks/interactions stripped
       expect(opp.stepDecision, StepDecision.lockedHidden);
+      expect(opp.freeAllPackUsedThisShop, isFalse);
       expect(opp.shopState?.ready, isTrue);
       expect(opp.shopState?.slots, isEmpty);
       expect(opp.shopState?.refreshesDone, 0);
+      expect(opp.shopState?.lastPackLoot, isNull);
       expect(opp.lockedShopSlots, isEmpty);
       expect(opp.pendingInteractions, isEmpty);
 
       // 4. Public round & points standings state is preserved verbatim for both self & opponent
       expect(self.sevenTransgressionCount, 1);
       expect(opp.sevenTransgressionCount, 2);
+      expect(self.colossusOverstepTriggeredThisRound, isTrue);
+      expect(opp.colossusOverstepTriggeredThisRound, isTrue);
       expect(self.carrotPoints, 10);
       expect(self.roundWinCount, 2);
       expect(self.bustCount, 0);

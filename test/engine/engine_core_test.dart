@@ -20,12 +20,12 @@ import 'package:carrotjack/engine/serialization/engine_json.dart';
 
 void main() {
   group('Catalog & ScoreCalculator', () {
-    test('Catalog contains 55 official + 2 expanded (57 total) blessings with pooled queries', () {
-      expect(BlessingCatalog.all.length, 57);
+    test('Catalog contains 55 official + 5 expanded (60 total) blessings with pooled queries', () {
+      expect(BlessingCatalog.all.length, 60);
       expect(BlessingCatalog.officialBlessings.length, 55);
-      expect(BlessingCatalog.expandedBlessings.length, 2);
+      expect(BlessingCatalog.expandedBlessings.length, 5);
       expect(BlessingCatalog.forMode(CardPoolMode.classic).length, 55);
-      expect(BlessingCatalog.forMode(CardPoolMode.reverie).length, 57);
+      expect(BlessingCatalog.forMode(CardPoolMode.reverie).length, 60);
 
       // Legacy getters default to official/classic (51 normal + 4 extra)
       expect(BlessingCatalog.normalBlessings.length, 51);
@@ -36,12 +36,12 @@ void main() {
       );
       expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.classic).length, 4);
 
-      // Reverie mode exposes 52 normal + 5 extra
+      // Reverie mode exposes 53 normal + 7 extra
       expect(
         BlessingCatalog.normalBlessingsFor(CardPoolMode.reverie).length,
-        52,
+        53,
       );
-      expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie).length, 5);
+      expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie).length, 7);
       expect(BlessingCatalog.extraBlessings.map((b) => b.id).toSet(), {
         BlessingId.caiJun,
         BlessingId.mingJie,
@@ -58,6 +58,8 @@ void main() {
           BlessingId.guZhuYiZhi,
           BlessingId.xiaoFeiZhuYi,
           BlessingId.qiDeJianYue,
+          BlessingId.juXiangYueJie,
+          BlessingId.wanHuaDieYing,
         },
       );
 
@@ -68,6 +70,12 @@ void main() {
       expect(gongMing.isAwakeningExtra, isFalse);
       expect(gongMing.archetype, BlessingArchetype.seven);
 
+      final zhengZhao = BlessingCatalog.byId(BlessingId.quanYuanZhengZhao);
+      expect(zhengZhao.isExpanded, isTrue);
+      expect(zhengZhao.isSlotlessExtra, isFalse);
+      expect(zhengZhao.isAwakeningExtra, isFalse);
+      expect(zhengZhao.archetype, BlessingArchetype.army);
+
       final jianYue = BlessingCatalog.byId(BlessingId.qiDeJianYue);
       expect(jianYue.isExpanded, isTrue);
       expect(jianYue.isSlotlessExtra, isTrue);
@@ -77,9 +85,30 @@ void main() {
       expect(jianYue.unlockMinCount, 2);
       expect(jianYue.mutuallyExclusiveWith, {BlessingId.caiJun});
 
+      final juXiang = BlessingCatalog.byId(BlessingId.juXiangYueJie);
+      expect(juXiang.isExpanded, isTrue);
+      expect(juXiang.isSlotlessExtra, isTrue);
+      expect(juXiang.isAwakeningExtra, isTrue);
+      expect(juXiang.archetype, BlessingArchetype.extra);
+      expect(juXiang.unlockArchetype, BlessingArchetype.heavyRisk);
+      expect(juXiang.unlockMinCount, 2);
+      expect(juXiang.mutuallyExclusiveWith, isEmpty);
+
+      final wanHua = BlessingCatalog.byId(BlessingId.wanHuaDieYing);
+      expect(wanHua.isExpanded, isTrue);
+      expect(wanHua.isSlotlessExtra, isTrue);
+      expect(wanHua.isAwakeningExtra, isTrue);
+      expect(wanHua.archetype, BlessingArchetype.extra);
+      expect(wanHua.unlockArchetype, BlessingArchetype.chromatic);
+      expect(wanHua.unlockMinCount, 2);
+      expect(wanHua.mutuallyExclusiveWith, {BlessingId.caiJun});
+
       final caiJun = BlessingCatalog.byId(BlessingId.caiJun);
       expect(caiJun.isExpanded, isFalse);
-      expect(caiJun.mutuallyExclusiveWith, {BlessingId.qiDeJianYue});
+      expect(caiJun.mutuallyExclusiveWith, {
+        BlessingId.qiDeJianYue,
+        BlessingId.wanHuaDieYing,
+      });
 
       // Suit (同花) & Chromatic (彩花) are cleanly split into 7 + 7 blessings
       final suitIds = BlessingCatalog.all
@@ -959,7 +988,7 @@ void main() {
       );
       final rng = Random(2028);
 
-      // 1. Normal pool in reverie mode can roll 7的共鸣
+      // 1. Normal pool in reverie mode can roll 7的共鸣 & 全员征召
       const emptyPlayer = PlayerState(
         id: 'human',
         name: 'Reverie',
@@ -971,6 +1000,7 @@ void main() {
         blessings: [],
       );
       int gongMingHits = 0;
+      int zhengZhaoHits = 0;
       for (int trial = 0; trial < 300; trial++) {
         final shop = ShopGenerator.generateShop(
           player: emptyPlayer,
@@ -981,8 +1011,14 @@ void main() {
         if (shop.slots.any((s) => s.blessingId == BlessingId.qiDeGongMing)) {
           gongMingHits++;
         }
+        if (shop.slots.any(
+          (s) => s.blessingId == BlessingId.quanYuanZhengZhao,
+        )) {
+          zhengZhaoHits++;
+        }
       }
       expect(gongMingHits, greaterThan(0));
+      expect(zhengZhaoHits, greaterThan(0));
 
       // 2. 4/4 normal cap with < 2 seven normal blessings NEVER rolls 7的僭越
       final oneSevenPlayer = emptyPlayer.copyWith(
@@ -1042,6 +1078,128 @@ void main() {
       final avgGenericCount = genericTotal / 4.0;
       expect(awakeningCount / trials, closeTo(2.0 / 6.0, 0.025));
       expect(awakeningCount / avgGenericCount, closeTo(2.0, 0.2));
+
+      // 4. 巨像越界 gates behind >=2 heavyRisk normals, weights ~2.0x, and has zero mutual exclusions
+      final oneHeavyPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.kuoJun),
+          OwnedBlessing(id: BlessingId.rongQiKuoZhang),
+        ],
+      );
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: oneHeavyPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shop.slots.any((s) => s.blessingId == BlessingId.juXiangYueJie),
+          isFalse,
+        );
+      }
+
+      final twoHeavyPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.duoCheng),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.kuoJun),
+        ],
+      );
+      int juXiangHits = 0;
+      for (int trial = 0; trial < trials; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: twoHeavyPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        if (shop.slots.any((s) => s.blessingId == BlessingId.juXiangYueJie)) {
+          juXiangHits++;
+        }
+      }
+      expect(juXiangHits / trials, closeTo(2.0 / 6.0, 0.025));
+
+      // 巨像越界 has no mutual exclusion (can roll even when owning both 裁军 and 命结)
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.juXiangYueJie, const [
+          BlessingId.caiJun,
+          BlessingId.mingJie,
+          BlessingId.qiDeJianYue,
+          BlessingId.wanHuaDieYing,
+        ]),
+        isFalse,
+      );
+      final heavyWithCaiJunAndMingJie = twoHeavyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.shiFuZhe),
+          OwnedBlessing(id: BlessingId.duoCheng),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.kuoJun),
+          OwnedBlessing(id: BlessingId.caiJun),
+          OwnedBlessing(id: BlessingId.mingJie),
+        ],
+      );
+      int juXiangCoexistHits = 0;
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: heavyWithCaiJunAndMingJie,
+          roundNumber: 5,
+          config: reverieConfig,
+          rng: rng,
+        );
+        if (shop.slots.any((s) => s.blessingId == BlessingId.juXiangYueJie)) {
+          juXiangCoexistHits++;
+        }
+      }
+      expect(juXiangCoexistHits, greaterThan(0));
+
+      // 5. 万花叠影 gates behind >=2 chromatic normals and weights ~2.0x
+      final oneChromaticPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huaCheYouXing),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.kuoJun),
+          OwnedBlessing(id: BlessingId.rongQiKuoZhang),
+        ],
+      );
+      for (int trial = 0; trial < 200; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: oneChromaticPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shop.slots.any((s) => s.blessingId == BlessingId.wanHuaDieYing),
+          isFalse,
+        );
+      }
+
+      final twoChromaticPlayer = emptyPlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.huaCheYouXing),
+          OwnedBlessing(id: BlessingId.feiSeZhiXing),
+          OwnedBlessing(id: BlessingId.zhongHun),
+          OwnedBlessing(id: BlessingId.kuoJun),
+        ],
+      );
+      int wanHuaHits = 0;
+      for (int trial = 0; trial < trials; trial++) {
+        final shop = ShopGenerator.generateShop(
+          player: twoChromaticPlayer,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        if (shop.slots.any((s) => s.blessingId == BlessingId.wanHuaDieYing)) {
+          wanHuaHits++;
+        }
+      }
+      expect(wanHuaHits / trials, closeTo(2.0 / 6.0, 0.025));
     });
 
     test('Bidirectional mutual exclusion guards shop rolling, cross-round locks, and _handleShopBuy', () {
@@ -1317,6 +1475,323 @@ void main() {
       expect(humanB.hasBlessing(BlessingId.caiJun), isFalse);
       expect(humanB.shopState!.blessingDiscountActive, isTrue);
       expect(humanB.shopState!.slots[0].purchased, isFalse);
+
+      // 6. 万花叠影 ↔ 裁军 bidirectional mutual exclusion (roll, locked-slot cleanup, _handleShopBuy)
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.wanHuaDieYing, const [
+          BlessingId.caiJun,
+        ]),
+        isTrue,
+      );
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.caiJun, const [
+          BlessingId.wanHuaDieYing,
+        ]),
+        isTrue,
+      );
+      expect(
+        ShopGenerator.hasMutualExclusion(BlessingId.wanHuaDieYing, const [
+          BlessingId.mingJie,
+          BlessingId.juXiangYueJie,
+        ]),
+        isFalse,
+      );
+
+      const baseFourWithChromatics = [
+        OwnedBlessing(id: BlessingId.huaCheYouXing),
+        OwnedBlessing(id: BlessingId.feiSeZhiXing),
+        OwnedBlessing(id: BlessingId.zhongHun),
+        OwnedBlessing(id: BlessingId.kuoJun),
+      ];
+      const chromaticWithCaiJun = PlayerState(
+        id: 'human',
+        name: 'ChromaticCaiJun',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          ...baseFourWithChromatics,
+          OwnedBlessing(id: BlessingId.caiJun),
+        ],
+      );
+      const chromaticWithWanHua = PlayerState(
+        id: 'human',
+        name: 'ChromaticWanHua',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 50,
+        permanentDeck: [],
+        blessings: [
+          ...baseFourWithChromatics,
+          OwnedBlessing(id: BlessingId.wanHuaDieYing),
+        ],
+      );
+
+      for (int trial = 0; trial < 200; trial++) {
+        final shopA = ShopGenerator.generateShop(
+          player: chromaticWithCaiJun,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shopA.slots.any((s) => s.blessingId == BlessingId.wanHuaDieYing),
+          isFalse,
+        );
+        final shopB = ShopGenerator.generateShop(
+          player: chromaticWithWanHua,
+          roundNumber: 4,
+          config: reverieConfig,
+          rng: rng,
+        );
+        expect(
+          shopB.slots.any((s) => s.blessingId == BlessingId.caiJun),
+          isFalse,
+        );
+      }
+
+      const lockedWanHua = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.blessing,
+        basePrice: 10,
+        purchased: false,
+        locked: true,
+        blessingId: BlessingId.wanHuaDieYing,
+        isExtraBlessing: true,
+      );
+      final dropWanHua = ShopGenerator.generateShop(
+        player: chromaticWithCaiJun,
+        roundNumber: 5,
+        config: reverieConfig,
+        rng: rng,
+        lockedSlots: const [lockedWanHua],
+      );
+      expect(
+        dropWanHua.slots.any((s) => s.blessingId == BlessingId.wanHuaDieYing),
+        isFalse,
+      );
+      expect(dropWanHua.slots.any((s) => s.locked), isFalse);
+
+      final dropCaiJunForWanHua = ShopGenerator.generateShop(
+        player: chromaticWithWanHua,
+        roundNumber: 5,
+        config: reverieConfig,
+        rng: rng,
+        lockedSlots: const [lockedCaiJun],
+      );
+      expect(
+        dropCaiJunForWanHua.slots.any((s) => s.blessingId == BlessingId.caiJun),
+        isFalse,
+      );
+      expect(dropCaiJunForWanHua.slots.any((s) => s.locked), isFalse);
+
+      final engineWanHuaBlocked = GameEngine.fromState(
+        buildShopState(
+          human: chromaticWithCaiJun.copyWith(gold: 20),
+          slot0: const ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.wanHuaDieYing,
+            isExtraBlessing: true,
+          ),
+        ),
+        seed: 3,
+      );
+      final afterWanHuaBlocked = engineWanHuaBlocked.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(afterWanHuaBlocked.playerById('human').gold, 20);
+      expect(
+        afterWanHuaBlocked
+            .playerById('human')
+            .hasBlessing(BlessingId.wanHuaDieYing),
+        isFalse,
+      );
+      expect(
+        afterWanHuaBlocked.playerById('human').shopState!.slots[0].purchased,
+        isFalse,
+      );
+
+      final engineCaiJunBlocked = GameEngine.fromState(
+        buildShopState(
+          human: chromaticWithWanHua.copyWith(gold: 20),
+          slot0: const ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: BlessingId.caiJun,
+            isExtraBlessing: true,
+          ),
+        ),
+        seed: 4,
+      );
+      final afterCaiJunBlocked = engineCaiJunBlocked.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      expect(afterCaiJunBlocked.playerById('human').gold, 20);
+      expect(
+        afterCaiJunBlocked.playerById('human').hasBlessing(BlessingId.caiJun),
+        isFalse,
+      );
+      expect(
+        afterCaiJunBlocked.playerById('human').shopState!.slots[0].purchased,
+        isFalse,
+      );
+    });
+
+    test('ShopSlot freeCardPackActive pricing, ShopPackLoot, and new PlayerState/ShopState fields round-trip JSON', () {
+      const cardPackSlot = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.cardPack,
+        basePrice: 1,
+        purchased: false,
+        cardPackType: CardPackType.large,
+      );
+      const changePackSlot = ShopSlot(
+        slotIndex: 1,
+        kind: ShopItemKind.changePack,
+        basePrice: 2,
+        purchased: false,
+        changePackType: ChangePackType.random,
+      );
+      const normalBlessingSlot = ShopSlot(
+        slotIndex: 2,
+        kind: ShopItemKind.blessing,
+        basePrice: 6,
+        purchased: false,
+        blessingId: BlessingId.quanYuanZhengZhao,
+      );
+
+      expect(
+        cardPackSlot.effectivePrice(
+          blessingDiscountActive: false,
+          normalDiscount: 3,
+          extraDiscount: 6,
+        ),
+        1,
+      );
+      expect(
+        cardPackSlot.effectivePrice(
+          blessingDiscountActive: false,
+          normalDiscount: 3,
+          extraDiscount: 6,
+          freeCardPackActive: true,
+        ),
+        0,
+      );
+      // ChangePack and Blessing slots ignore freeCardPackActive
+      expect(
+        changePackSlot.effectivePrice(
+          blessingDiscountActive: true,
+          normalDiscount: 3,
+          extraDiscount: 6,
+          freeCardPackActive: true,
+        ),
+        2,
+      );
+      expect(
+        normalBlessingSlot.effectivePrice(
+          blessingDiscountActive: true,
+          normalDiscount: 3,
+          extraDiscount: 6,
+          freeCardPackActive: true,
+        ),
+        3,
+      );
+
+      const loot = ShopPackLoot(
+        id: 'loot_1',
+        packType: CardPackType.enchanted,
+        cards: [
+          PlayingCard(
+            id: 'c_1',
+            suit: CardSuit.heart,
+            rank: CardRank.ten,
+            enchantment: CardEnchantment.multicolor,
+          ),
+          PlayingCard(
+            id: 'c_2',
+            suit: CardSuit.spade,
+            rank: CardRank.eight,
+            enchantment: CardEnchantment.retrospect,
+          ),
+          PlayingCard(
+            id: 'c_3',
+            suit: CardSuit.club,
+            rank: CardRank.ace,
+            enchantment: CardEnchantment.gold,
+          ),
+        ],
+        doubledByKuoJun: true,
+      );
+      const shopWithLoot = ShopState(
+        slots: [cardPackSlot, changePackSlot],
+        blessingDiscountActive: false,
+        refreshesDone: 1,
+        ready: false,
+        lastPackLoot: loot,
+      );
+      expect(shopWithLoot.lastPackLoot?.id, 'loot_1');
+      expect(
+        shopWithLoot.copyWith(clearLastPackLoot: true).lastPackLoot,
+        isNull,
+      );
+
+      final shopDecoded = EngineJson.shopStateFromJson(
+        EngineJson.shopStateToJson(shopWithLoot),
+      );
+      expect(shopDecoded.lastPackLoot, isNotNull);
+      expect(shopDecoded.lastPackLoot!.id, 'loot_1');
+      expect(shopDecoded.lastPackLoot!.packType, CardPackType.enchanted);
+      expect(shopDecoded.lastPackLoot!.doubledByKuoJun, isTrue);
+      expect(shopDecoded.lastPackLoot!.cards.length, 3);
+      expect(
+        shopDecoded.lastPackLoot!.cards[0].enchantment,
+        CardEnchantment.multicolor,
+      );
+
+      final legacyShopJson = EngineJson.shopStateToJson(shopWithLoot)
+        ..remove('lastPackLoot');
+      expect(EngineJson.shopStateFromJson(legacyShopJson).lastPackLoot, isNull);
+
+      final player = PlayerState(
+        id: 'p_p2',
+        name: '狂想二期',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 5,
+        permanentDeck: const [],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+          OwnedBlessing(id: BlessingId.juXiangYueJie),
+          OwnedBlessing(id: BlessingId.wanHuaDieYing),
+        ],
+        colossusOverstepTriggeredThisRound: true,
+        freeAllPackUsedThisShop: true,
+        shopState: shopWithLoot,
+      );
+      final playerJson = EngineJson.playerToJson(player);
+      final decodedPlayer = EngineJson.playerFromJson(playerJson);
+      expect(decodedPlayer.colossusOverstepTriggeredThisRound, isTrue);
+      expect(decodedPlayer.freeAllPackUsedThisShop, isTrue);
+      expect(decodedPlayer.shopState?.lastPackLoot?.id, 'loot_1');
+      expect(decodedPlayer.hasBlessing(BlessingId.quanYuanZhengZhao), isTrue);
+      expect(decodedPlayer.hasBlessing(BlessingId.juXiangYueJie), isTrue);
+      expect(decodedPlayer.hasBlessing(BlessingId.wanHuaDieYing), isTrue);
+
+      final legacyPlayerJson = Map<String, dynamic>.from(playerJson)
+        ..remove('colossusOverstepTriggeredThisRound')
+        ..remove('freeAllPackUsedThisShop');
+      final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
+      expect(decodedLegacy.colossusOverstepTriggeredThisRound, isFalse);
+      expect(decodedLegacy.freeAllPackUsedThisShop, isFalse);
     });
 
     test('Manual shop refresh excludes prior unlocked normal blessings and safely falls back when candidates run out', () {

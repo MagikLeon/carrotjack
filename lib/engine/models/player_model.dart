@@ -94,6 +94,8 @@ class PlayerState {
     this.qiDeWanGeUsedThisRound = false,
     this.mingJieUsedThisRound = false,
     this.sevenTransgressionCount = 0,
+    this.colossusOverstepTriggeredThisRound = false,
+    this.freeAllPackUsedThisShop = false,
     this.eliminated = false,
     this.eliminatedRound,
     this.bestRoundPoints,
@@ -155,6 +157,12 @@ class PlayerState {
 
   /// Number of 《7的僭越》 triggers this round (resets each round, max 2).
   final int sevenTransgressionCount;
+
+  /// Whether 《巨像越界》 prevented a bust and forced stand this round (resets each round).
+  final bool colossusOverstepTriggeredThisRound;
+
+  /// Whether 《全员征召》 consumed its free 3-card-take pack in the current shop (resets on shop entry & new round).
+  final bool freeAllPackUsedThisShop;
 
   final bool eliminated;
   final int? eliminatedRound;
@@ -241,6 +249,8 @@ class PlayerState {
     bool? qiDeWanGeUsedThisRound,
     bool? mingJieUsedThisRound,
     int? sevenTransgressionCount,
+    bool? colossusOverstepTriggeredThisRound,
+    bool? freeAllPackUsedThisShop,
     bool? eliminated,
     int? eliminatedRound,
     int? bestRoundPoints,
@@ -288,6 +298,11 @@ class PlayerState {
       mingJieUsedThisRound: mingJieUsedThisRound ?? this.mingJieUsedThisRound,
       sevenTransgressionCount:
           sevenTransgressionCount ?? this.sevenTransgressionCount,
+      colossusOverstepTriggeredThisRound:
+          colossusOverstepTriggeredThisRound ??
+          this.colossusOverstepTriggeredThisRound,
+      freeAllPackUsedThisShop:
+          freeAllPackUsedThisShop ?? this.freeAllPackUsedThisShop,
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,

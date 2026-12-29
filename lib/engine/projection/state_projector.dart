@@ -11,15 +11,18 @@ import '../models/shop_model.dart';
 ///    composition without ever learning real draw order.
 /// 2. Non-viewer seats never receive hidden [StepDecision] values (`draw`/`stand`
 ///    are mapped to [StepDecision.lockedHidden] during [GamePhase.stepDecision]).
-/// 3. Non-viewer seats never receive shop slot contents, locked slots, or
+/// 3. Non-viewer seats never receive shop slot contents, locked slots,
+///    [ShopState.lastPackLoot], [PlayerState.freeAllPackUsedThisShop], or
 ///    [PendingInteraction] candidates (e.g. 入伍检查 top-3, 回溯, pack choices).
 /// 4. Public round & standings state — including
-///    [PlayerState.sevenTransgressionCount], [PlayerState.carrotPoints],
+///    [PlayerState.sevenTransgressionCount],
+///    [PlayerState.colossusOverstepTriggeredThisRound],
+///    [PlayerState.carrotPoints],
 ///    [PlayerState.roundWinCount], [PlayerState.bustCount],
 ///    [PlayerState.bestRoundPoints], and [PlayerState.roundBonusCarrotPoints] —
 ///    is preserved verbatim for all viewers so opponent clients evaluate visible
-///    hands (e.g. 4–5 sevens locked at 21) and points leaderboards consistently
-///    with the server.
+///    hands (e.g. 4–5 sevens locked at 21, or colossus overstep forced stand)
+///    and points leaderboards consistently with the server.
 /// 5. [PlayerState.shopSeenBlessingCounts] is internal anti-repeat sampling
 ///    state and is always cleared on projected snapshots for every seat.
 abstract final class StateProjector {
@@ -90,6 +93,7 @@ abstract final class StateProjector {
       clearTopDrawEnchantment: topEnch == null,
       drawPileProjected: true,
       stepDecision: projectedDecision,
+      freeAllPackUsedThisShop: false,
       shopState: projectedShop,
       clearShopState: projectedShop == null,
       lockedShopSlots: const [],

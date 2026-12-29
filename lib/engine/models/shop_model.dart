@@ -21,25 +21,15 @@ enum ChangePackType {
     '随机变化',
     '随机查看牌库中的 7 张牌，选择 1 张牌，并从 4 项随机变化效果中选择 1 项赋予该卡牌。（包括变 7、变 A、4 种花色、4 种附术、删除该卡牌）',
   ),
-  suit(
-    '花色变化',
-    '随机查看牌库中的 7 张牌，选择 1 张牌，将其变化为任意花色。',
-  ),
-  enchantment(
-    '附术变化',
-    '随机查看牌库中的 7 张牌，选择 1 张牌，将其变化为任意附术。',
-  );
+  suit('花色变化', '随机查看牌库中的 7 张牌，选择 1 张牌，将其变化为任意花色。'),
+  enchantment('附术变化', '随机查看牌库中的 7 张牌，选择 1 张牌，将其变化为任意附术。');
 
   const ChangePackType(this.label, this.description);
   final String label;
   final String description;
 }
 
-enum ShopItemKind {
-  blessing,
-  cardPack,
-  changePack,
-}
+enum ShopItemKind { blessing, cardPack, changePack }
 
 class ShopSlot {
   const ShopSlot({
@@ -64,18 +54,22 @@ class ShopSlot {
   final CardPackType? cardPackType;
   final ChangePackType? changePackType;
 
-  int effectivePrice({required bool blessingDiscountActive, required int normalDiscount, required int extraDiscount}) {
+  int effectivePrice({
+    required bool blessingDiscountActive,
+    required int normalDiscount,
+    required int extraDiscount,
+    bool freeCardPackActive = false,
+  }) {
+    if (kind == ShopItemKind.cardPack && freeCardPackActive) {
+      return 0;
+    }
     if (kind == ShopItemKind.blessing && blessingDiscountActive) {
       return isExtraBlessing ? extraDiscount : normalDiscount;
     }
     return basePrice;
   }
 
-  ShopSlot copyWith({
-    int? slotIndex,
-    bool? purchased,
-    bool? locked,
-  }) {
+  ShopSlot copyWith({int? slotIndex, bool? purchased, bool? locked}) {
     return ShopSlot(
       slotIndex: slotIndex ?? this.slotIndex,
       kind: kind,
@@ -90,12 +84,27 @@ class ShopSlot {
   }
 }
 
+class ShopPackLoot {
+  const ShopPackLoot({
+    required this.id,
+    required this.packType,
+    required this.cards,
+    required this.doubledByKuoJun,
+  });
+
+  final String id;
+  final CardPackType packType;
+  final List<PlayingCard> cards;
+  final bool doubledByKuoJun;
+}
+
 class ShopState {
   const ShopState({
     required this.slots,
     required this.blessingDiscountActive,
     required this.refreshesDone,
     required this.ready,
+    this.lastPackLoot,
   });
 
   final List<ShopSlot> slots;
@@ -105,28 +114,31 @@ class ShopState {
   final int refreshesDone;
   final bool ready;
 
+  /// Latest free 3-card pack haul granted by 《全员征召》 (viewer-only, cleared on next shop action).
+  final ShopPackLoot? lastPackLoot;
+
   ShopState copyWith({
     List<ShopSlot>? slots,
     bool? blessingDiscountActive,
     int? refreshesDone,
     bool? ready,
+    ShopPackLoot? lastPackLoot,
+    bool clearLastPackLoot = false,
   }) {
     return ShopState(
       slots: slots ?? this.slots,
-      blessingDiscountActive: blessingDiscountActive ?? this.blessingDiscountActive,
+      blessingDiscountActive:
+          blessingDiscountActive ?? this.blessingDiscountActive,
       refreshesDone: refreshesDone ?? this.refreshesDone,
       ready: ready ?? this.ready,
+      lastPackLoot: clearLastPackLoot
+          ? null
+          : (lastPackLoot ?? this.lastPackLoot),
     );
   }
 }
 
-enum ChangeEffectKind {
-  toSeven,
-  toAce,
-  toSuit,
-  toEnchantment,
-  deleteCard,
-}
+enum ChangeEffectKind { toSeven, toAce, toSuit, toEnchantment, deleteCard }
 
 class ChangeOption {
   const ChangeOption({

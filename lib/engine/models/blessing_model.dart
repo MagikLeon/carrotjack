@@ -50,13 +50,14 @@ enum BlessingId {
   qiDeWanGe, // 7的挽歌
   qiDePengZhang, // 7的膨胀
   qiDeGongMing, // 7的共鸣（狂想扩展）
-  // 5. 扩军 / 牌库厚度 (#28-#33)
+  // 5. 扩军 / 牌库厚度 (#28-#33 + 狂想扩展)
   kuoJun, // 扩军
   xinBingXunLian, // 新兵训练
   ruWuJianCha, // 入伍检查
   jingYingHua, // 精英化
   bingYuanWanBei, // 兵源完备
   xiaoHaoZhan, // 消耗战
+  quanYuanZhengZhao, // 全员征召（狂想扩展）
   // 6. 花色 / 同花 (#34-#47)
   bianXing, // “变形”
   huiJu, // “汇聚”
@@ -83,6 +84,8 @@ enum BlessingId {
   guZhuYiZhi, // 孤注一掷
   xiaoFeiZhuYi, // 消费主义
   qiDeJianYue, // 7的僭越（狂想扩展·流派觉醒附加）
+  juXiangYueJie, // 巨像越界（狂想扩展·流派觉醒附加）
+  wanHuaDieYing, // 万花叠影（狂想扩展·流派觉醒附加）
 }
 
 class BlessingDef {

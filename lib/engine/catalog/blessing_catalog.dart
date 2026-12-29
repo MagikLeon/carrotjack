@@ -1,7 +1,7 @@
 import '../config/game_balance_config.dart';
 import '../models/blessing_model.dart';
 
-/// Complete catalog of 巫术祝福 (55 official + 2 reverie expanded = 57 total).
+/// Complete catalog of 巫术祝福 (55 official + 5 reverie expanded = 60 total).
 class BlessingCatalog {
   BlessingCatalog._();
 
@@ -214,7 +214,7 @@ class BlessingCatalog {
       synergyHint: '纯 7 牌库的高额结算放大器，与「7的膨胀」「7的引力」协同拉满全牌库 7 数量（不参与「7的解放」翻倍）。',
     ),
 
-    // ===== 5. 扩军 / 牌库厚度 (#28-#33) =====
+    // ===== 5. 扩军 / 牌库厚度 (#28-#33 + 狂想扩展) =====
     BlessingDef(
       id: BlessingId.kuoJun,
       name: '扩军',
@@ -256,6 +256,14 @@ class BlessingCatalog {
       archetype: BlessingArchetype.army,
       description: '结算时，牌库中每有 3 张未抽出的牌，本轮额外点数 +1。',
       synergyHint: '厚牌库停牌即可白嫖大量额外结算点数。',
+    ),
+    BlessingDef(
+      id: BlessingId.quanYuanZhengZhao,
+      name: '全员征召',
+      archetype: BlessingArchetype.army,
+      source: BlessingSource.expanded,
+      description: '每轮巫术商店中，首次购买卡包免费，并将卡包中的全部 3 张牌直接加入牌库（不含变化包）。',
+      synergyHint: '扩军流最强发动机！配合「扩军」白嫖 6 张牌入库，高效触发「新兵训练」与「“汇聚”」。',
     ),
 
     // ===== 6. 同花体系 (#34-#40) =====
@@ -402,7 +410,7 @@ class BlessingCatalog {
       archetype: BlessingArchetype.extra,
       description: '附加祝福，不占用槽位。你的手牌上限始终为 3 张，当你抽取第 4 张牌时，会丢弃第 1 张牌。',
       isSlotlessExtra: true,
-      mutuallyExclusiveWith: {BlessingId.qiDeJianYue},
+      mutuallyExclusiveWith: {BlessingId.qiDeJianYue, BlessingId.wanHuaDieYing},
       synergyHint: '王庭「三位魔王」或 7 点流精准拼三张的超级神器！',
     ),
     BlessingDef(
@@ -442,6 +450,30 @@ class BlessingCatalog {
       mutuallyExclusiveWith: {BlessingId.caiJun},
       synergyHint:
           '「不管三七二十一，四七五七也是二十一！」纯 7 牌库破限终结技，贪满 5 张 7 结算狂加 28 分（与「裁军」互斥）。',
+    ),
+    BlessingDef(
+      id: BlessingId.juXiangYueJie,
+      name: '巨像越界',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。抽到点数 ≥ 8 的数字牌导致爆牌时，阻止爆牌、保留全部点数并强制停牌（每轮限 1 次）；结算时，手牌每有 1 张点数 ≥ 8 的数字牌，本轮额外点数 +6，本轮触发过越界停牌再 +12。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.heavyRisk,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {},
+      synergyHint: '大牌流高风险破限终结技！配合「食腐者」「夺城」放心抽大牌，一击越界锁分爆发（与「裁军」「命结」不互斥）。',
+    ),
+    BlessingDef(
+      id: BlessingId.wanHuaDieYing,
+      name: '万花叠影',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。抽到带有「附术·多彩」的牌时，本轮点数上限 +1；结算时，手牌每有 1 张「附术·多彩」牌，本轮额外点数 +3，若有 ≥ 6 张再 +10。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.chromatic,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {BlessingId.caiJun},
+      synergyHint: '彩花流多牌引擎终端！配合「花车游行」「昭示赤诚」「昭示奔放」铺满多彩手牌（与「裁军」互斥，慎搭「众魂」）。',
     ),
   ];
 

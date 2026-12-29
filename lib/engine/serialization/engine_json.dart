@@ -255,11 +255,30 @@ abstract final class EngineJson {
     ),
   );
 
+  static Map<String, dynamic> shopPackLootToJson(ShopPackLoot loot) => {
+    'id': loot.id,
+    'packType': loot.packType.name,
+    'cards': [for (final c in loot.cards) cardToJson(c)],
+    'doubledByKuoJun': loot.doubledByKuoJun,
+  };
+
+  static ShopPackLoot shopPackLootFromJson(Map<String, dynamic> m) =>
+      ShopPackLoot(
+        id: m['id'] as String,
+        packType: _enumByName(CardPackType.values, m['packType'], 'packType'),
+        cards: List<PlayingCard>.unmodifiable(
+          (m['cards'] as List? ?? const []).map((e) => cardFromJson(_map(e))),
+        ),
+        doubledByKuoJun: (m['doubledByKuoJun'] as bool?) ?? false,
+      );
+
   static Map<String, dynamic> shopStateToJson(ShopState s) => {
     'slots': [for (final slot in s.slots) shopSlotToJson(slot)],
     'blessingDiscountActive': s.blessingDiscountActive,
     'refreshesDone': s.refreshesDone,
     'ready': s.ready,
+    if (s.lastPackLoot != null)
+      'lastPackLoot': shopPackLootToJson(s.lastPackLoot!),
   };
 
   static ShopState shopStateFromJson(Map<String, dynamic> m) => ShopState(
@@ -269,6 +288,9 @@ abstract final class EngineJson {
     blessingDiscountActive: (m['blessingDiscountActive'] as bool?) ?? false,
     refreshesDone: (m['refreshesDone'] as num?)?.toInt() ?? 0,
     ready: (m['ready'] as bool?) ?? false,
+    lastPackLoot: m['lastPackLoot'] != null
+        ? shopPackLootFromJson(_map(m['lastPackLoot']))
+        : null,
   );
 
   static Map<String, dynamic> changeOptionToJson(ChangeOption o) => {
@@ -369,6 +391,8 @@ abstract final class EngineJson {
     'qiDeWanGeUsedThisRound': p.qiDeWanGeUsedThisRound,
     'mingJieUsedThisRound': p.mingJieUsedThisRound,
     'sevenTransgressionCount': p.sevenTransgressionCount,
+    'colossusOverstepTriggeredThisRound': p.colossusOverstepTriggeredThisRound,
+    'freeAllPackUsedThisShop': p.freeAllPackUsedThisShop,
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
@@ -443,6 +467,9 @@ abstract final class EngineJson {
     mingJieUsedThisRound: (m['mingJieUsedThisRound'] as bool?) ?? false,
     sevenTransgressionCount:
         (m['sevenTransgressionCount'] as num?)?.toInt() ?? 0,
+    colossusOverstepTriggeredThisRound:
+        (m['colossusOverstepTriggeredThisRound'] as bool?) ?? false,
+    freeAllPackUsedThisShop: (m['freeAllPackUsedThisShop'] as bool?) ?? false,
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),
     bestRoundPoints: (m['bestRoundPoints'] as num?)?.toInt(),

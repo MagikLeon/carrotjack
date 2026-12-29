@@ -22,7 +22,14 @@ void main() {
       );
     }
 
-    expect(BlessingCatalog.expandedBlessings, isNotEmpty);
+    expect(BlessingCatalog.expandedBlessings.length, 5);
+    expect(BlessingCatalog.expandedBlessings.map((b) => b.id).toSet(), {
+      BlessingId.qiDeGongMing,
+      BlessingId.qiDeJianYue,
+      BlessingId.quanYuanZhengZhao,
+      BlessingId.juXiangYueJie,
+      BlessingId.wanHuaDieYing,
+    });
     for (final def in BlessingCatalog.expandedBlessings) {
       expect(
         BlessingIconWidget.assetPath(def.id),
@@ -122,15 +129,15 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: buildEndfieldTheme(),
-            home: const Scaffold(
+            home: Scaffold(
               body: Row(
                 children: [
-                  BlessingIconWidget(id: BlessingId.qiDeGongMing, size: 40),
-                  BlessingIconWidget(
-                    id: BlessingId.qiDeJianYue,
-                    size: 40,
-                    isExtra: true,
-                  ),
+                  for (final def in BlessingCatalog.expandedBlessings)
+                    BlessingIconWidget(
+                      id: def.id,
+                      size: 40,
+                      isExtra: def.isSlotlessExtra,
+                    ),
                 ],
               ),
             ),
