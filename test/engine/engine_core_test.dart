@@ -13,6 +13,7 @@ import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
 import 'package:carrotjack/engine/rules/match_log_exporter.dart';
+import 'package:carrotjack/engine/rules/points_standings.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 import 'package:carrotjack/engine/rules/shop_generator.dart';
 import 'package:carrotjack/engine/serialization/engine_json.dart';
@@ -3386,6 +3387,822 @@ void main() {
         ),
         isA<StandAction>(),
       );
+    });
+  });
+
+  group('MatchFormat.points Engine Rules, Standings & Log Exporter', () {
+    const pointsConfig = GameBalanceConfig(matchFormat: MatchFormat.points);
+
+    PlayerState makePointsSeat({
+      required String id,
+      required String name,
+      required int seatIndex,
+      List<PlayingCard> hand = const [],
+      bool busted = false,
+      int carrotPoints = 0,
+      int roundWinCount = 0,
+      int bustCount = 0,
+      int? bestRoundPoints,
+      int roundBonusCarrotPoints = 0,
+      int gold = 3,
+    }) {
+      return PlayerState(
+        id: id,
+        name: name,
+        seatIndex: seatIndex,
+        seatType: seatIndex == 0 ? SeatType.human : SeatType.ai,
+        hp: 10,
+        gold: gold,
+        permanentDeck: hand,
+        blessings: const [],
+        hand: hand,
+        stood: true,
+        busted: busted,
+        carrotPoints: carrotPoints,
+        roundWinCount: roundWinCount,
+        bustCount: bustCount,
+        bestRoundPoints: bestRoundPoints,
+        roundBonusCarrotPoints: roundBonusCarrotPoints,
+      );
+    }
+
+    List<PlayingCard> cardsForTotal(String prefix, int total) {
+      final cards = <PlayingCard>[];
+      int remaining = total;
+      int idx = 0;
+      while (remaining > 0) {
+        final take = remaining >= 10 ? 10 : remaining;
+        final rank = switch (take) {
+          10 => CardRank.ten,
+          9 => CardRank.nine,
+          8 => CardRank.eight,
+          7 => CardRank.seven,
+          6 => CardRank.six,
+          5 => CardRank.five,
+          4 => CardRank.four,
+          3 => CardRank.three,
+          2 => CardRank.two,
+          _ => CardRank.ace,
+        };
+        cards.add(
+          PlayingCard(
+            id: '${prefix}_${idx++}',
+            suit: CardSuit.values[idx % CardSuit.values.length],
+            rank: rank,
+          ),
+        );
+        remaining -= take;
+      }
+      return cards;
+    }
+
+    GameState settlePointsRound({
+      required int roundNumber,
+      required List<PlayerState> players,
+    }) {
+      final state = GameState(
+        config: pointsConfig,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: roundNumber,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.settlingEffects,
+        players: players,
+        settleQueue: [for (int i = 0; i < players.length; i++) i],
+      );
+      final engine = GameEngine.fromState(state, seed: 77);
+      var s = engine.state;
+      int guard = 0;
+      while (s.phase == GamePhase.settlingEffects && guard < 20) {
+        guard++;
+        s = engine.dispatch(const AdvanceSettlementStepAction());
+      }
+      expect(s.phase, GamePhase.roundSettlement);
+      return s;
+    }
+
+    test('Full 8-round points match: no elimination, R1-R7 enter shop, R8 sets winnerId and skips shop to matchOver', () {
+      final engine = GameEngine(
+        config: pointsConfig,
+        aiDifficulty: AiDifficulty.normal,
+        seed: 2026,
+      );
+      final rng = Random(2026);
+      var s = engine.state;
+
+      for (final p in s.players) {
+        expect(p.carrotPoints, 0);
+        expect(p.hp, 10);
+        expect(p.eliminated, isFalse);
+      }
+
+      final prevTotals = {for (final p in s.players) p.id: 0};
+      int shopsEntered = 0;
+      int settledRounds = 0;
+      int guard = 0;
+
+      while (s.phase != GamePhase.matchOver && guard < 4000) {
+        guard++;
+        switch (s.phase) {
+          case GamePhase.resolvingStep:
+            final pending = s.players.where(
+              (p) => p.isAlive && p.hasPendingInteraction,
+            );
+            if (pending.isNotEmpty) {
+              final p = pending.first;
+              s = engine.dispatch(
+                AiStrategy.resolvePendingInteraction(state: s, ai: p, rng: rng),
+              );
+            } else {
+              s = engine.dispatch(const AdvanceStepRevealAction());
+            }
+          case GamePhase.stepDecision:
+            for (final p in s.alivePlayers) {
+              if (!p.stood &&
+                  !p.busted &&
+                  p.stepDecision == StepDecision.none) {
+                s = engine.dispatch(
+                  AiStrategy.decideStepAction(state: s, ai: p, rng: rng),
+                );
+              }
+            }
+          case GamePhase.settlingEffects:
+            s = engine.dispatch(const AdvanceSettlementStepAction());
+          case GamePhase.roundSettlement:
+            settledRounds++;
+            expect(s.roundNumber, settledRounds);
+            expect(s.alivePlayers.length, 4);
+            for (final p in s.players) {
+              expect(p.hp, 10);
+              expect(p.eliminated, isFalse);
+            }
+            for (final r in s.lastSettlement!.results) {
+              expect(r.hpDelta, 0);
+              expect(r.hpAfter, 10);
+              expect(r.pointsDelta, r.rankPointsDelta + r.bonusPointsDelta);
+              expect(prevTotals[r.playerId]! + r.pointsDelta, r.pointsAfter);
+              expect(s.playerById(r.playerId).carrotPoints, r.pointsAfter);
+              prevTotals[r.playerId] = r.pointsAfter;
+            }
+            if (settledRounds < 8) {
+              expect(s.winnerId, isNull);
+            } else {
+              expect(s.winnerId, isNotNull);
+              final standings = PointsStandingsCalculator.rankFinalStandings(s);
+              expect(s.winnerId, standings.first.player.id);
+            }
+            s = engine.dispatch(
+              const ProceedFromSettlementAction(playerId: 'human'),
+            );
+            if (settledRounds < 8) {
+              expect(s.phase, GamePhase.shop);
+              shopsEntered++;
+            } else {
+              expect(s.phase, GamePhase.matchOver);
+            }
+          case GamePhase.shop:
+            for (final p in s.alivePlayers) {
+              if (p.hasPendingInteraction) {
+                s = engine.dispatch(
+                  AiStrategy.resolvePendingInteraction(
+                    state: s,
+                    ai: p,
+                    rng: rng,
+                  ),
+                );
+              } else if (!(p.shopState?.ready ?? true)) {
+                s = engine.dispatch(ShopReadyAction(playerId: p.id));
+              }
+            }
+            if (s.phase == GamePhase.resolvingStep) {
+              // Every new round clears roundBonusCarrotPoints
+              for (final p in s.players) {
+                expect(p.roundBonusCarrotPoints, 0);
+              }
+            }
+          case GamePhase.matchOver:
+            break;
+        }
+      }
+
+      expect(s.phase, GamePhase.matchOver);
+      expect(settledRounds, 8);
+      expect(shopsEntered, 7);
+      expect(s.roundNumber, 8);
+      expect(s.winnerId, isNotNull);
+      expect(s.lastSettlement, isNotNull);
+      expect(s.lastSettlement!.roundNumber, 8);
+      for (final p in s.players) {
+        expect(p.hp, 10);
+        expect(p.eliminated, isFalse);
+      }
+    });
+
+    test('Standard skip ranking (1-1-3-4 / 1-2-2-4 / 1-2-3-3) and R7/R8 x2 multiplier', () {
+      // 1) 1-1-3-4 tie in normal round 3 -> +4, +4, +1, 0
+      final r3Tie1134 = settlePointsRound(
+        roundNumber: 3,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 21),
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 21),
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 19),
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 18),
+          ),
+        ],
+      );
+      final byId1134 = {
+        for (final r in r3Tie1134.lastSettlement!.results) r.playerId: r,
+      };
+      expect(byId1134['p0']!.rank, 1);
+      expect(byId1134['p0']!.rankPointsDelta, 4);
+      expect(byId1134['p1']!.rank, 1);
+      expect(byId1134['p1']!.rankPointsDelta, 4);
+      expect(byId1134['p2']!.rank, 3);
+      expect(byId1134['p2']!.rankPointsDelta, 1);
+      expect(byId1134['p3']!.rank, 4);
+      expect(byId1134['p3']!.rankPointsDelta, 0);
+      expect(r3Tie1134.playerById('p0').roundWinCount, 1);
+      expect(r3Tie1134.playerById('p1').roundWinCount, 1);
+      expect(r3Tie1134.playerById('p2').roundWinCount, 0);
+      expect(r3Tie1134.playerById('p3').roundWinCount, 0);
+
+      // 2) 1-2-2-4 tie in normal round 4 -> +4, +2, +2, 0
+      final r4Tie1224 = settlePointsRound(
+        roundNumber: 4,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 21),
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 19),
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 19),
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 15),
+          ),
+        ],
+      );
+      final byId1224 = {
+        for (final r in r4Tie1224.lastSettlement!.results) r.playerId: r,
+      };
+      expect(byId1224['p0']!.rank, 1);
+      expect(byId1224['p0']!.rankPointsDelta, 4);
+      expect(byId1224['p1']!.rank, 2);
+      expect(byId1224['p1']!.rankPointsDelta, 2);
+      expect(byId1224['p2']!.rank, 2);
+      expect(byId1224['p2']!.rankPointsDelta, 2);
+      expect(byId1224['p3']!.rank, 4);
+      expect(byId1224['p3']!.rankPointsDelta, 0);
+
+      // 3) 1-2-3-3 tie in R7 final double round -> +8, +4, +2, +2
+      final r7Tie1233 = settlePointsRound(
+        roundNumber: 7,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 21),
+            carrotPoints: 10,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 20),
+            carrotPoints: 8,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 18),
+            carrotPoints: 6,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 18),
+            carrotPoints: 4,
+          ),
+        ],
+      );
+      final byId1233 = {
+        for (final r in r7Tie1233.lastSettlement!.results) r.playerId: r,
+      };
+      expect(byId1233['p0']!.rank, 1);
+      expect(byId1233['p0']!.rankPointsDelta, 8);
+      expect(byId1233['p0']!.pointsAfter, 18);
+      expect(byId1233['p1']!.rank, 2);
+      expect(byId1233['p1']!.rankPointsDelta, 4);
+      expect(byId1233['p1']!.pointsAfter, 12);
+      expect(byId1233['p2']!.rank, 3);
+      expect(byId1233['p2']!.rankPointsDelta, 2);
+      expect(byId1233['p2']!.pointsAfter, 8);
+      expect(byId1233['p3']!.rank, 3);
+      expect(byId1233['p3']!.rankPointsDelta, 2);
+      expect(byId1233['p3']!.pointsAfter, 6);
+      expect(r7Tie1233.winnerId, isNull); // R7 is not final yet
+      expect(
+        r7Tie1233.battleLog.any((l) => l.contains('萝卜积分 +8（总计18）')),
+        isTrue,
+      );
+
+      // 4) R8 final double round -> +8, +4, +2, 0 and winnerId set immediately
+      final r8Final = settlePointsRound(
+        roundNumber: 8,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 21),
+            carrotPoints: 10,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 20),
+            carrotPoints: 10,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 19),
+            carrotPoints: 10,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 18),
+            carrotPoints: 10,
+          ),
+        ],
+      );
+      expect(r8Final.winnerId, 'p0');
+      expect(r8Final.playerById('p0').carrotPoints, 18);
+      expect(r8Final.playerById('p1').carrotPoints, 14);
+      expect(r8Final.playerById('p2').carrotPoints, 12);
+      expect(r8Final.playerById('p3').carrotPoints, 10);
+    });
+
+    test('Busted iron law: tied busts & all-bust always score +0 and never increment roundWinCount', () {
+      // 1 non-busted + 3 busted in R7 (busted seats share rank 2, still +0!)
+      final r7PartialBust = settlePointsRound(
+        roundNumber: 7,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 17),
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 25),
+            busted: true,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 26),
+            busted: true,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 27),
+            busted: true,
+          ),
+        ],
+      );
+      final partialById = {
+        for (final r in r7PartialBust.lastSettlement!.results) r.playerId: r,
+      };
+      expect(partialById['p0']!.rank, 1);
+      expect(partialById['p0']!.rankPointsDelta, 8);
+      expect(r7PartialBust.playerById('p0').roundWinCount, 1);
+      expect(r7PartialBust.playerById('p0').bustCount, 0);
+      for (final id in ['p1', 'p2', 'p3']) {
+        expect(partialById[id]!.rank, 2);
+        expect(partialById[id]!.rankPointsDelta, 0);
+        expect(partialById[id]!.pointsDelta, 0);
+        expect(r7PartialBust.playerById(id).carrotPoints, 0);
+        expect(r7PartialBust.playerById(id).roundWinCount, 0);
+        expect(r7PartialBust.playerById(id).bustCount, 1);
+        expect(r7PartialBust.playerById(id).bestRoundPoints, isNull);
+      }
+
+      // All 4 busted in R8 -> nobody gains points or roundWinCount
+      final r8AllBust = settlePointsRound(
+        roundNumber: 8,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 25),
+            busted: true,
+            carrotPoints: 5,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 26),
+            busted: true,
+            carrotPoints: 5,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            hand: cardsForTotal('c', 27),
+            busted: true,
+            carrotPoints: 5,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            hand: cardsForTotal('d', 28),
+            busted: true,
+            carrotPoints: 5,
+          ),
+        ],
+      );
+      for (final r in r8AllBust.lastSettlement!.results) {
+        expect(r.rankPointsDelta, 0);
+        expect(r.pointsDelta, 0);
+        expect(r.pointsAfter, 5);
+        expect(r8AllBust.playerById(r.playerId).roundWinCount, 0);
+        expect(r8AllBust.playerById(r.playerId).bustCount, 1);
+      }
+      expect(r8AllBust.winnerId, isNotNull);
+    });
+
+    test('PointsStandingsCalculator: live standings highlight only when leaderScore > 0 and 4-level final tie-breakers', () {
+      GameState makeStateWith(
+        List<PlayerState> players, {
+        RoundSettlementRecord? settlement,
+      }) {
+        return GameState(
+          config: pointsConfig,
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 8,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.matchOver,
+          players: players,
+          lastSettlement: settlement,
+        );
+      }
+
+      // 1. Live standings: R1 all 0 -> no leader highlight
+      final liveZero = PointsStandingsCalculator.rankLiveStandings(
+        makeStateWith([
+          makePointsSeat(id: 'p0', name: 'A', seatIndex: 0, carrotPoints: 0),
+          makePointsSeat(id: 'p1', name: 'B', seatIndex: 1, carrotPoints: 0),
+          makePointsSeat(id: 'p2', name: 'C', seatIndex: 2, carrotPoints: 0),
+          makePointsSeat(id: 'p3', name: 'D', seatIndex: 3, carrotPoints: 0),
+        ]),
+      );
+      expect(liveZero.leaderScore, 0);
+      expect(liveZero.hasLeader, isFalse);
+      for (final e in liveZero.entries) {
+        expect(e.rank, 1);
+        expect(e.isLeader, isFalse);
+      }
+
+      // Live standings: tied leaders > 0 -> both highlighted, skip rank 3
+      final liveTied = PointsStandingsCalculator.rankLiveStandings(
+        makeStateWith([
+          makePointsSeat(id: 'p0', name: 'A', seatIndex: 0, carrotPoints: 6),
+          makePointsSeat(id: 'p1', name: 'B', seatIndex: 1, carrotPoints: 12),
+          makePointsSeat(id: 'p2', name: 'C', seatIndex: 2, carrotPoints: 12),
+          makePointsSeat(id: 'p3', name: 'D', seatIndex: 3, carrotPoints: 2),
+        ]),
+      );
+      expect(liveTied.leaderScore, 12);
+      expect(liveTied.hasLeader, isTrue);
+      expect(liveTied.rankOf('p1'), 1);
+      expect(liveTied.rankOf('p2'), 1);
+      expect(liveTied.rankOf('p0'), 3);
+      expect(liveTied.rankOf('p3'), 4);
+      expect(liveTied.isLeader('p1'), isTrue);
+      expect(liveTied.isLeader('p2'), isTrue);
+      expect(liveTied.isLeader('p0'), isFalse);
+      expect(liveTied.isLeader('p3'), isFalse);
+
+      // 2. Final standings 4-level tie-breaker cascade + bestRoundPoints == null as 0
+      PlayerRoundResult rr(String id, int finalPts, {bool busted = false}) =>
+          PlayerRoundResult(
+            playerId: id,
+            playerName: id,
+            rank: 1,
+            busted: busted,
+            basePoints: finalPts,
+            extraPoints: 0,
+            finalPoints: finalPts,
+            pointLimit: 21,
+            hpDelta: 0,
+            goldDelta: 4,
+            hpAfter: 10,
+            handSnapshot: const [],
+            notes: const [],
+          );
+
+      // Same carrotPoints (16):
+      // p0 wins on roundWinCount (3 > 2)
+      // p1 vs p2: same wins (2), p1 wins on bestRoundPoints (21 > 19)
+      // p2 vs p3: p2 has best 19; p3 has best null (0) -> p2 ahead
+      final cascadeState = makeStateWith(
+        [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            carrotPoints: 16,
+            roundWinCount: 3,
+            bestRoundPoints: 20,
+            bustCount: 0,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            carrotPoints: 16,
+            roundWinCount: 2,
+            bestRoundPoints: 21,
+            bustCount: 1,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            carrotPoints: 16,
+            roundWinCount: 2,
+            bestRoundPoints: 19,
+            bustCount: 0,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            carrotPoints: 16,
+            roundWinCount: 2,
+            bestRoundPoints: null,
+            bustCount: 4,
+          ),
+        ],
+        settlement: RoundSettlementRecord(
+          roundNumber: 8,
+          results: [
+            rr('p0', 18),
+            rr('p1', 21),
+            rr('p2', 19),
+            rr('p3', 0, busted: true),
+          ],
+        ),
+      );
+      final cascade = PointsStandingsCalculator.rankFinalStandings(
+        cascadeState,
+      );
+      expect(cascade.map((e) => e.player.id).toList(), [
+        'p0',
+        'p1',
+        'p2',
+        'p3',
+      ]);
+      expect(cascade.map((e) => e.rank).toList(), [1, 2, 3, 4]);
+      expect(cascade[0].isWinner, isTrue);
+      expect(cascade[0].isTiedWinner, isFalse);
+      expect(cascade[0].isZeroBust, isTrue);
+      expect(cascade[0].isTopSingleRound, isFalse);
+      expect(cascade[1].isTopSingleRound, isTrue);
+      expect(cascade[1].isZeroBust, isFalse);
+      expect(cascade[2].isZeroBust, isTrue);
+      expect(cascade[3].lastRoundPoints, 0);
+
+      // 3. Level-4 tie-breaker (lastRoundPoints) breaks tie when first 3 equal;
+      // busted in last round counts as 0.
+      final level4State = makeStateWith(
+        [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            carrotPoints: 14,
+            roundWinCount: 2,
+            bestRoundPoints: 21,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            carrotPoints: 14,
+            roundWinCount: 2,
+            bestRoundPoints: 21,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            carrotPoints: 14,
+            roundWinCount: 2,
+            bestRoundPoints: 21,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            carrotPoints: 10,
+            roundWinCount: 1,
+            bestRoundPoints: 18,
+          ),
+        ],
+        settlement: RoundSettlementRecord(
+          roundNumber: 8,
+          results: [
+            rr('p0', 25, busted: true), // busted -> lastRoundPoints = 0
+            rr('p1', 20),
+            rr('p2', 17),
+            rr('p3', 15),
+          ],
+        ),
+      );
+      final level4 = PointsStandingsCalculator.rankFinalStandings(level4State);
+      expect(level4.map((e) => e.player.id).toList(), ['p1', 'p2', 'p0', 'p3']);
+      expect(level4.map((e) => e.rank).toList(), [1, 2, 3, 4]);
+      expect(level4[0].lastRoundPoints, 20);
+      expect(level4[1].lastRoundPoints, 17);
+      expect(level4[2].lastRoundPoints, 0);
+      // Tied top single round (21) across p0, p1, p2
+      expect(level4[0].isTopSingleRound, isTrue);
+      expect(level4[1].isTopSingleRound, isTrue);
+      expect(level4[2].isTopSingleRound, isTrue);
+      expect(level4[3].isTopSingleRound, isFalse);
+
+      // 4. All 4 criteria identical -> shared tied winners (1, 1, 3, 4);
+      // all null bestRoundPoints -> nobody gets isTopSingleRound.
+      final tiedWinnersState = makeStateWith(
+        [
+          makePointsSeat(
+            id: 'p0',
+            name: 'A',
+            seatIndex: 0,
+            carrotPoints: 8,
+            roundWinCount: 0,
+            bestRoundPoints: null,
+            bustCount: 8,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'B',
+            seatIndex: 1,
+            carrotPoints: 8,
+            roundWinCount: 0,
+            bestRoundPoints: null,
+            bustCount: 8,
+          ),
+          makePointsSeat(
+            id: 'p2',
+            name: 'C',
+            seatIndex: 2,
+            carrotPoints: 4,
+            roundWinCount: 0,
+            bestRoundPoints: null,
+            bustCount: 8,
+          ),
+          makePointsSeat(
+            id: 'p3',
+            name: 'D',
+            seatIndex: 3,
+            carrotPoints: 0,
+            roundWinCount: 0,
+            bestRoundPoints: null,
+            bustCount: 8,
+          ),
+        ],
+        settlement: RoundSettlementRecord(
+          roundNumber: 8,
+          results: [
+            rr('p0', 0, busted: true),
+            rr('p1', 0, busted: true),
+            rr('p2', 0, busted: true),
+            rr('p3', 0, busted: true),
+          ],
+        ),
+      );
+      final tied = PointsStandingsCalculator.rankFinalStandings(
+        tiedWinnersState,
+      );
+      expect(tied.map((e) => e.rank).toList(), [1, 1, 3, 4]);
+      expect(tied[0].isWinner, isTrue);
+      expect(tied[0].isTiedWinner, isTrue);
+      expect(tied[1].isWinner, isTrue);
+      expect(tied[1].isTiedWinner, isTrue);
+      expect(tied[2].isTiedWinner, isFalse);
+      expect(tied.every((e) => !e.isTopSingleRound), isTrue);
+      expect(tied.every((e) => !e.isZeroBust), isTrue);
+    });
+
+    test('MatchLogExporter formats points format header, config, and seat stats while keeping survival format intact', () {
+      final settledPoints = settlePointsRound(
+        roundNumber: 3,
+        players: [
+          makePointsSeat(
+            id: 'p0',
+            name: '管理员',
+            seatIndex: 0,
+            hand: cardsForTotal('a', 21),
+            carrotPoints: 8,
+            roundWinCount: 2,
+            bestRoundPoints: 21,
+            bustCount: 0,
+            gold: 5,
+          ),
+          makePointsSeat(
+            id: 'p1',
+            name: 'AI1',
+            seatIndex: 1,
+            hand: cardsForTotal('b', 25),
+            busted: true,
+            carrotPoints: 2,
+            roundWinCount: 0,
+            bestRoundPoints: null,
+            bustCount: 1,
+            gold: 3,
+          ),
+        ],
+      );
+
+      final exported = MatchLogExporter.buildDetailedLog(
+        settledPoints,
+        localPlayerId: 'p0',
+        appVersion: 'v0.4.0',
+      );
+      expect(exported, contains('轮次: 第 3/8 轮'));
+      expect(exported, contains('配置: 卡池 经典 (classic)｜赛制 定轮积分 (points)'));
+      expect(exported, contains('萝卜积分 12｜胜场 3｜最高单轮 21｜爆牌 0｜金块 11'));
+      expect(exported, contains('萝卜积分 2｜胜场 0｜最高单轮 0｜爆牌 2｜金块 6'));
+      expect(exported, isNot(contains('｜HP 10/10')));
+
+      // Survival mode still exports HP and survival label
+      final survivalEngine = GameEngine(seed: 42);
+      final survivalExport = MatchLogExporter.buildDetailedLog(
+        survivalEngine.state,
+        localPlayerId: 'human',
+      );
+      expect(survivalExport, contains('轮次: 第 1 轮'));
+      expect(
+        survivalExport,
+        contains('配置: 卡池 经典 (classic)｜赛制 生存淘汰 (survival)'),
+      );
+      expect(survivalExport, contains('｜HP 10/10'));
     });
   });
 }

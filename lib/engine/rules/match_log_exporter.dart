@@ -32,15 +32,19 @@ class MatchLogExporter {
         (normalizedVersion != null && normalizedVersion.isNotEmpty)
         ? ' $normalizedVersion'
         : '';
+    final roundHeader = state.config.isPointsFormat
+        ? '第 ${state.roundNumber}/${state.config.pointsMatchTotalRounds} 轮'
+        : '第 ${state.roundNumber} 轮';
     buf.writeln('=== 巫数乱斗：改$versionSuffix｜详细战局日志导出 ===');
     buf.writeln(
-      '轮次: 第 ${state.roundNumber} 轮 第 ${state.stepNumber} 回合'
+      '轮次: $roundHeader 第 ${state.stepNumber} 回合'
       '｜阶段: ${_phaseLabel(state.phase)} (${state.phase.name})'
       '｜先手: $starterLabel'
       '｜AI难度: ${state.aiDifficulty.name}',
     );
     buf.writeln(
       '配置: 卡池 ${state.config.cardPoolMode.label} (${state.config.cardPoolMode.name})'
+      '｜赛制 ${state.config.matchFormat.label} (${state.config.matchFormat.name})'
       '｜基础上限 ${state.config.defaultPointLimit}'
       '｜手牌上限 ${state.config.defaultHandLimit}'
       '｜初始血量 ${state.config.initialHp}',
@@ -62,12 +66,24 @@ class MatchLogExporter {
           '${isSelf ? '/本机' : ''}';
       final status = _playerStatusLabel(p, state.phase);
 
-      buf.writeln(
-        '[${_seatCode(p.seatIndex)} ${p.name}] ($roleTag)'
-        '｜HP ${p.hp}/${state.config.maxHp}'
-        '｜金块 ${p.gold}'
-        '｜状态: $status',
-      );
+      if (state.config.isPointsFormat) {
+        buf.writeln(
+          '[${_seatCode(p.seatIndex)} ${p.name}] ($roleTag)'
+          '｜萝卜积分 ${p.carrotPoints}'
+          '｜胜场 ${p.roundWinCount}'
+          '｜最高单轮 ${p.bestRoundPoints ?? 0}'
+          '｜爆牌 ${p.bustCount}'
+          '｜金块 ${p.gold}'
+          '｜状态: $status',
+        );
+      } else {
+        buf.writeln(
+          '[${_seatCode(p.seatIndex)} ${p.name}] ($roleTag)'
+          '｜HP ${p.hp}/${state.config.maxHp}'
+          '｜金块 ${p.gold}'
+          '｜状态: $status',
+        );
+      }
       buf.writeln(
         '  点数: ${score.currentPoints}/$limit'
         ' (牌面原始 ${score.rawCardsSum}, 修正 ${_signed(p.roundPointAdjustment)};'

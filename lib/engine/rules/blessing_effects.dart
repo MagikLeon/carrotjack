@@ -209,19 +209,89 @@ class BlessingEffects {
     return updated;
   }
 
+  static ({
+    PlayerState player,
+    int hpRecovered,
+    int pointsGained,
+    int overflowGoldRequested,
+    int overflowGoldGained,
+    bool goldBlockedByGuZhu,
+  })
+  healHpDetailed(
+    PlayerState p,
+    int amount,
+    GameBalanceConfig config, {
+    String? reason,
+  }) {
+    if (amount <= 0) {
+      return (
+        player: p,
+        hpRecovered: 0,
+        pointsGained: 0,
+        overflowGoldRequested: 0,
+        overflowGoldGained: 0,
+        goldBlockedByGuZhu: false,
+      );
+    }
+
+    if (!config.isPointsFormat) {
+      final nextHp = (p.hp + amount).clamp(0, config.maxHp);
+      final hpRecovered = nextHp - p.hp;
+      var updated = p.copyWith(hp: nextHp);
+      if (reason != null) {
+        updated = _appendLog(updated, '$reason（恢复 $amount 萝卜点）');
+      }
+      return (
+        player: updated,
+        hpRecovered: hpRecovered,
+        pointsGained: 0,
+        overflowGoldRequested: 0,
+        overflowGoldGained: 0,
+        goldBlockedByGuZhu: false,
+      );
+    }
+
+    final int maxPoints = max<int>(0, config.pointsHealMaxCarrotPerTrigger);
+    final int pointsGained = min<int>(amount, maxPoints);
+    final int overflowUnits = max<int>(0, amount - pointsGained);
+    final int overflowGoldRequested =
+        overflowUnits * max<int>(0, config.pointsHealOverflowGoldPerUnit);
+
+    var updated = p.copyWith(
+      carrotPoints: p.carrotPoints + pointsGained,
+      roundBonusCarrotPoints: p.roundBonusCarrotPoints + pointsGained,
+    );
+    if (reason != null && pointsGained > 0) {
+      updated = _appendLog(updated, '$reason（萝卜积分 +$pointsGained）');
+    }
+
+    int overflowGoldGained = 0;
+    bool goldBlockedByGuZhu = false;
+    if (overflowGoldRequested > 0) {
+      final goldBefore = updated.gold;
+      goldBlockedByGuZhu = updated.cannotGainGold;
+      final goldReason = reason != null ? '$reason·溢出折算' : '回血溢出折算';
+      updated = addGold(updated, overflowGoldRequested, reason: goldReason);
+      overflowGoldGained = updated.gold - goldBefore;
+    }
+
+    return (
+      player: updated,
+      hpRecovered: 0,
+      pointsGained: pointsGained,
+      overflowGoldRequested: overflowGoldRequested,
+      overflowGoldGained: overflowGoldGained,
+      goldBlockedByGuZhu: goldBlockedByGuZhu,
+    );
+  }
+
   static PlayerState healHp(
     PlayerState p,
     int amount,
     GameBalanceConfig config, {
     String? reason,
   }) {
-    if (amount <= 0) return p;
-    final nextHp = (p.hp + amount).clamp(0, config.maxHp);
-    var updated = p.copyWith(hp: nextHp);
-    if (reason != null) {
-      updated = _appendLog(updated, '$reason（恢复 $amount 萝卜点）');
-    }
-    return updated;
+    return healHpDetailed(p, amount, config, reason: reason).player;
   }
 
   static PlayerState _appendLog(PlayerState p, String entry) {
@@ -1802,12 +1872,13 @@ class BlessingEffects {
     // Tier 1.2: 复生（恢复 1 萝卜点，永久上限 +2，+3 金块，每轮限 1 次；
     // 抬上限后重算点数，若未超上限即救回，否则继续流向后续层级与爆牌落锁）
     if (cur.hasBlessing(BlessingId.fuSheng) && !cur.fuShengUsedThisRound) {
-      final prevGold = cur.gold;
       cur = cur.copyWith(
         permanentLimitBonus: cur.permanentLimitBonus + 2,
         fuShengUsedThisRound: true,
       );
-      cur = healHp(cur, 1, rt.config, reason: '复生');
+      final healRes = healHpDetailed(cur, 1, rt.config, reason: '复生');
+      cur = healRes.player;
+      final prevGold = cur.gold;
       cur = addGold(cur, 3, reason: '复生：永久上限 +2');
       final gainedGold = cur.gold - prevGold;
       limit = cur.pointLimit(rt.config.defaultPointLimit);
@@ -1817,6 +1888,35 @@ class BlessingEffects {
         pointAdjustment: cur.roundPointAdjustment,
         sevenTransgressionCount: cur.sevenTransgressionCount,
       );
+      final effects = <TriggerEffectItem>[
+        if (rt.config.isPointsFormat) ...[
+          if (healRes.pointsGained > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.hp,
+              label: '萝卜积分 +${healRes.pointsGained}',
+            ),
+          if (healRes.overflowGoldRequested > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: healRes.goldBlockedByGuZhu
+                  ? '孤注一掷：无法获得溢出金块'
+                  : '溢出折算 +${healRes.overflowGoldGained} 金块',
+            ),
+        ] else
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.hp,
+            label: '恢复 1 萝卜点',
+          ),
+        const TriggerEffectItem(
+          icon: TriggerEffectIcon.limitUp,
+          label: '永久点数上限 +2',
+        ),
+        if (gainedGold > 0)
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.gold,
+            label: '巫术金块 +$gainedGold',
+          ),
+      ];
       _emitPlayerEvent(
         rt: rt,
         player: cur,
@@ -1824,21 +1924,7 @@ class BlessingEffects {
         sourceName: '复生',
         sourceSubtitle: '巫术祝福效果触发',
         blessingId: BlessingId.fuSheng,
-        effects: [
-          const TriggerEffectItem(
-            icon: TriggerEffectIcon.hp,
-            label: '恢复 1 萝卜点',
-          ),
-          const TriggerEffectItem(
-            icon: TriggerEffectIcon.limitUp,
-            label: '永久点数上限 +2',
-          ),
-          if (gainedGold > 0)
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.gold,
-              label: '巫术金块 +$gainedGold',
-            ),
-        ],
+        effects: effects,
         limitDelta: 2,
         overrideScore: score.currentPoints,
         overrideBusted: false,
@@ -2402,7 +2488,32 @@ class BlessingEffects {
         cur.hasBlessing(BlessingId.sanWeiMoWang) &&
         ScoreCalculator.isExactThreeDemonKings(initialHand)) {
       resolvedBase = 66;
-      cur = healHp(cur, 2, rt.config, reason: '三位魔王加冕！点数→66');
+      final healRes = healHpDetailed(cur, 2, rt.config, reason: '三位魔王加冕！点数→66');
+      cur = healRes.player;
+      final effects = <TriggerEffectItem>[
+        const TriggerEffectItem(
+          icon: TriggerEffectIcon.scoreSet,
+          label: '当前点数变为 66',
+        ),
+        if (rt.config.isPointsFormat) ...[
+          if (healRes.pointsGained > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.hp,
+              label: '萝卜积分 +${healRes.pointsGained}',
+            ),
+          if (healRes.overflowGoldRequested > 0)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.gold,
+              label: healRes.goldBlockedByGuZhu
+                  ? '孤注一掷：无法获得溢出金块'
+                  : '溢出折算 +${healRes.overflowGoldGained} 金块',
+            ),
+        ] else
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.hp,
+            label: '恢复 2 萝卜点',
+          ),
+      ];
       _emitPlayerEvent(
         rt: rt,
         player: cur,
@@ -2410,13 +2521,7 @@ class BlessingEffects {
         sourceName: '三位魔王',
         sourceSubtitle: '结算祝福效果触发',
         blessingId: BlessingId.sanWeiMoWang,
-        effects: const [
-          TriggerEffectItem(
-            icon: TriggerEffectIcon.scoreSet,
-            label: '当前点数变为 66',
-          ),
-          TriggerEffectItem(icon: TriggerEffectIcon.hp, label: '恢复 2 萝卜点'),
-        ],
+        effects: effects,
         scoreBadgeText: '→66',
         overrideScore: resolvedBase,
       );

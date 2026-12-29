@@ -9,6 +9,7 @@ import 'models/game_state.dart';
 import 'models/player_model.dart';
 import 'models/shop_model.dart';
 import 'rules/blessing_effects.dart';
+import 'rules/points_standings.dart';
 import 'rules/score_calculator.dart';
 import 'rules/shop_generator.dart';
 
@@ -197,7 +198,11 @@ class GameEngine {
     for (final p in _state.players) {
       if (!p.isAlive) {
         nextPlayers.add(
-          p.copyWith(clearShopState: true, stepDecision: StepDecision.none),
+          p.copyWith(
+            clearShopState: true,
+            stepDecision: StepDecision.none,
+            roundBonusCarrotPoints: 0,
+          ),
         );
         continue;
       }
@@ -220,6 +225,7 @@ class GameEngine {
           qiDeWanGeUsedThisRound: false,
           mingJieUsedThisRound: false,
           sevenTransgressionCount: 0,
+          roundBonusCarrotPoints: 0,
           clearShopState: true,
           pendingInteractions: const [],
           roundLogs: const [],
@@ -246,8 +252,11 @@ class GameEngine {
     }
 
     final starterName = nextPlayers[nextStartIdx].name;
+    final roundStartHeader = config.isPointsFormat
+        ? '=== 第 $nextRound/${config.pointsMatchTotalRounds} 轮开始（起始标识：$starterName${config.isFinalDoubleRound(nextRound) ? '｜决胜轮积分×2' : ''}），自动进入首轮发牌 ==='
+        : '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===';
     final roundStartLogs = <String>[
-      '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===',
+      roundStartHeader,
       for (final p in nextPlayers)
         for (final note in p.roundLogs) '[R$nextRound·开局] ${p.name}：$note',
     ];
@@ -793,6 +802,7 @@ class GameEngine {
       rankById[p.id] = bustedRank;
     }
 
+    final isPointsFormat = config.isPointsFormat;
     final roundDamage = config.damageForRound(_state.roundNumber);
     final results = <PlayerRoundResult>[];
     final logs = [..._state.battleLog];
@@ -805,8 +815,10 @@ class GameEngine {
       final isFirst =
           !updated.busted && bestScore != null && sc.finalPoints == bestScore;
 
-      final hpDelta = isFirst ? 0 : -roundDamage;
-      final hpAfter = (updated.hp + hpDelta).clamp(0, config.maxHp);
+      final hpDelta = isPointsFormat ? 0 : (isFirst ? 0 : -roundDamage);
+      final hpAfter = isPointsFormat
+          ? updated.hp
+          : (updated.hp + hpDelta).clamp(0, config.maxHp);
 
       final rawGoldReward = config.goldForRank(
         rank,
@@ -817,13 +829,35 @@ class GameEngine {
       updated = BlessingEffects.addGold(updated, rawGoldReward);
       final actualGoldDelta = updated.gold - goldBefore;
 
-      final eliminatedNow = hpAfter <= 0;
+      final eliminatedNow = !isPointsFormat && hpAfter <= 0;
       final nextBestRoundPoints =
           !updated.busted &&
               (updated.bestRoundPoints == null ||
                   sc.finalPoints > updated.bestRoundPoints!)
           ? sc.finalPoints
           : updated.bestRoundPoints;
+
+      final rankPointsDelta = isPointsFormat
+          ? config.pointsForRank(
+              rank,
+              busted: updated.busted,
+              roundNumber: _state.roundNumber,
+            )
+          : 0;
+      final bonusPointsDelta = isPointsFormat
+          ? updated.roundBonusCarrotPoints
+          : 0;
+      final pointsDelta = rankPointsDelta + bonusPointsDelta;
+      // NOTE: bonusPointsDelta was already added into updated.carrotPoints by
+      // BlessingEffects.healHpDetailed() during draw/settlement, so only add
+      // rankPointsDelta here to avoid double-counting!
+      final pointsAfter = isPointsFormat
+          ? updated.carrotPoints + rankPointsDelta
+          : updated.carrotPoints;
+      final nextRoundWinCount =
+          updated.roundWinCount + (!updated.busted && rank == 1 ? 1 : 0);
+      final nextBustCount = updated.bustCount + (updated.busted ? 1 : 0);
+
       updated = updated.copyWith(
         hp: hpAfter,
         eliminated: eliminatedNow ? true : updated.eliminated,
@@ -831,6 +865,9 @@ class GameEngine {
             ? _state.roundNumber
             : updated.eliminatedRound,
         bestRoundPoints: nextBestRoundPoints,
+        carrotPoints: pointsAfter,
+        roundWinCount: nextRoundWinCount,
+        bustCount: nextBustCount,
       );
       players[idx] = updated;
 
@@ -847,6 +884,10 @@ class GameEngine {
           hpDelta: hpDelta,
           goldDelta: actualGoldDelta,
           hpAfter: hpAfter,
+          pointsDelta: pointsDelta,
+          rankPointsDelta: rankPointsDelta,
+          bonusPointsDelta: bonusPointsDelta,
+          pointsAfter: pointsAfter,
           handSnapshot: [...(sc.handSnapshot ?? updated.hand)],
           notes: [...updated.roundLogs],
         ),
@@ -856,17 +897,42 @@ class GameEngine {
     results.sort((a, b) => a.rank.compareTo(b.rank));
     for (final r in results) {
       final status = r.busted ? '爆牌' : '${r.finalPoints}点';
-      logs.add(
-        '第${r.rank}名 ${r.playerName}：$status｜萝卜点 ${r.hpDelta == 0 ? '保住' : r.hpDelta}（剩${r.hpAfter}）｜+${r.goldDelta}金',
-      );
+      if (isPointsFormat) {
+        final pointsDetail = r.bonusPointsDelta > 0
+            ? '萝卜积分 +${r.pointsDelta}[名次+${r.rankPointsDelta}/祝福+${r.bonusPointsDelta}]（总计${r.pointsAfter}）'
+            : '萝卜积分 +${r.pointsDelta}（总计${r.pointsAfter}）';
+        logs.add(
+          '第${r.rank}名 ${r.playerName}：$status｜$pointsDetail｜+${r.goldDelta}金',
+        );
+      } else {
+        logs.add(
+          '第${r.rank}名 ${r.playerName}：$status｜萝卜点 ${r.hpDelta == 0 ? '保住' : r.hpDelta}（剩${r.hpAfter}）｜+${r.goldDelta}金',
+        );
+      }
     }
 
-    final remainingAlive = players.where((p) => p.isAlive).toList();
+    final settlement = RoundSettlementRecord(
+      roundNumber: _state.roundNumber,
+      results: results,
+    );
+
     String? winnerId;
-    if (remainingAlive.length == 1) {
-      winnerId = remainingAlive.first.id;
-    } else if (remainingAlive.isEmpty) {
-      winnerId = results.first.playerId;
+    if (isPointsFormat) {
+      if (_state.roundNumber >= config.pointsMatchTotalRounds) {
+        final standings = PointsStandingsCalculator.rankFinalStandings(
+          _state.copyWith(players: players, lastSettlement: settlement),
+        );
+        if (standings.isNotEmpty) {
+          winnerId = standings.first.player.id;
+        }
+      }
+    } else {
+      final remainingAlive = players.where((p) => p.isAlive).toList();
+      if (remainingAlive.length == 1) {
+        winnerId = remainingAlive.first.id;
+      } else if (remainingAlive.isEmpty) {
+        winnerId = results.first.playerId;
+      }
     }
 
     _state = _state.copyWith(
@@ -874,10 +940,7 @@ class GameEngine {
       players: players,
       settleQueue: const [],
       clearActiveSettlementBanner: true,
-      lastSettlement: RoundSettlementRecord(
-        roundNumber: _state.roundNumber,
-        results: results,
-      ),
+      lastSettlement: settlement,
       settlementReadyPlayerIds: const [],
       winnerId: winnerId,
       battleLog: logs,
@@ -913,10 +976,21 @@ class GameEngine {
   }
 
   void _advanceFromSettlementNow() {
-    if (_state.winnerId != null || _state.alivePlayers.length <= 1) {
+    if (_state.winnerId != null ||
+        _state.alivePlayers.length <= 1 ||
+        (config.isPointsFormat &&
+            _state.roundNumber >= config.pointsMatchTotalRounds)) {
+      String? resolvedWinnerId = _state.winnerId;
+      if (resolvedWinnerId == null && config.isPointsFormat) {
+        final standings = PointsStandingsCalculator.rankFinalStandings(_state);
+        if (standings.isNotEmpty) {
+          resolvedWinnerId = standings.first.player.id;
+        }
+      }
       _state = _state.copyWith(
         phase: GamePhase.matchOver,
         settlementReadyPlayerIds: const [],
+        winnerId: resolvedWinnerId,
       );
       return;
     }

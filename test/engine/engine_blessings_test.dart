@@ -2676,4 +2676,309 @@ void main() {
       expect((buyJianYue as ShopBuySlotAction).slotIndex, 0);
     });
   });
+
+  group('MatchFormat.points Healing Conversion (复生 / 三位魔王)', () {
+    const pointsConfig = GameBalanceConfig(matchFormat: MatchFormat.points);
+
+    BlessingRuntime makePointsRt([int seed = 1]) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: pointsConfig,
+        rng: Random(seed),
+        nextCardId: () => 'pc_${++cId}',
+        nextInteractionId: () => 'pi_${++iId}',
+      );
+    }
+
+    test('healHpDetailed preserves survival maxHp=10 cap and converts points mode without cap', () {
+      const survivalPlayer = PlayerState(
+        id: 'p1',
+        name: 'Survival',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 9,
+        gold: 2,
+        permanentDeck: [],
+        blessings: [],
+      );
+      final survRes = BlessingEffects.healHpDetailed(
+        survivalPlayer,
+        2,
+        GameBalanceConfig.standard,
+        reason: '测试',
+      );
+      expect(survRes.player.hp, 10);
+      expect(survRes.hpRecovered, 1);
+      expect(survRes.pointsGained, 0);
+      expect(survRes.player.carrotPoints, 0);
+      expect(survRes.player.gold, 2);
+      expect(survRes.player.roundLogs.last, '测试（恢复 2 萝卜点）');
+
+      // Points mode: already has 15 carrotPoints (>10), hp=10, amount=2 -> +1 point & +3 overflow gold
+      const pointsPlayer = PlayerState(
+        id: 'p2',
+        name: 'Points',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 2,
+        carrotPoints: 15,
+        permanentDeck: [],
+        blessings: [],
+      );
+      final ptsRes = BlessingEffects.healHpDetailed(
+        pointsPlayer,
+        2,
+        pointsConfig,
+        reason: '测试',
+      );
+      expect(ptsRes.player.hp, 10);
+      expect(ptsRes.hpRecovered, 0);
+      expect(ptsRes.pointsGained, 1);
+      expect(ptsRes.overflowGoldRequested, 3);
+      expect(ptsRes.overflowGoldGained, 3);
+      expect(ptsRes.goldBlockedByGuZhu, isFalse);
+      expect(ptsRes.player.carrotPoints, 16);
+      expect(ptsRes.player.roundBonusCarrotPoints, 1);
+      expect(ptsRes.player.gold, 5);
+
+      // With 孤注一掷: still grants +1 carrotPoint, overflow gold blocked by addGold
+      final guZhuPlayer = pointsPlayer.copyWith(
+        blessings: const [OwnedBlessing(id: BlessingId.guZhuYiZhi)],
+      );
+      final blockedRes = BlessingEffects.healHpDetailed(
+        guZhuPlayer,
+        2,
+        pointsConfig,
+        reason: '测试',
+      );
+      expect(blockedRes.pointsGained, 1);
+      expect(blockedRes.overflowGoldRequested, 3);
+      expect(blockedRes.overflowGoldGained, 0);
+      expect(blockedRes.goldBlockedByGuZhu, isTrue);
+      expect(blockedRes.player.carrotPoints, 16);
+      expect(blockedRes.player.roundBonusCarrotPoints, 1);
+      expect(blockedRes.player.gold, 2);
+    });
+
+    test('复生 in points mode grants +1 uncapped carrotPoint, updates TriggerEvent text, and does not double-count', () {
+      final rt = makePointsRt();
+      const p0 = PlayerState(
+        id: 'human',
+        name: '管理员',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 1,
+        carrotPoints: 14,
+        permanentDeck: [],
+        hand: [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.ten),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+
+      // Draw 6 -> 23/21 -> 复生 saves (+2 limit -> 23/23), +1 carrotPoint, +3 gold
+      final updated = BlessingEffects.onCardEnteredHand(
+        players: const [p0],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'c3',
+          suit: CardSuit.club,
+          rank: CardRank.six,
+        ),
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+      final res = updated.first;
+
+      expect(res.busted, isFalse);
+      expect(res.hp, 10);
+      expect(res.carrotPoints, 15);
+      expect(res.roundBonusCarrotPoints, 1);
+      expect(res.gold, 4);
+      final fsEvent = events.firstWhere(
+        (e) => e.blessingId == BlessingId.fuSheng,
+      );
+      expect(fsEvent.effects.map((e) => e.label).toList(), [
+        '萝卜积分 +1',
+        '永久点数上限 +2',
+        '巫术金块 +3',
+      ]);
+      expect(res.roundLogs.any((l) => l.contains('复生（萝卜积分 +1）')), isTrue);
+    });
+
+    test('三位魔王 in points mode converts to +1 carrotPoint & +3 overflow gold (or blocked by 孤注一掷)', () {
+      final rt = makePointsRt();
+      const cards = [
+        PlayingCard(id: 'j', suit: CardSuit.spade, rank: CardRank.jack),
+        PlayingCard(id: 'q', suit: CardSuit.heart, rank: CardRank.queen),
+        PlayingCard(id: 'k', suit: CardSuit.diamond, rank: CardRank.king),
+      ];
+      const basePlayer = PlayerState(
+        id: 'p1',
+        name: 'Royal',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 2,
+        carrotPoints: 18,
+        permanentLimitBonus: 9, // limit 30
+        permanentDeck: cards,
+        hand: cards,
+        blessings: [OwnedBlessing(id: BlessingId.sanWeiMoWang)],
+      );
+
+      // Without 孤注一掷
+      final settled = BlessingEffects.onSettlePlayer(basePlayer, rt);
+      final events = rt.drainEvents();
+      expect(settled.basePoints, 66);
+      expect(settled.player.hp, 10);
+      expect(settled.player.carrotPoints, 19);
+      expect(settled.player.roundBonusCarrotPoints, 1);
+      expect(settled.player.gold, 5); // +3 overflow gold
+      final demonEvent = events.single;
+      expect(demonEvent.effects.map((e) => e.label).toList(), [
+        '当前点数变为 66',
+        '萝卜积分 +1',
+        '溢出折算 +3 金块',
+      ]);
+
+      // With 孤注一掷: overflow gold blocked with explicit TriggerEvent label
+      final guZhuPlayer = basePlayer.copyWith(
+        blessings: const [
+          OwnedBlessing(id: BlessingId.sanWeiMoWang),
+          OwnedBlessing(id: BlessingId.guZhuYiZhi),
+        ],
+      );
+      final settledGuZhu = BlessingEffects.onSettlePlayer(guZhuPlayer, rt);
+      final guZhuEvents = rt.drainEvents();
+      expect(settledGuZhu.basePoints, 66);
+      expect(settledGuZhu.player.carrotPoints, 19);
+      expect(settledGuZhu.player.roundBonusCarrotPoints, 1);
+      expect(settledGuZhu.player.gold, 2); // blocked!
+      expect(guZhuEvents.single.effects.map((e) => e.label).toList(), [
+        '当前点数变为 66',
+        '萝卜积分 +1',
+        '孤注一掷：无法获得溢出金块',
+      ]);
+    });
+
+    test('End-to-end R7 settlement: 复生 + 三位魔王 bonus points are NOT doubled and NOT double-counted, and reset on next round', () {
+      const cardJ = PlayingCard(
+        id: 'j',
+        suit: CardSuit.spade,
+        rank: CardRank.jack,
+      );
+      const cardQ = PlayingCard(
+        id: 'q',
+        suit: CardSuit.heart,
+        rank: CardRank.queen,
+      );
+      const cardK = PlayingCard(
+        id: 'k',
+        suit: CardSuit.diamond,
+        rank: CardRank.king,
+      );
+      const oppCard = PlayingCard(
+        id: 'o1',
+        suit: CardSuit.club,
+        rank: CardRank.ten,
+      );
+
+      // Human starts R7 with 15 carrotPoints, permanentLimitBonus +8 (limit 29),
+      // holding J+Q (20) and drawing K (30/29 -> overflow 1 -> 复生 raises limit to 31 & +1 point).
+      // Then in settlement 三位魔王 triggers (J+Q+K -> 66 & +1 point, +3 overflow gold).
+      // R7 rank 1 gives +8 rank points; bonus points remain +2 (NOT x2) -> total +10 -> 25!
+      final initialState = GameState(
+        config: pointsConfig,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 7,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            carrotPoints: 15,
+            permanentLimitBonus: 8,
+            permanentDeck: [cardJ, cardQ, cardK],
+            drawPile: [cardK],
+            hand: [cardJ, cardQ],
+            blessings: [
+              OwnedBlessing(id: BlessingId.fuSheng),
+              OwnedBlessing(id: BlessingId.sanWeiMoWang),
+            ],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            carrotPoints: 10,
+            permanentDeck: [oppCard],
+            drawPile: [],
+            hand: [oppCard],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(initialState, seed: 5);
+      // 1. Human draws K -> 复生 saves & grants +1 carrotPoint (15 -> 16, roundBonus = 1).
+      // Since drawPile is now empty, human auto-stands and enters settlingEffects!
+      var s = engine.dispatch(const AdvanceStepRevealAction());
+      expect(s.playerById('human').busted, isFalse);
+      expect(s.playerById('human').carrotPoints, 16);
+      expect(s.playerById('human').roundBonusCarrotPoints, 1);
+      expect(s.phase, GamePhase.settlingEffects);
+
+      // 2. Advance settlement steps -> 三位魔王 triggers (+1 carrotPoint -> 17, roundBonus = 2)
+      while (s.phase == GamePhase.settlingEffects) {
+        s = engine.dispatch(const AdvanceSettlementStepAction());
+      }
+      expect(s.phase, GamePhase.roundSettlement);
+
+      final humanResult = s.lastSettlement!.results.firstWhere(
+        (r) => r.playerId == 'human',
+      );
+      expect(humanResult.rank, 1);
+      expect(humanResult.rankPointsDelta, 8); // R7 rank 1 = 4 * 2
+      expect(
+        humanResult.bonusPointsDelta,
+        2,
+      ); // 复生 (+1) + 三位魔王 (+1), NOT doubled
+      expect(humanResult.pointsDelta, 10);
+      expect(
+        humanResult.pointsAfter,
+        25,
+      ); // 15 + 10 == 25 (no double-counting!)
+      expect(s.playerById('human').carrotPoints, 25);
+      expect(
+        s.battleLog.any((l) => l.contains('萝卜积分 +10[名次+8/祝福+2]（总计25）')),
+        isTrue,
+      );
+
+      // 3. Proceed to shop then ready all -> R8 starts and resets roundBonusCarrotPoints to 0
+      s = engine.dispatch(const ProceedFromSettlementAction(playerId: 'human'));
+      expect(s.phase, GamePhase.shop);
+      s = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+      s = engine.dispatch(const ShopReadyAction(playerId: 'ai_1'));
+      expect(s.roundNumber, 8);
+      expect(s.playerById('human').roundBonusCarrotPoints, 0);
+      expect(s.playerById('human').carrotPoints, 25);
+    });
+  });
 }
