@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../audio/sound_service.dart';
 import '../../config/app_info.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/models/blessing_model.dart';
@@ -21,6 +22,7 @@ import '../../state/match_view_state.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/blessing_badge.dart';
 import '../widgets/interaction_overlay.dart';
+import '../widgets/pack_loot_overlay.dart';
 import '../widgets/phase_countdown_chip.dart';
 import '../widgets/player_info_dialog.dart';
 import '../widgets/round_start_banner.dart';
@@ -44,6 +46,9 @@ class MatchScreen extends ConsumerStatefulWidget {
 
 class _MatchScreenState extends ConsumerState<MatchScreen> {
   int? _dismissedSettlementRound;
+  String? _dismissedPackLootId;
+  int? _lastPackLootSessionNonce;
+  int _lastPackLootRound = 0;
   int? _lastBannerSessionNonce;
   int _lastShownBannerRound = 0;
   bool _showRoundStartBanner = false;
@@ -54,6 +59,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     super.initState();
     final initial = ref.read(matchViewStateProvider);
     if (initial != null) {
+      _lastPackLootSessionNonce = initial.sessionNonce;
+      _lastPackLootRound = initial.gameState.roundNumber;
       _syncRoundStartBanner(initial, fromListener: false);
     }
   }
@@ -117,12 +124,27 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       if (next == null) {
         _lastBannerSessionNonce = null;
         _lastShownBannerRound = 0;
+        _lastPackLootSessionNonce = null;
+        _lastPackLootRound = 0;
+        _dismissedPackLootId = null;
         if (_showRoundStartBanner && mounted) {
           setState(() => _showRoundStartBanner = false);
         } else {
           _showRoundStartBanner = false;
         }
         return;
+      }
+      if (_lastPackLootSessionNonce != next.sessionNonce ||
+          next.gameState.roundNumber != _lastPackLootRound) {
+        _lastPackLootSessionNonce = next.sessionNonce;
+        _lastPackLootRound = next.gameState.roundNumber;
+        if (_dismissedPackLootId != null) {
+          if (mounted) {
+            setState(() => _dismissedPackLootId = null);
+          } else {
+            _dismissedPackLootId = null;
+          }
+        }
       }
       _syncRoundStartBanner(next, fromListener: true);
     });
@@ -205,6 +227,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
               final double shopMaxH = isTablet
                   ? (constraints.maxHeight * 0.78).clamp(350.0, 560.0)
                   : 350.0;
+              final packLoot = human.shopState?.lastPackLoot;
 
               return Stack(
                 children: [
@@ -732,6 +755,30 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             localPlayerId: viewState.localPlayerId,
                           ),
                         ),
+                      ),
+                    ),
+
+                  // 3b. Pure local 3-card pack loot display modal (《全员征召》)
+                  if (state.phase == GamePhase.shop &&
+                      human.isAlive &&
+                      !(human.shopState?.ready ?? false) &&
+                      packLoot != null &&
+                      packLoot.id != _dismissedPackLootId)
+                    Positioned.fill(
+                      child: PackLootOverlay(
+                        loot: packLoot,
+                        onDismiss: () {
+                          if (settings.hapticsEnabled) {
+                            HapticFeedback.selectionClick();
+                          }
+                          unawaited(
+                            SoundService.instance.play(
+                              GameSfx.uiClick,
+                              enabled: settings.sfxEnabled,
+                            ),
+                          );
+                          setState(() => _dismissedPackLootId = packLoot.id);
+                        },
                       ),
                     ),
 
@@ -1610,6 +1657,7 @@ class _ShopPurchaseAnim {
     required this.prevDiscountActive,
     required this.prevPlayerGold,
     required this.prevNormalFull,
+    required this.prevFreeAllPackActive,
   });
 
   final AnimationController controller;
@@ -1617,6 +1665,7 @@ class _ShopPurchaseAnim {
   final bool prevDiscountActive;
   final int prevPlayerGold;
   final bool prevNormalFull;
+  final bool prevFreeAllPackActive;
 }
 
 class _WitchShopOverlay extends StatefulWidget {
@@ -1656,6 +1705,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
   bool _refreshPrevDiscountActive = false;
   int _refreshPrevPlayerGold = 0;
   bool _refreshPrevNormalFull = false;
+  bool _refreshPrevFreeAllPackActive = false;
   List<int> _refreshAnimatedOrder = const [];
 
   final Map<int, _ShopPurchaseAnim> _purchaseAnims = <int, _ShopPurchaseAnim>{};
@@ -1710,6 +1760,9 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
             .where((b) => !BlessingCatalog.byId(b.id).isSlotlessExtra)
             .length >=
         oldWidget.state.config.maxNormalBlessings;
+    final oldFreeAllPackActive =
+        oldWidget.human.hasBlessing(BlessingId.quanYuanZhengZhao) &&
+        !oldWidget.human.freeAllPackUsedThisShop;
 
     // 1. Detect shop refresh (unlocked slots play staggered diagonal wipe).
     if (newShop.refreshesDone > oldShop.refreshesDone) {
@@ -1733,6 +1786,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       _refreshPrevDiscountActive = oldShop.blessingDiscountActive;
       _refreshPrevPlayerGold = oldWidget.human.gold;
       _refreshPrevNormalFull = oldNormalFull;
+      _refreshPrevFreeAllPackActive = oldFreeAllPackActive;
       _refreshAnimatedOrder = animated;
       if (animated.isNotEmpty) {
         _refreshController.forward(from: 0.0);
@@ -1750,6 +1804,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
           prevDiscountActive: oldShop.blessingDiscountActive,
           prevPlayerGold: oldWidget.human.gold,
           prevNormalFull: oldNormalFull,
+          prevFreeAllPackActive: oldFreeAllPackActive,
         );
       }
     }
@@ -1761,6 +1816,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool prevDiscountActive,
     required int prevPlayerGold,
     required bool prevNormalFull,
+    required bool prevFreeAllPackActive,
   }) {
     _purchaseAnims.remove(slotIndex)?.controller.dispose();
     final ctrl = AnimationController(
@@ -1775,6 +1831,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       prevDiscountActive: prevDiscountActive,
       prevPlayerGold: prevPlayerGold,
       prevNormalFull: prevNormalFull,
+      prevFreeAllPackActive: prevFreeAllPackActive,
     );
     _purchaseAnims[slotIndex] = anim;
     ctrl.addStatusListener((status) {
@@ -1817,6 +1874,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool discountActive,
     required int playerGold,
     required bool normalFull,
+    required bool freeAllPackActive,
     required bool shopReady,
     required bool interactive,
     required double s,
@@ -1860,6 +1918,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     return _PackShopCard(
       slot: slot,
       playerGold: playerGold,
+      freeAllPackActive: freeAllPackActive,
       scale: s,
       onBuy: interactive
           ? () {
@@ -1884,6 +1943,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool discountActive,
     required int playerGold,
     required bool normalFull,
+    required bool freeAllPackActive,
     required bool shopReady,
     required bool interactive,
     required double s,
@@ -1897,6 +1957,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       discountActive: discountActive,
       playerGold: playerGold,
       normalFull: normalFull,
+      freeAllPackActive: freeAllPackActive,
       shopReady: shopReady,
       interactive: interactive && !slot.purchased,
       s: s,
@@ -1919,6 +1980,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required int slotIndex,
     required ShopState shop,
     required bool normalFull,
+    required bool freeAllPackActive,
     required double s,
     required Map<BlessingId, OwnedBlessing> ownedById,
     required Set<BlessingId> ownedIds,
@@ -1952,6 +2014,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   discountActive: _refreshPrevDiscountActive,
                   playerGold: _refreshPrevPlayerGold,
                   normalFull: _refreshPrevNormalFull,
+                  freeAllPackActive: _refreshPrevFreeAllPackActive,
                   shopReady: shop.ready,
                   interactive: false,
                   s: s,
@@ -1964,6 +2027,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   discountActive: shop.blessingDiscountActive,
                   playerGold: widget.human.gold,
                   normalFull: normalFull,
+                  freeAllPackActive: freeAllPackActive,
                   shopReady: shop.ready,
                   interactive: localT >= 0.85,
                   s: s,
@@ -2011,6 +2075,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         discountActive: purchaseAnim.prevDiscountActive,
         playerGold: purchaseAnim.prevPlayerGold,
         normalFull: purchaseAnim.prevNormalFull,
+        freeAllPackActive: purchaseAnim.prevFreeAllPackActive,
         shopReady: true,
         interactive: false,
         s: s,
@@ -2023,6 +2088,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         discountActive: shop.blessingDiscountActive,
         playerGold: widget.human.gold,
         normalFull: normalFull,
+        freeAllPackActive: freeAllPackActive,
         shopReady: true,
         interactive: false,
         s: s,
@@ -2100,6 +2166,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       discountActive: shop.blessingDiscountActive,
       playerGold: widget.human.gold,
       normalFull: normalFull,
+      freeAllPackActive: freeAllPackActive,
       shopReady: shop.ready,
       interactive: true,
       s: s,
@@ -2126,6 +2193,9 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         .toList(growable: false);
     final normalFull =
         normalBlessings.length >= state.config.maxNormalBlessings;
+    final freeAllPackActive =
+        human.hasBlessing(BlessingId.quanYuanZhengZhao) &&
+        !human.freeAllPackUsedThisShop;
     final lockedCount = shop.slots
         .where((slot) => slot.locked && !slot.purchased)
         .length;
@@ -2322,6 +2392,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                               slotIndex: i,
                               shop: shop,
                               normalFull: normalFull,
+                              freeAllPackActive: freeAllPackActive,
                               s: s,
                               ownedById: ownedById,
                               ownedIds: ownedIds,
@@ -3447,6 +3518,7 @@ class _PackShopCard extends StatelessWidget {
     required this.playerGold,
     required this.onBuy,
     required this.onToggleLock,
+    this.freeAllPackActive = false,
     this.scale = 1.0,
   });
 
@@ -3454,13 +3526,20 @@ class _PackShopCard extends StatelessWidget {
   final int playerGold;
   final VoidCallback onBuy;
   final VoidCallback onToggleLock;
+  final bool freeAllPackActive;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
     final s = scale;
     final isChange = slot.kind == ShopItemKind.changePack;
-    final price = slot.basePrice;
+    final isFreeAll = !isChange && freeAllPackActive && !slot.purchased;
+    final price = slot.effectivePrice(
+      blessingDiscountActive: false,
+      normalDiscount: 0,
+      extraDiscount: 0,
+      freeCardPackActive: freeAllPackActive,
+    );
     final canAfford = playerGold >= price;
     final buyable = !slot.purchased && canAfford;
     final isLocked = slot.locked && !slot.purchased;
@@ -3473,7 +3552,7 @@ class _PackShopCard extends StatelessWidget {
     final desc = isChange
         ? slot.changePackType!.description
         : slot.cardPackType!.description;
-    final badgeText = isChange ? '变化·7选1' : '牌包·3选1';
+    final badgeText = isChange ? '变化·7选1' : (isFreeAll ? '全拿·3张' : '牌包·3选1');
 
     return Container(
       decoration: BoxDecoration(
@@ -3569,23 +3648,57 @@ class _PackShopCard extends StatelessWidget {
             child: GestureDetector(
               onTap: buyable ? onBuy : null,
               child: Container(
-                padding: EdgeInsets.symmetric(vertical: 5 * s),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 4 * s,
+                  vertical: 5 * s,
+                ),
                 alignment: Alignment.center,
                 color: slot.purchased
                     ? EndfieldColors.bgSubtle
-                    : (buyable
-                          ? EndfieldColors.dialDark
-                          : EndfieldColors.bgSubtle),
-                child: Text(
-                  slot.purchased ? '---' : '$price 金块 · 开启',
-                  style: TextStyle(
-                    fontSize: 11 * s,
-                    fontWeight: FontWeight.w900,
-                    color: slot.purchased
-                        ? EndfieldColors.textMuted
-                        : (buyable ? bandColor : EndfieldColors.magenta),
-                  ),
-                ),
+                    : (isFreeAll
+                          ? EndfieldColors.yellow
+                          : (buyable
+                                ? EndfieldColors.dialDark
+                                : EndfieldColors.bgSubtle)),
+                child: isFreeAll
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '${slot.basePrice}',
+                              style: TextStyle(
+                                fontSize: 10 * s,
+                                fontWeight: FontWeight.w800,
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: EndfieldColors.textSecondary,
+                                color: EndfieldColors.textSecondary,
+                              ),
+                            ),
+                            SizedBox(width: 4 * s),
+                            Text(
+                              '0 金 · 全拿',
+                              style: TextStyle(
+                                fontSize: 11 * s,
+                                fontWeight: FontWeight.w900,
+                                color: EndfieldColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Text(
+                        slot.purchased ? '---' : '$price 金块 · 开启',
+                        style: TextStyle(
+                          fontSize: 11 * s,
+                          fontWeight: FontWeight.w900,
+                          color: slot.purchased
+                              ? EndfieldColors.textMuted
+                              : (buyable ? bandColor : EndfieldColors.magenta),
+                        ),
+                      ),
               ),
             ),
           ),

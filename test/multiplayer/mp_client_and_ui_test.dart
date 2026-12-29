@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
 import 'package:carrotjack/engine/game_engine.dart';
+import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/projection/state_projector.dart';
 import 'package:carrotjack/multiplayer/client/local_server_config.dart';
 import 'package:carrotjack/multiplayer/client/mp_client.dart';
@@ -32,6 +34,7 @@ import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/connection_overlay.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
+import 'package:carrotjack/ui/widgets/pack_loot_overlay.dart';
 import 'package:carrotjack/ui/widgets/player_info_dialog.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
 
@@ -1398,6 +1401,157 @@ void main() {
         expect(find.text('观战中 // SPECTATING'), findsOneWidget);
         expect(find.text('抽牌  HIT'), findsNothing);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Multiplayer shop PackLootOverlay renders only for purchasing seat and stays hidden on opponent screen',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(915, 412));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const seats = [
+          SeatSetup(id: 'p0', name: '零号买家', seatType: SeatType.human),
+          SeatSetup(id: 'p1', name: '一号对手', seatType: SeatType.human),
+          SeatSetup(id: 'ai2', name: 'AI2', seatType: SeatType.ai),
+          SeatSetup(id: 'ai3', name: 'AI3', seatType: SeatType.ai),
+        ];
+        final base = GameEngine(
+          seed: 61,
+          config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+          seats: seats,
+        ).state;
+        const shopSlots = [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.enchanted,
+          ),
+          ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.changePack,
+            basePrice: 2,
+            purchased: false,
+            changePackType: ChangePackType.random,
+          ),
+        ];
+        final players = [...base.players];
+        players[0] = players[0].copyWith(
+          gold: 0,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+            OwnedBlessing(id: BlessingId.kuoJun),
+          ],
+          freeAllPackUsedThisShop: false,
+          shopState: const ShopState(
+            slots: shopSlots,
+            blessingDiscountActive: false,
+            refreshesDone: 0,
+            ready: false,
+          ),
+        );
+        players[1] = players[1].copyWith(
+          gold: 3,
+          shopState: const ShopState(
+            slots: shopSlots,
+            blessingDiscountActive: false,
+            refreshesDone: 0,
+            ready: false,
+          ),
+        );
+        final engine = GameEngine.fromState(
+          base.copyWith(
+            roundNumber: 2,
+            stepNumber: 3,
+            phase: GamePhase.shop,
+            players: players,
+          ),
+          seed: 61,
+        );
+
+        // Buyer p0 purchases the free-all pack via authoritative engine
+        final afterBuy = engine.dispatch(
+          const ShopBuySlotAction(playerId: 'p0', slotIndex: 0),
+        );
+        expect(afterBuy.players[0].shopState?.lastPackLoot, isNotNull);
+
+        // 1. Buyer perspective (p0) -> PackLootOverlay is shown with ×2 badge
+        final projectedForBuyer = StateProjector.projectForViewer(
+          afterBuy,
+          'p0',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('mp_loot_buyer_scope'),
+            overrides: [
+              matchControllerProvider.overrideWith(
+                () => _FixedMatchCtrl(projectedForBuyer),
+              ),
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(
+                  const MatchUiMeta(
+                    localPlayerId: 'p0',
+                    hostRulesOverride: MatchRulesConfig(
+                      cardPoolMode: CardPoolMode.reverie,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsOneWidget);
+        expect(find.text('全员征召 · 3 牌全收'), findsOneWidget);
+        expect(find.text('×2 扩军翻倍（共入库 6 张）'), findsOneWidget);
+
+        // 2. Opponent perspective (p1) -> Shop is visible with ZERO PackLootOverlay
+        final projectedForOpponent = StateProjector.projectForViewer(
+          afterBuy,
+          'p1',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('mp_loot_opponent_scope'),
+            overrides: [
+              matchControllerProvider.overrideWith(
+                () => _FixedMatchCtrl(projectedForOpponent),
+              ),
+              matchUiMetaProvider.overrideWith(
+                () => _FixedUiMeta(
+                  const MatchUiMeta(
+                    localPlayerId: 'p1',
+                    hostRulesOverride: MatchRulesConfig(
+                      cardPoolMode: CardPoolMode.reverie,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.text('巫术商店 // SHOP'), findsOneWidget);
+        expect(find.byType(PackLootOverlay), findsNothing);
+        expect(find.text('全员征召 · 3 牌全收'), findsNothing);
       },
     );
   });

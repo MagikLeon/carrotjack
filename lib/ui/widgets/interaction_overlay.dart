@@ -153,81 +153,100 @@ class InteractionOverlay extends StatelessWidget {
           includeBustHooks: false,
           cardAlreadyRevealed: true,
         );
+        final hookPreview = keepPreview.isBusted
+            ? BlessingEffects.previewDrawOutcome(
+                player: player,
+                card: card,
+                defaultPointLimit: gameState.config.defaultPointLimit,
+                includeBustHooks: true,
+                cardAlreadyRevealed: true,
+              )
+            : null;
+        final savedByColossus =
+            hookPreview?.outcome == BustPreviewKind.savedByColossusOverstep;
         final discardSim = ScoreCalculator.evaluate(
           hand: player.hand,
           pointLimit: limit,
           pointAdjustment: player.roundPointAdjustment,
           sevenTransgressionCount: player.sevenTransgressionCount,
         );
-        final keepPreviewText = keepPreview.isBusted
+        final keepPreviewText = savedByColossus
+            ? '若保留：点数变为 ${hookPreview!.points} / ${hookPreview.pointLimit}（触发巨像越界 · 强制停牌）'
+            : keepPreview.isBusted
             ? '若保留：点数变为 ${keepPreview.points} / $limit（将触发爆牌！）'
             : keepPreview.sevenTransgressionTriggered
             ? '若保留：点数变为 ${keepPreview.points} / $limit（触发 7的僭越）'
             : '若保留：点数变为 ${keepPreview.points} / $limit';
+        final keepPreviewColor = savedByColossus
+            ? EndfieldColors.cyanInk
+            : (keepPreview.isBusted
+                  ? EndfieldColors.magenta
+                  : EndfieldColors.emerald);
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             PlayingCardWidget(card: card, width: 84 * s, height: 118 * s),
             SizedBox(width: 24 * s),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  keepPreviewText,
-                  style: TextStyle(
-                    fontSize: 13 * s,
-                    fontWeight: FontWeight.w900,
-                    color: keepPreview.isBusted
-                        ? EndfieldColors.magenta
-                        : EndfieldColors.emerald,
-                  ),
-                ),
-                if (caiJunDrop != null) ...[
-                  SizedBox(height: 4 * s),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    '（裁军将弃置首张手牌 ${caiJunDrop.suit.symbol}${caiJunDrop.displayLabel}）',
+                    keepPreviewText,
                     style: TextStyle(
-                      fontSize: 11 * s,
-                      fontWeight: FontWeight.w700,
-                      color: EndfieldColors.textSecondary,
+                      fontSize: 13 * s,
+                      fontWeight: FontWeight.w900,
+                      color: keepPreviewColor,
                     ),
                   ),
-                ],
-                if (discardSim.isBusted) ...[
-                  SizedBox(height: 4 * s),
-                  Text(
-                    '若丢弃：当前点数 ${discardSim.currentPoints} / $limit（仍将触发爆牌！）',
-                    style: TextStyle(
-                      fontSize: 11.5 * s,
-                      fontWeight: FontWeight.w800,
-                      color: EndfieldColors.magenta,
-                    ),
-                  ),
-                ],
-                SizedBox(height: 14 * s),
-                Row(
-                  children: [
-                    EndfieldButton(
-                      label: '保留入手',
-                      icon: Icons.check,
-                      backgroundColor: EndfieldColors.yellow,
-                      foregroundColor: EndfieldColors.ink,
-                      onPressed: () =>
-                          controller.resolveRetrospect(discard: false),
-                    ),
-                    SizedBox(width: 12 * s),
-                    EndfieldButton(
-                      label: '回溯丢弃',
-                      icon: Icons.undo,
-                      backgroundColor: EndfieldColors.dialDark,
-                      foregroundColor: Colors.white,
-                      onPressed: () =>
-                          controller.resolveRetrospect(discard: true),
+                  if (caiJunDrop != null) ...[
+                    SizedBox(height: 4 * s),
+                    Text(
+                      '（裁军将弃置首张手牌 ${caiJunDrop.suit.symbol}${caiJunDrop.displayLabel}）',
+                      style: TextStyle(
+                        fontSize: 11 * s,
+                        fontWeight: FontWeight.w700,
+                        color: EndfieldColors.textSecondary,
+                      ),
                     ),
                   ],
-                ),
-              ],
+                  if (discardSim.isBusted) ...[
+                    SizedBox(height: 4 * s),
+                    Text(
+                      '若丢弃：当前点数 ${discardSim.currentPoints} / $limit（仍将触发爆牌！）',
+                      style: TextStyle(
+                        fontSize: 11.5 * s,
+                        fontWeight: FontWeight.w800,
+                        color: EndfieldColors.magenta,
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 14 * s),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EndfieldButton(
+                        label: '保留入手',
+                        icon: Icons.check,
+                        backgroundColor: EndfieldColors.yellow,
+                        foregroundColor: EndfieldColors.ink,
+                        onPressed: () =>
+                            controller.resolveRetrospect(discard: false),
+                      ),
+                      SizedBox(width: 12 * s),
+                      EndfieldButton(
+                        label: '回溯丢弃',
+                        icon: Icons.undo,
+                        backgroundColor: EndfieldColors.dialDark,
+                        foregroundColor: Colors.white,
+                        onPressed: () =>
+                            controller.resolveRetrospect(discard: true),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         );

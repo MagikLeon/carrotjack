@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
+import 'package:carrotjack/engine/game_actions.dart';
+import 'package:carrotjack/engine/game_engine.dart';
 import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
@@ -19,6 +21,8 @@ import 'package:carrotjack/ui/screens/home_screen.dart';
 import 'package:carrotjack/ui/screens/rules_settings_screen.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
+import 'package:carrotjack/ui/widgets/interaction_overlay.dart';
+import 'package:carrotjack/ui/widgets/pack_loot_overlay.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 import 'package:carrotjack/ui/widgets/round_start_banner.dart';
 import 'package:carrotjack/ui/widgets/settlement_overlay.dart';
@@ -77,6 +81,38 @@ class _BannerSpyController extends MatchController {
   @override
   void skipRoundStartBanner() {
     skipBannerCalls++;
+  }
+}
+
+class _EngineBackedShopController extends MatchController {
+  _EngineBackedShopController(this._engine);
+  final GameEngine _engine;
+
+  @override
+  GameState? build() => _engine.state;
+
+  @override
+  void buyShopSlot(int slotIndex) {
+    state = _engine.dispatch(
+      ShopBuySlotAction(playerId: 'human', slotIndex: slotIndex),
+    );
+  }
+
+  @override
+  void refreshShop() {
+    state = _engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+  }
+
+  @override
+  void toggleShopSlotLock(int slotIndex) {
+    state = _engine.dispatch(
+      ShopToggleLockAction(playerId: 'human', slotIndex: slotIndex),
+    );
+  }
+
+  @override
+  void shopReady() {
+    state = _engine.dispatch(const ShopReadyAction(playerId: 'human'));
   }
 }
 
@@ -4435,6 +4471,444 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(find.text('管理员 赢得积分赛'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Reverie P2 UI: Colossus Overstep Retrospect & QuanYuanZhengZhao Shop', () {
+    GameState buildRetrospectState({
+      required PlayingCard revealedCard,
+      required List<OwnedBlessing> blessings,
+      bool colossusUsed = false,
+      bool pendingRetrospect = true,
+    }) {
+      const hand = [
+        PlayingCard(id: 'rh1', suit: CardSuit.spade, rank: CardRank.ten),
+        PlayingCard(id: 'rh2', suit: CardSuit.heart, rank: CardRank.eight),
+      ];
+      final drawPile = [
+        const PlayingCard(id: 'rd1', suit: CardSuit.club, rank: CardRank.nine),
+        const PlayingCard(
+          id: 'rd2',
+          suit: CardSuit.diamond,
+          rank: CardRank.ten,
+        ),
+      ];
+      final interaction = PendingInteraction(
+        id: 'int_retro_1',
+        kind: PendingInteractionKind.retrospectDiscard,
+        title: '附术·回溯',
+        subtitle: '是否将刚抽到的牌放回牌库并弃置？',
+        cardCandidates: [revealedCard],
+      );
+      return GameState(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [...hand, ...drawPile, revealedCard],
+            drawPile: drawPile,
+            hand: hand,
+            blessings: blessings,
+            colossusOverstepTriggeredThisRound: colossusUsed,
+            pendingInteractions: pendingRetrospect ? [interaction] : const [],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'Retrospect modal shows cyan Colossus Overstep hint for >=8 number card, keeps magenta bust warning for non-heavy card, and leaves raw bust banner unchanged',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // 1. Heavy number card (9) + 《巨像越界》 -> cyan forced-stand hint (NOT red bust warning)
+        final heavyState = buildRetrospectState(
+          revealedCard: const PlayingCard(
+            id: 'retro_nine',
+            suit: CardSuit.diamond,
+            rank: CardRank.nine,
+            enchantment: CardEnchantment.retrospect,
+          ),
+          blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+        );
+        final heavyContainer = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(heavyState),
+            ),
+          ],
+        );
+        addTearDown(heavyContainer.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: heavyContainer,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(InteractionOverlay), findsOneWidget);
+
+        final colossusHintFinder = find.text('若保留：点数变为 27 / 21（触发巨像越界 · 强制停牌）');
+        expect(colossusHintFinder, findsOneWidget);
+        expect(find.textContaining('将触发爆牌！'), findsNothing);
+        final colossusText = tester.widget<Text>(colossusHintFinder);
+        expect(colossusText.style?.color, EndfieldColors.cyanInk);
+
+        // 2. Non-heavy number card (5) + 《巨像越界》 -> keeps original magenta bust warning
+        final smallBustState = buildRetrospectState(
+          revealedCard: const PlayingCard(
+            id: 'retro_five',
+            suit: CardSuit.club,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.retrospect,
+          ),
+          blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+        );
+        final smallContainer = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(smallBustState),
+            ),
+          ],
+        );
+        addTearDown(smallContainer.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: const ValueKey('retro_small_scope'),
+            container: smallContainer,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        final bustWarnFinder = find.text('若保留：点数变为 23 / 21（将触发爆牌！）');
+        expect(bustWarnFinder, findsOneWidget);
+        expect(find.textContaining('触发巨像越界'), findsNothing);
+        final bustWarnText = tester.widget<Text>(bustWarnFinder);
+        expect(bustWarnText.style?.color, EndfieldColors.magenta);
+
+        // 3. Tabletop raw bust probability banner stays pure raw (100% 不含祝福影响) even with 《巨像越界》
+        final decisionState = buildRetrospectState(
+          revealedCard: const PlayingCard(
+            id: 'retro_unused',
+            suit: CardSuit.diamond,
+            rank: CardRank.nine,
+          ),
+          blessings: const [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+          pendingRetrospect: false,
+        );
+        final decisionContainer = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(decisionState),
+            ),
+          ],
+        );
+        addTearDown(decisionContainer.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: const ValueKey('colossus_raw_bust_scope'),
+            container: decisionContainer,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        final bustBanner = find.byKey(const ValueKey('match_bust_banner'));
+        expect(bustBanner, findsOneWidget);
+        expect(
+          find.descendant(of: bustBanner, matching: find.text('100%')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: bustBanner, matching: find.text('不含祝福影响')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'QuanYuanZhengZhao shop shows 全拿·3张 & 0 金 · 全拿 (change pack stays 2 金块), buys at 0 gold, opens PackLootOverlay with/without KuoJun badge, and dismisses cleanly via button or backdrop without re-opening',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        GameEngine buildShopEngine({
+          required int gold,
+          required List<OwnedBlessing> blessings,
+        }) {
+          final base = GameEngine(
+            seed: 42,
+            config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+          ).state;
+          const shopSlots = [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.large,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.enchanted,
+            ),
+            ShopSlot(
+              slotIndex: 2,
+              kind: ShopItemKind.changePack,
+              basePrice: 2,
+              purchased: false,
+              changePackType: ChangePackType.random,
+            ),
+            ShopSlot(
+              slotIndex: 3,
+              kind: ShopItemKind.blessing,
+              basePrice: 2,
+              purchased: false,
+              blessingId: BlessingId.kuoJun,
+            ),
+            ShopSlot(
+              slotIndex: 4,
+              kind: ShopItemKind.blessing,
+              basePrice: 2,
+              purchased: false,
+              blessingId: BlessingId.xinBingXunLian,
+            ),
+          ];
+          final players = [...base.players];
+          players[0] = players[0].copyWith(
+            gold: gold,
+            blessings: blessings,
+            freeAllPackUsedThisShop: false,
+            shopState: const ShopState(
+              slots: shopSlots,
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: false,
+            ),
+          );
+          final shopState = base.copyWith(
+            roundNumber: 2,
+            stepNumber: 3,
+            phase: GamePhase.shop,
+            players: players,
+          );
+          return GameEngine.fromState(shopState, seed: 42);
+        }
+
+        // --- Scenario A: Without 《扩军》, 0 gold, dismiss via 「全部收下」 button ---
+        final engineNoKuoJun = buildShopEngine(
+          gold: 0,
+          blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
+        );
+        final ctrlA = _EngineBackedShopController(engineNoKuoJun);
+        final containerA = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrlA)],
+        );
+        addTearDown(containerA.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: containerA,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        // 2 card packs show 全拿·3张 & 0 金 · 全拿; change pack stays 变化·7选1 & 2 金块 · 开启
+        expect(find.text('全拿·3张'), findsNWidgets(2));
+        expect(find.text('0 金 · 全拿'), findsNWidgets(2));
+        expect(find.text('变化·7选1'), findsOneWidget);
+        expect(find.text('2 金块 · 开启'), findsOneWidget);
+        expect(find.text('牌包·3选1'), findsNothing);
+
+        // Tap first card pack at 0 gold -> immediately opens PackLootOverlay
+        await tester.tap(find.text('0 金 · 全拿').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+
+        expect(find.byType(PackLootOverlay), findsOneWidget);
+        expect(find.text('全员征召 · 3 牌全收'), findsOneWidget);
+        expect(find.text('大牌牌包 · 3 张牌已全部加入牌库'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('pack_loot_kuojun_badge')),
+          findsNothing,
+        );
+        expect(find.text('×2 扩军翻倍（共入库 6 张）'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(PackLootOverlay),
+            matching: find.byType(PlayingCardWidget),
+          ),
+          findsNWidgets(3),
+        );
+
+        // Tap 「全部收下」 -> dismisses locally; remaining card pack reverts to 1 金块 · 开启
+        await tester.tap(
+          find.byKey(const ValueKey('pack_loot_confirm_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+        expect(find.text('全拿·3张'), findsNothing);
+        expect(find.text('0 金 · 全拿'), findsNothing);
+        // 1 unpurchased card pack + 1 grayscaled purchased underlay both show 牌包·3选1
+        expect(find.text('牌包·3选1'), findsNWidgets(2));
+        expect(find.text('已拆封'), findsOneWidget);
+        expect(find.text('1 金块 · 开启'), findsOneWidget);
+
+        // Refresh shop (free first refresh) -> does not re-open dismissed loot
+        await tester.tap(find.text('刷新（免费）'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+
+        // --- Scenario B: With 《扩军》 + enchanted card pack, dismiss via outer backdrop tap ---
+        final engineWithKuoJun = buildShopEngine(
+          gold: 5,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+            OwnedBlessing(id: BlessingId.kuoJun),
+          ],
+        );
+        final ctrlB = _EngineBackedShopController(engineWithKuoJun);
+        final containerB = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrlB)],
+        );
+        addTearDown(containerB.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: const ValueKey('pack_loot_kuojun_scope'),
+            container: containerB,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        // Tap second card pack (附术牌包)
+        await tester.tap(find.text('0 金 · 全拿').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+
+        expect(find.byType(PackLootOverlay), findsOneWidget);
+        expect(find.text('附术牌包 · 3 张牌已全部加入牌库'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('pack_loot_kuojun_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('×2 扩军翻倍（共入库 6 张）'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(PackLootOverlay),
+            matching: find.byType(PlayingCardWidget),
+          ),
+          findsNWidgets(3),
+        );
+
+        // Tap outside dark backdrop -> closes overlay cleanly
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+
+        // Continue shopping (buy remaining normal card pack for 1 gold) -> opens regular 3-pick-1, NOT PackLootOverlay
+        await tester.tap(find.text('1 金块 · 开启'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+        expect(find.byType(InteractionOverlay), findsOneWidget);
       },
     );
   });
