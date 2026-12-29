@@ -21,8 +21,10 @@ abstract final class MatchAnimationTimings {
   static const int pointerTurnWaitMarginMs = 20;
   static const int winnerSweepWaitMarginMs = 30;
   static const int ultimateWaitMarginMs = 30;
+  static const int roundStartBannerWaitMarginMs = 30;
 
   // Core UI animation base durations at 1x (ms).
+  static const int roundStartBannerBaseMs = 1300;
   static const int dealFlightBaseMs = 270;
   static const int consumeFlipBaseMs = 960;
   static const int cardMorphBaseMs = 600;
@@ -105,6 +107,12 @@ abstract final class MatchAnimationTimings {
       (baseMs / speed.multiplier).round();
 
   // --- Core UI animation durations ---
+  static int roundStartBannerAnimMs(AnimationSpeed speed) =>
+      scaleMs(roundStartBannerBaseMs, speed);
+
+  static Duration roundStartBannerAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: roundStartBannerAnimMs(speed));
+
   static int dealFlightAnimMs(AnimationSpeed speed) =>
       scaleMs(dealFlightBaseMs, speed);
 
@@ -181,6 +189,12 @@ abstract final class MatchAnimationTimings {
   ) => Duration(milliseconds: ultimateBannerAnimMsForEvent(event, speed));
 
   // --- Controller wait durations (UI anim + unscaled safety margin) ---
+  static int roundStartBannerWaitMs(AnimationSpeed speed) =>
+      roundStartBannerAnimMs(speed) + roundStartBannerWaitMarginMs;
+
+  static Duration roundStartBannerWaitDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: roundStartBannerWaitMs(speed));
+
   static int dealFlightWaitMs(AnimationSpeed speed) =>
       dealFlightAnimMs(speed) + flightWaitMarginMs;
 

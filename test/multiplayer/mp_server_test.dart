@@ -775,5 +775,206 @@ void main() {
       p0.sendAction(ProceedFromSettlementAction(playerId: p0.playerId!));
       await p0.waitUntil(() => p0.latestMatch?.state.phase == GamePhase.shop);
     });
+
+    test('RoomTimingConfig adds fixed unscaled roundStartBannerBeatMs before new-round first deal', () async {
+      expect(RoomTimingConfig.standard.roundStartBannerBeatMs, 1200);
+      expect(RoomTimingConfig.fastTest.roundStartBannerBeatMs, 0);
+
+      final firstDealArrived = Completer<int>();
+      final stopwatch = Stopwatch();
+      final actor = RoomActor(
+        roomCode: 'BEAT01',
+        hostPlayerId: 'h0',
+        hostNickname: '房主',
+        config: const RoomConfig(
+          animationSpeed: AnimationSpeed.fast,
+          timerPreset: TurnTimerPreset.unlimited,
+        ),
+        timing: const RoomTimingConfig(
+          dealStepIntervalMs: 20,
+          extraEventBeatMs: 6,
+          settleStepIntervalMs: 12,
+          settlementFinalBeatMs: 12,
+          roundStartBannerBeatMs: 120,
+          aiDecisionDelayMs: 10,
+          aiInteractionDelayMs: 10,
+          aiShopStepDelayMs: 8,
+          timeoutScale: 0.015,
+          useAccurateEventPlayback: false,
+        ),
+        seedGenerator: () => 505,
+        sendToPlayer: (playerId, msg) {
+          if (playerId == 'h0' &&
+              msg is MatchUpdateServerMessage &&
+              msg.seq == 2 &&
+              !firstDealArrived.isCompleted) {
+            firstDealArrived.complete(stopwatch.elapsedMilliseconds);
+          }
+        },
+      );
+      addTearDown(actor.dispose);
+
+      stopwatch.start();
+      expect(actor.startMatch('h0'), isNull);
+      final elapsedMs = await firstDealArrived.future.timeout(
+        const Duration(seconds: 2),
+      );
+      // Even at AnimationSpeed.fast (2x), fixed 120ms banner beat is NOT halved.
+      expect(elapsedMs, greaterThanOrEqualTo(100));
+    });
+
+    test('Points format multiplayer match plays all 8 rounds without elimination and skips R8 shop to matchOver', () async {
+      final server = WsRoomServer(
+        timing: RoomTimingConfig.fastTest,
+        seedGenerator: () => 808,
+      );
+      final port = await server.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+
+      final host = await _TestWsClient.connect(
+        port,
+        deviceToken: 'pts_h',
+        nickname: '积分房主',
+      );
+      final guest = await _TestWsClient.connect(
+        port,
+        deviceToken: 'pts_g',
+        nickname: '积分队友',
+      );
+      addTearDown(() async {
+        await host.close();
+        await guest.close();
+      });
+
+      host.send(const CreateRoomClientMessage());
+      final code =
+          (await host.waitFor<RoomSnapshotServerMessage>()).room.roomCode;
+      guest.send(JoinRoomClientMessage(roomCode: code));
+      await guest.waitUntil(() => guest.latestRoom?.roomCode == code);
+
+      // Host switches room to points format and broadcasts to guest.
+      host.send(
+        const UpdateRoomConfigClientMessage(
+          config: RoomConfig(
+            matchFormat: MatchFormat.points,
+            timerPreset: TurnTimerPreset.unlimited,
+          ),
+        ),
+      );
+      await guest.waitUntil(
+        () => guest.latestRoom?.config.matchFormat == MatchFormat.points,
+      );
+      guest.send(const SetReadyClientMessage(ready: true));
+      await host.waitUntil(
+        () => host.latestRoom?.allNonHostHumansReady ?? false,
+      );
+
+      host.send(const StartMatchClientMessage());
+      await host.waitUntil(
+        () => host.latestMatch?.state.phase == GamePhase.stepDecision,
+      );
+      expect(host.latestMatch?.state.config.matchFormat, MatchFormat.points);
+      expect(guest.latestMatch?.state.config.matchFormat, MatchFormat.points);
+
+      final clients = [host, guest];
+      final sentMarkers = <String>{};
+      final seenShopRounds = <int>{};
+      final stopwatch = Stopwatch()..start();
+
+      while (host.latestMatch?.state.phase != GamePhase.matchOver) {
+        if (stopwatch.elapsed > const Duration(seconds: 15)) {
+          fail(
+            'Points match did not finish 8 rounds in time; '
+            'phase=${host.latestMatch?.state.phase}, '
+            'round=${host.latestMatch?.state.roundNumber}',
+          );
+        }
+
+        for (final c in clients) {
+          final m = c.latestMatch;
+          if (m == null) continue;
+          final s = m.state;
+          final me = s.playerById(c.playerId!);
+
+          if (s.phase == GamePhase.shop) {
+            seenShopRounds.add(s.roundNumber);
+          }
+
+          if (me.hasPendingInteraction) {
+            final inter = me.currentInteraction!;
+            final key = '${c.playerId}:inter:${inter.id}';
+            if (sentMarkers.add(key)) {
+              switch (inter.kind) {
+                case PendingInteractionKind.retrospectDiscard:
+                  c.sendAction(
+                    ResolveRetrospectAction(
+                      playerId: c.playerId!,
+                      discard: false,
+                    ),
+                  );
+                case PendingInteractionKind.enlistmentInspect:
+                  c.sendAction(
+                    ResolveEnlistmentAction(
+                      playerId: c.playerId!,
+                      chosenCardId: inter.cardCandidates.first.id,
+                    ),
+                  );
+                case PendingInteractionKind.chooseBlessingSuit:
+                  c.sendAction(
+                    ResolveBlessingSuitAction(
+                      playerId: c.playerId!,
+                      suit: CardSuit.spade,
+                    ),
+                  );
+                case PendingInteractionKind.choosePackCard:
+                  c.sendAction(ResolvePackCardAction(playerId: c.playerId!));
+                case PendingInteractionKind.chooseChangeCardAndEffect:
+                  c.sendAction(
+                    ResolveChangeAction(playerId: c.playerId!, skip: true),
+                  );
+              }
+            }
+            continue;
+          }
+
+          if (s.phase == GamePhase.stepDecision &&
+              me.isAlive &&
+              !me.stood &&
+              !me.busted &&
+              me.stepDecision == StepDecision.none) {
+            final key = '${c.playerId}:dec:${s.roundNumber}:${s.stepNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(StandAction(playerId: c.playerId!));
+            }
+          } else if (s.phase == GamePhase.roundSettlement &&
+              !s.settlementReadyPlayerIds.contains(c.playerId!)) {
+            final key = '${c.playerId}:settle:${s.roundNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(ProceedFromSettlementAction(playerId: c.playerId!));
+            }
+          } else if (s.phase == GamePhase.shop &&
+              !(me.shopState?.ready ?? true)) {
+            final key = '${c.playerId}:shop:${s.roundNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(ShopReadyAction(playerId: c.playerId!));
+            }
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      await host.waitUntil(() => host.latestRoom?.phase == RoomPhase.postMatch);
+      await guest.waitUntil(
+        () => guest.latestRoom?.phase == RoomPhase.postMatch,
+      );
+
+      final finalState = host.latestMatch!.state;
+      expect(finalState.roundNumber, 8);
+      expect(finalState.winnerId, isNotNull);
+      expect(finalState.players.every((p) => p.isAlive && p.hp == 10), isTrue);
+      expect(seenShopRounds.contains(8), isFalse);
+    });
   });
 }

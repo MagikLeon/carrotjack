@@ -23,6 +23,11 @@ class RulesSettingsScreen extends ConsumerWidget {
     final isHostManaged = hostRules != null;
     final effectiveRules = hostRules ?? settings.matchRules;
     final effectiveSpeed = effectiveRules.animationSpeed;
+    final isInPointsMatch = ref.watch(
+      matchControllerProvider.select(
+        (state) => state?.config.isPointsFormat == true,
+      ),
+    );
 
     return Scaffold(
       body: EndfieldGridBackground(
@@ -88,6 +93,11 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 title: '巫术商店与首购折扣',
                                 body: '首轮 3 个商品位且全为祝福，第 2 轮起扩展为 5 个商品位并混刷卡包与变化；商店生成常规祝福时，已拥有体系（除基础增益）出现概率会按右侧「商店体系偏好」提升。常规祝福最多 4 个且不可丢弃，满格后仅刷不占槽位的附加祝福、卡包与变化。\n定价：常规祝福 6 金（首购折扣 3 金）、附加祝福 10 金（折扣 6 金）、卡包 1 金、变化 2 金；刷新费阶梯递增：0 / 1 / 2 / 3（封顶）。',
                               ),
+                              _RuleSection(
+                                code: '05',
+                                title: '定轮积分赛制（8 轮）',
+                                body: '固定进行 8 轮且全程不淘汰（不扣萝卜点），第 8 轮结算后跳过商店直接决出最终排名。\n名次积分按未爆牌最终点数降序采用标准并列跳号发放：第 1 名 +4｜第 2 名 +2｜第 3 名 +1｜第 4 名 +0；爆牌席位一律 +0（全员爆牌则均不加分）。第 7、8 轮为决胜轮，名次积分翻倍（+8 / +4 / +2 / 0）。\n回血祝福（如「复生」「三位魔王」）在积分模式下无上限限制，单次触发至多转化 +1 萝卜积分（不享受决胜轮 ×2），溢出每点折算 +3 巫术金块（受「孤注一掷」约束）。\n终局破平顺序：总积分 → 单轮第 1 名胜场数 → 最高单轮未爆牌点数 → 第 8 轮未爆牌点数，四项全同则并列夺冠。',
+                              ),
                             ],
                           ),
                         ),
@@ -108,6 +118,20 @@ class RulesSettingsScreen extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                PresetOptionRow<MatchFormat>(
+                                  title: '赛制模式',
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
+                                  values: MatchFormat.values,
+                                  selected: effectiveRules.matchFormat,
+                                  labelOf: (format) => format.label,
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setMatchFormat,
+                                  description: isHostManaged
+                                      ? '联机赛制模式由房主在大厅统一设定（当前 ${effectiveRules.matchFormat.label}）'
+                                      : '${settings.matchFormat.description} · 单机修改于下局生效',
+                                ),
+                                const Divider(height: 14),
                                 PresetOptionRow<CardPoolMode>(
                                   title: '卡池模式',
                                   badgeText: isHostManaged ? '房主统一控制' : null,
@@ -124,7 +148,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 const Divider(height: 14),
                                 PresetOptionRow<AiDifficulty>(
                                   title: 'AI 对手难度',
-                                  badgeText: isHostManaged ? '仅单机生效' : null,
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
                                   values: AiDifficulty.values,
                                   selected: effectiveRules.aiDifficulty,
                                   labelOf: (d) => d.label,
@@ -194,12 +218,19 @@ class RulesSettingsScreen extends ConsumerWidget {
                                   onChanged: notifier.setSfx,
                                 ),
                                 const SizedBox(height: 4),
-                                _switchRow(
-                                  title: '表盘数字血量徽章',
-                                  subtitle:
-                                      '在中心表盘各扇区左上角显示精确 ♥ 数值（关闭时保留 10 格弧形血槽）',
-                                  value: settings.showDialHpBadge,
-                                  onChanged: notifier.setShowDialHpBadge,
+                                Opacity(
+                                  opacity: isInPointsMatch ? 0.45 : 1.0,
+                                  child: _switchRow(
+                                    title: '表盘数字血量徽章',
+                                    badgeText: isInPointsMatch
+                                        ? '仅生存淘汰生效'
+                                        : null,
+                                    subtitle: '在中心表盘各扇区左上角显示精确 ♥ 数值（仅生存淘汰模式生效，定轮积分模式常驻显示数字积分）',
+                                    value: settings.showDialHpBadge,
+                                    onChanged: isInPointsMatch
+                                        ? null
+                                        : notifier.setShowDialHpBadge,
+                                  ),
                                 ),
                                 const Divider(height: 16),
                                 _AboutProjectCard(
@@ -226,6 +257,7 @@ class RulesSettingsScreen extends ConsumerWidget {
     required String subtitle,
     required bool value,
     required ValueChanged<bool>? onChanged,
+    String? badgeText,
   }) {
     return Row(
       children: [
@@ -233,13 +265,36 @@ class RulesSettingsScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: EndfieldColors.ink,
-                ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: EndfieldColors.ink,
+                    ),
+                  ),
+                  if (badgeText != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      color: EndfieldColors.bgSubtle,
+                      child: Text(
+                        badgeText,
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          color: EndfieldColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
               Text(
                 subtitle,

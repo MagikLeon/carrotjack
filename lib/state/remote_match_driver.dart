@@ -19,6 +19,7 @@ class RemoteMatchDriver implements MatchSessionDriver {
     required this._onLeave,
     String rematchLabel = '返回房间',
     MatchRulesConfig hostRules = const MatchRulesConfig(),
+    this.sessionNonce = 0,
     MatchAsyncDelay delay = Future<void>.delayed,
   }) : _initialRematchLabel = rematchLabel,
        _initialHostRules = hostRules,
@@ -31,6 +32,7 @@ class RemoteMatchDriver implements MatchSessionDriver {
   final String _initialRematchLabel;
   final MatchRulesConfig _initialHostRules;
   final MatchEventQueue _eventQueue;
+  final int sessionNonce;
 
   @override
   final String localPlayerId;
@@ -52,6 +54,7 @@ class RemoteMatchDriver implements MatchSessionDriver {
         rematchLabel: _initialRematchLabel,
         quitWarningText: '确认离场后，本局席位将由 AI 接管，且无法重返本局。',
         hostRulesOverride: _initialHostRules,
+        sessionNonce: sessionNonce,
       ),
     );
   }
@@ -113,6 +116,9 @@ class RemoteMatchDriver implements MatchSessionDriver {
     if (_disposed) return;
     _onDispatchAction(action);
   }
+
+  @override
+  void skipRoundStartBanner() {}
 
   @override
   void requestRematch() {

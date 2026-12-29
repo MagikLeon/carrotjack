@@ -20,6 +20,10 @@ abstract interface class MatchSessionDriver {
   /// Dispatches a player-initiated [GameAction] into the active session.
   void dispatchAction(GameAction action);
 
+  /// Signals that the local player tapped to dismiss the round-start banner early.
+  /// Local sessions immediately skip the pre-deal banner wait; remote sessions no-op.
+  void skipRoundStartBanner();
+
   /// Requests starting a fresh match or returning to the multiplayer lobby.
   void requestRematch();
 

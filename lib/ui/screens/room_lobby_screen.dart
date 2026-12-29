@@ -476,6 +476,27 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        PresetOptionRow<MatchFormat>(
+                                          title: '赛制模式',
+                                          values: MatchFormat.values,
+                                          selected: room.config.matchFormat,
+                                          labelOf: (format) => format.label,
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description: room
+                                              .config
+                                              .matchFormat
+                                              .description,
+                                          onSelected: (format) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                matchFormat: format,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
                                         PresetOptionRow<CardPoolMode>(
                                           title: '卡池模式',
                                           values: CardPoolMode.values,

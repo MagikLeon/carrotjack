@@ -8,7 +8,6 @@ import '../../config/app_info.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/card_model.dart';
-import '../../engine/models/player_model.dart';
 import '../../state/match_controller.dart';
 import '../theme/endfield_theme.dart';
 import '../widgets/playing_card_widget.dart';
@@ -125,18 +124,18 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             SizedBox(height: isCompact ? 12 : 18),
 
-                            // Difficulty & Card Pool Dual-Zone Selector Row
+                            // Match Format & Card Pool Dual-Zone Selector Row
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  flex: 58,
+                                  flex: 50,
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       const Text(
-                                        'AI 难度 // DIFFICULTY',
+                                        '赛制模式 // FORMAT',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -151,21 +150,21 @@ class HomeScreen extends ConsumerWidget {
                                         children: [
                                           for (
                                             int i = 0;
-                                            i < AiDifficulty.values.length;
+                                            i < MatchFormat.values.length;
                                             i++
                                           ) ...[
                                             if (i > 0) const SizedBox(width: 4),
                                             Expanded(
                                               child: _HomeOptionChip(
                                                 key: Key(
-                                                  'home_difficulty_${AiDifficulty.values[i].name}',
+                                                  'home_match_format_${MatchFormat.values[i].name}',
                                                 ),
-                                                label: AiDifficulty
+                                                label: MatchFormat
                                                     .values[i]
-                                                    .label,
+                                                    .shortLabel,
                                                 active:
-                                                    settings.aiDifficulty ==
-                                                    AiDifficulty.values[i],
+                                                    settings.matchFormat ==
+                                                    MatchFormat.values[i],
                                                 onTap: () {
                                                   SoundService.instance.play(
                                                     GameSfx.uiClick,
@@ -173,8 +172,8 @@ class HomeScreen extends ConsumerWidget {
                                                         settings.sfxEnabled,
                                                   );
                                                   settingsNotifier
-                                                      .setDifficulty(
-                                                        AiDifficulty.values[i],
+                                                      .setMatchFormat(
+                                                        MatchFormat.values[i],
                                                       );
                                                 },
                                               ),
@@ -187,7 +186,7 @@ class HomeScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  flex: 42,
+                                  flex: 50,
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
@@ -257,10 +256,7 @@ class HomeScreen extends ConsumerWidget {
                                   child: EndfieldButton(
                                     label: '开始 4 人对局',
                                     sublabel:
-                                        settings.cardPoolMode ==
-                                            CardPoolMode.reverie
-                                        ? '单机模拟 · 狂想卡池 · 3 AI'
-                                        : '单机模拟 · 3 位策略 AI',
+                                        '${settings.cardPoolMode.label} · ${settings.matchFormat.shortLabel} · AI${settings.aiDifficulty.label}',
                                     icon: Icons.play_arrow_rounded,
                                     onPressed: () {
                                       ref
@@ -334,7 +330,7 @@ class HomeScreen extends ConsumerWidget {
                                   child: _CompactNavTile(
                                     code: '02 // RULES',
                                     title: '规则与设置',
-                                    subtitle: '扣血 · 音效 · AI 极速',
+                                    subtitle: '赛制 · AI 难度 · 音效',
                                     accent: EndfieldColors.yellow,
                                     icon: Icons.tune,
                                     onTap: () {

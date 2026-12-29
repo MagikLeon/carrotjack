@@ -211,6 +211,7 @@ final matchViewStateProvider = Provider<MatchViewState?>((ref) {
     rematchLabel: meta.rematchLabel,
     quitWarningText: meta.quitWarningText,
     hostRulesOverride: meta.hostRulesOverride,
+    sessionNonce: meta.sessionNonce,
   );
 });
 
@@ -220,6 +221,7 @@ final matchViewStateProvider = Provider<MatchViewState?>((ref) {
 /// while owning player-facing action APIs, audio/haptics feedback, and state.
 class MatchController extends Notifier<GameState?> {
   MatchSessionDriver? _driver;
+  int _sessionNonce = 0;
   late final MatchDriverHost _host = _MatchControllerHost(this);
 
   String get localPlayerId => _driver?.localPlayerId ?? 'human';
@@ -249,10 +251,12 @@ class MatchController extends Notifier<GameState?> {
       aiDifficulty: diff,
       seats: seats,
     );
+    final nextNonce = ++_sessionNonce;
     final driver = LocalMatchDriver(
       host: _host,
       engine: engine,
       localPlayerId: localPlayerId ?? engine.state.humanPlayer.id,
+      sessionNonce: nextNonce,
     );
     _driver = driver;
     driver.start();
@@ -271,6 +275,7 @@ class MatchController extends Notifier<GameState?> {
     MatchRulesConfig hostRules = const MatchRulesConfig(),
   }) {
     _driver?.dispose();
+    final nextNonce = ++_sessionNonce;
     final driver = RemoteMatchDriver(
       host: _host,
       localPlayerId: localPlayerId,
@@ -279,6 +284,7 @@ class MatchController extends Notifier<GameState?> {
       onLeave: onLeave,
       rematchLabel: rematchLabel,
       hostRules: hostRules,
+      sessionNonce: nextNonce,
     );
     _driver = driver;
     driver.start();
@@ -432,6 +438,10 @@ class MatchController extends Notifier<GameState?> {
   void proceedFromSettlement() {
     _hapticLight();
     _dispatchHuman(ProceedFromSettlementAction(playerId: localPlayerId));
+  }
+
+  void skipRoundStartBanner() {
+    _driver?.skipRoundStartBanner();
   }
 
   void _dispatchHuman(GameAction action) {

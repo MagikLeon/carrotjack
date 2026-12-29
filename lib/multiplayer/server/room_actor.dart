@@ -23,6 +23,7 @@ class RoomTimingConfig {
     this.extraEventBeatMs = 450,
     this.settleStepIntervalMs = 620,
     this.settlementFinalBeatMs = 500,
+    this.roundStartBannerBeatMs = 1200,
     this.aiDecisionDelayMs = 260,
     this.aiInteractionDelayMs = 240,
     this.aiShopStepDelayMs = 120,
@@ -37,6 +38,7 @@ class RoomTimingConfig {
     extraEventBeatMs: 6,
     settleStepIntervalMs: 12,
     settlementFinalBeatMs: 12,
+    roundStartBannerBeatMs: 0,
     aiDecisionDelayMs: 10,
     aiInteractionDelayMs: 10,
     aiShopStepDelayMs: 8,
@@ -48,6 +50,11 @@ class RoomTimingConfig {
   final int extraEventBeatMs;
   final int settleStepIntervalMs;
   final int settlementFinalBeatMs;
+
+  /// Fixed 1x-compatible beat added before the first deal of each new round so
+  /// all connected clients can display the round-start banner cleanly.
+  final int roundStartBannerBeatMs;
+
   final int aiDecisionDelayMs;
   final int aiInteractionDelayMs;
   final int aiShopStepDelayMs;
@@ -388,7 +395,10 @@ class RoomActor {
     _broadcastRoomSnapshot();
     _syncPhaseDeadline(broadcastOnChange: false);
     _broadcastMatchUpdate(events: initialEvents);
-    _scheduleServerPump(lastEvents: initialEvents);
+    _scheduleServerPump(
+      lastEvents: initialEvents,
+      extraDelayMs: timing.roundStartBannerBeatMs,
+    );
     return null;
   }
 
@@ -501,6 +511,7 @@ class RoomActor {
     final engine = _engine;
     if (engine == null || _disposed) return;
 
+    final prevRound = engine.state.roundNumber;
     final nextState = engine.dispatch(action);
     final events = nextState.lastDispatchEvents;
     _seq++;
@@ -513,9 +524,16 @@ class RoomActor {
       return;
     }
 
+    final enteredNewRound =
+        nextState.roundNumber > prevRound &&
+        nextState.phase == GamePhase.resolvingStep &&
+        nextState.stepNumber == 1;
     _syncPhaseDeadline(broadcastOnChange: false);
     _broadcastMatchUpdate(events: events);
-    _scheduleServerPump(lastEvents: events);
+    _scheduleServerPump(
+      lastEvents: events,
+      extraDelayMs: enteredNewRound ? timing.roundStartBannerBeatMs : 0,
+    );
   }
 
   // ===========================================================================
@@ -598,7 +616,10 @@ class RoomActor {
     return max(scaledBase, batchMs + _scaleBeatMs(postBatchBreathMs));
   }
 
-  void _scheduleServerPump({List<TriggerEvent> lastEvents = const []}) {
+  void _scheduleServerPump({
+    List<TriggerEvent> lastEvents = const [],
+    int extraDelayMs = 0,
+  }) {
     _pumpTimer?.cancel();
     _pumpTimer = null;
     if (_disposed || _phase != RoomPhase.inMatch) return;
@@ -615,11 +636,13 @@ class RoomActor {
         if (aiPending.isNotEmpty) {
           _pumpTimer = Timer(
             Duration(
-              milliseconds: _delayForStep(
-                baseMs: timing.aiInteractionDelayMs,
-                lastEvents: lastEvents,
-                postBatchBreathMs: 100,
-              ),
+              milliseconds:
+                  _delayForStep(
+                    baseMs: timing.aiInteractionDelayMs,
+                    lastEvents: lastEvents,
+                    postBatchBreathMs: 100,
+                  ) +
+                  extraDelayMs,
             ),
             () {
               final cur = _engine;
@@ -653,11 +676,13 @@ class RoomActor {
         if (s.revealDrawQueue.isNotEmpty) {
           _pumpTimer = Timer(
             Duration(
-              milliseconds: _delayForStep(
-                baseMs: timing.dealStepIntervalMs,
-                lastEvents: lastEvents,
-                postBatchBreathMs: 140,
-              ),
+              milliseconds:
+                  _delayForStep(
+                    baseMs: timing.dealStepIntervalMs,
+                    lastEvents: lastEvents,
+                    postBatchBreathMs: 140,
+                  ) +
+                  extraDelayMs,
             ),
             () {
               final cur = _engine;
@@ -871,7 +896,8 @@ class RoomActor {
                       preset.settlementSeconds!,
                       preset.disconnectGraceSeconds,
                     ))
-            : (preset.settlementSeconds ?? (alivePendingHumans.isEmpty ? 5 : null));
+            : (preset.settlementSeconds ??
+                  (alivePendingHumans.isEmpty ? 5 : null));
         if (sec == null) return (key: null, seconds: null);
         return (
           key: 'settle:${s.roundNumber}:${allBlockersOffline ? 'dc' : 'on'}',

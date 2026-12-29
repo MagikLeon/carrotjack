@@ -16,14 +16,18 @@ class LocalMatchDriver implements MatchSessionDriver {
     required this._host,
     required this._engine,
     required this.localPlayerId,
-    MatchAsyncDelay delay = Future<void>.delayed,
-  }) : _delay = delay,
-       _eventQueue = MatchEventQueue(delay: delay);
+    this.sessionNonce = 0,
+    MatchAsyncDelay? delay,
+  }) : _delay = delay ?? Future<void>.delayed,
+       _hasCustomDelay = delay != null,
+       _eventQueue = MatchEventQueue(delay: delay ?? Future<void>.delayed);
 
   final MatchDriverHost _host;
   final GameEngine _engine;
   final MatchAsyncDelay _delay;
+  final bool _hasCustomDelay;
   final MatchEventQueue _eventQueue;
+  final int sessionNonce;
 
   @override
   final String localPlayerId;
@@ -33,13 +37,26 @@ class LocalMatchDriver implements MatchSessionDriver {
 
   bool _aiPumpRunning = false;
   bool _disposed = false;
+  int _lastAnnouncedRound = 0;
+  Completer<void>? _roundBannerCompleter;
+  Timer? _roundBannerTimer;
 
   /// Commits initial engine state and kicks off the async AI/reveal pump.
   void start() {
     if (_disposed) return;
-    _host.updateUiMeta(MatchUiMeta(localPlayerId: localPlayerId));
+    _lastAnnouncedRound = 0;
+    _completeRoundBannerWait();
+    _host.updateUiMeta(
+      MatchUiMeta(localPlayerId: localPlayerId, sessionNonce: sessionNonce),
+    );
     _commitEngineState(_engine.state);
     _scheduleAiPump();
+  }
+
+  @override
+  void skipRoundStartBanner() {
+    if (_disposed) return;
+    _completeRoundBannerWait();
   }
 
   @override
@@ -71,7 +88,50 @@ class LocalMatchDriver implements MatchSessionDriver {
   void dispose() {
     _disposed = true;
     _aiPumpRunning = false;
+    _lastAnnouncedRound = 0;
+    _completeRoundBannerWait();
     _eventQueue.clear();
+  }
+
+  void _completeRoundBannerWait() {
+    _roundBannerTimer?.cancel();
+    _roundBannerTimer = null;
+    final pending = _roundBannerCompleter;
+    _roundBannerCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
+  }
+
+  Future<void> _waitForRoundStartBanner(AnimationSpeed speed) async {
+    _completeRoundBannerWait();
+    final waitDuration = MatchAnimationTimings.roundStartBannerWaitDuration(
+      speed,
+    );
+    final completer = Completer<void>();
+    _roundBannerCompleter = completer;
+    try {
+      if (_hasCustomDelay) {
+        await Future.any<void>([_delay(waitDuration), completer.future]);
+      } else {
+        final timer = Timer(waitDuration, () {
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        });
+        _roundBannerTimer = timer;
+        await completer.future;
+      }
+    } finally {
+      _roundBannerTimer?.cancel();
+      _roundBannerTimer = null;
+      if (identical(_roundBannerCompleter, completer)) {
+        _roundBannerCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   /// Commits [engineState] to host state; if the transition emitted
@@ -127,6 +187,18 @@ class LocalMatchDriver implements MatchSessionDriver {
   Future<void> _runAiPump() async {
     try {
       while (!_disposed) {
+        // Hold briefly before draining round-start events or dealing card 1
+        // so the round-start banner plays cleanly (tappable to skip).
+        final current = _engine.state;
+        if (current.phase == GamePhase.resolvingStep &&
+            current.stepNumber == 1 &&
+            current.roundNumber > _lastAnnouncedRound) {
+          _lastAnnouncedRound = current.roundNumber;
+          await _waitForRoundStartBanner(_host.localAnimationSpeed);
+          if (_disposed) return;
+          continue;
+        }
+
         // 0. Priority: finish playing every queued atomic TriggerEvent one-by-one!
         if (_eventQueue.isNotEmpty) {
           await _eventQueue.drain(
@@ -139,10 +211,8 @@ class LocalMatchDriver implements MatchSessionDriver {
               localPlayerId: localPlayerId,
               playCardDrawSfx: false,
             ),
-            onEventApply: (ev) => _host.playEventApplyFeedback(
-              ev,
-              localPlayerId: localPlayerId,
-            ),
+            onEventApply: (ev) =>
+                _host.playEventApplyFeedback(ev, localPlayerId: localPlayerId),
           );
           if (_disposed) return;
           continue;

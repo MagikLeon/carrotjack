@@ -16,6 +16,7 @@ class MatchUiMeta {
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
     this.hostRulesOverride,
+    this.sessionNonce = 0,
   });
 
   /// Explicit local viewer player ID; when null, falls back to [GameState.humanPlayer].
@@ -37,6 +38,10 @@ class MatchUiMeta {
   /// rules (AI difficulty, animation speed, turn timer, and future rules).
   final MatchRulesConfig? hostRulesOverride;
 
+  /// Monotonically incremented each time a local or remote match session starts,
+  /// distinguishing a rematch re-entering Round 1 from an existing session.
+  final int sessionNonce;
+
   /// Whether match-level rules & single-player AI toggles are locked by a room host.
   bool get isHostManaged => hostRulesOverride != null;
 
@@ -54,6 +59,7 @@ class MatchUiMeta {
     String? quitWarningText,
     MatchRulesConfig? hostRulesOverride,
     bool clearHostRulesOverride = false,
+    int? sessionNonce,
   }) {
     return MatchUiMeta(
       localPlayerId: clearLocalPlayerId
@@ -68,6 +74,7 @@ class MatchUiMeta {
       hostRulesOverride: clearHostRulesOverride
           ? null
           : (hostRulesOverride ?? this.hostRulesOverride),
+      sessionNonce: sessionNonce ?? this.sessionNonce,
     );
   }
 }
@@ -83,6 +90,7 @@ class MatchViewState {
     this.rematchLabel = '再来一局',
     this.quitWarningText = '当前牌桌进度将不会保存。',
     this.hostRulesOverride,
+    this.sessionNonce = 0,
   });
 
   final GameState gameState;
@@ -93,6 +101,7 @@ class MatchViewState {
   final String rematchLabel;
   final String quitWarningText;
   final MatchRulesConfig? hostRulesOverride;
+  final int sessionNonce;
 
   AnimationSpeed? get animationSpeedOverride =>
       hostRulesOverride?.animationSpeed;

@@ -237,6 +237,29 @@ void main() {
         MatchAnimationTimings.eventHoldMs(speed),
       );
     });
+
+    test('roundStartBannerWaitMs scales 1300ms base and keeps +30ms safety margin unscaled', () {
+      expect(MatchAnimationTimings.roundStartBannerBaseMs, 1300);
+      expect(MatchAnimationTimings.roundStartBannerWaitMarginMs, 30);
+      for (final speed in AnimationSpeed.values) {
+        expect(
+          MatchAnimationTimings.roundStartBannerWaitMs(speed),
+          MatchAnimationTimings.scaleMs(1300, speed) + 30,
+        );
+      }
+      expect(
+        MatchAnimationTimings.roundStartBannerWaitMs(AnimationSpeed.slow),
+        2630,
+      );
+      expect(
+        MatchAnimationTimings.roundStartBannerWaitMs(AnimationSpeed.normal),
+        1330,
+      );
+      expect(
+        MatchAnimationTimings.roundStartBannerWaitMs(AnimationSpeed.fast),
+        680,
+      );
+    });
   });
 
   group('LocalMatchDriver', () {
@@ -363,6 +386,122 @@ void main() {
       driver.requestRematch();
       expect(host.restartLocalMatchCalls, 1);
       driver.dispose();
+    });
+
+    test('holds before first card deal for round-start banner and skips immediately on tap', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 31);
+      final recordedDelays = <Duration>[];
+      final bannerGate = Completer<void>();
+      var round1BannerBlocked = true;
+
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        sessionNonce: 7,
+        delay: (d) {
+          recordedDelays.add(d);
+          if (round1BannerBlocked &&
+              d ==
+                  MatchAnimationTimings.roundStartBannerWaitDuration(
+                    AnimationSpeed.normal,
+                  )) {
+            round1BannerBlocked = false;
+            return bannerGate.future;
+          }
+          return Future<void>.value();
+        },
+      );
+
+      driver.start();
+      await _pumpMicrotasks(10);
+
+      // Session nonce propagates and first delay is the round-start banner wait;
+      // no card has been dealt yet while waiting.
+      expect(host.uiMeta.sessionNonce, 7);
+      expect(
+        recordedDelays.single,
+        MatchAnimationTimings.roundStartBannerWaitDuration(
+          AnimationSpeed.normal,
+        ),
+      );
+      expect(host.dealFeedbackCalls, 0);
+      expect(engine.state.players.every((p) => p.hand.isEmpty), isTrue);
+
+      // User taps banner -> skips wait immediately even while bannerGate is uncompleted!
+      driver.skipRoundStartBanner();
+      await _pumpMicrotasks();
+
+      expect(bannerGate.isCompleted, isFalse);
+      expect(host.dealFeedbackCalls, greaterThanOrEqualTo(4));
+      expect(engine.state.phase, GamePhase.stepDecision);
+      expect(engine.state.stepNumber, 2);
+
+      // Advance into Round 2 -> banner wait triggers again before Round 2 deal!
+      for (final p in engine.state.alivePlayers) {
+        if (p.seatType == SeatType.human &&
+            p.stepDecision == StepDecision.none) {
+          driver.dispatchAction(StandAction(playerId: p.id));
+        }
+      }
+      await _pumpMicrotasks(80);
+      expect(engine.state.phase, GamePhase.roundSettlement);
+
+      driver.dispatchAction(
+        ProceedFromSettlementAction(playerId: engine.state.humanPlayer.id),
+      );
+      await _pumpMicrotasks();
+      expect(engine.state.phase, GamePhase.shop);
+
+      recordedDelays.clear();
+      final round2Gate = Completer<void>();
+      var holdRound2 = true;
+      // Reuse a second driver starting at shop -> round 2 to verify new-round skip.
+      driver.dispose();
+
+      final r2Delays = <Duration>[];
+      final driver2 = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (d) {
+          r2Delays.add(d);
+          if (holdRound2 &&
+              d ==
+                  MatchAnimationTimings.roundStartBannerWaitDuration(
+                    AnimationSpeed.normal,
+                  )) {
+            holdRound2 = false;
+            return round2Gate.future;
+          }
+          return Future<void>.value();
+        },
+      );
+      driver2.start();
+      driver2.dispatchAction(
+        ShopReadyAction(playerId: engine.state.humanPlayer.id),
+      );
+      await _pumpMicrotasks(10);
+
+      expect(engine.state.roundNumber, 2);
+      expect(engine.state.phase, GamePhase.resolvingStep);
+      expect(
+        r2Delays,
+        contains(
+          MatchAnimationTimings.roundStartBannerWaitDuration(
+            AnimationSpeed.normal,
+          ),
+        ),
+      );
+      expect(engine.state.players.every((p) => p.hand.isEmpty), isTrue);
+
+      driver2.skipRoundStartBanner();
+      await _pumpMicrotasks();
+      expect(engine.state.phase, GamePhase.stepDecision);
+      expect(engine.state.roundNumber, 2);
+
+      driver2.dispose();
     });
   });
 
@@ -569,132 +708,135 @@ void main() {
       expect(host.currentState, isNull);
     });
 
-    test(
-      'two-phase playback holds pre-event dial snapshot during animation and applies after animMs',
-      () async {
-        final host = _FakeMatchDriverHost();
-        final engine = GameEngine(seed: 23);
-        final prevState = engine.state.copyWith(
-          players: [
-            engine.state.players[0].copyWith(
-              hand: const [
-                PlayingCard(id: 's1', suit: CardSuit.heart, rank: CardRank.seven),
-                PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.seven),
-                PlayingCard(id: 's3', suit: CardSuit.club, rank: CardRank.seven),
-              ],
-            ),
-            ...engine.state.players.skip(1),
-          ],
-        );
-
-        final completers = <Completer<void>>[];
-        final delays = <Duration>[];
-        final driver = RemoteMatchDriver(
-          host: host,
-          localPlayerId: prevState.players[0].id,
-          onDispatchAction: (_) {},
-          onRematch: () {},
-          onLeave: () {},
-          delay: (d) {
-            delays.add(d);
-            final c = Completer<void>();
-            completers.add(c);
-            return c.future;
-          },
-        );
-        driver.start();
-        driver.applyMatchUpdate(
-          seq: 1,
-          authoritativeState: prevState,
-          events: const [],
-          seatPresence: const {},
-        );
-        host.emittedStates.clear();
-
-        final ultEvent = TriggerEvent(
-          id: 'ev_ult_7',
-          seatIndex: 0,
-          playerId: prevState.players[0].id,
-          playerName: prevState.players[0].name,
-          timing: TriggerTiming.settlement,
-          sourceName: '7的解放',
-          sourceSubtitle: '结算祝福效果触发',
-          blessingId: BlessingId.qiDeJieFang,
-          effects: const [
-            TriggerEffectItem(
-              icon: TriggerEffectIcon.scoreSet,
-              label: '点数翻倍（21 → 42）',
-            ),
-          ],
-          seatDeltas: [
-            TriggerSeatDelta(
-              seatIndex: 0,
-              playerId: prevState.players[0].id,
-              scoreBadgeText: '×2',
-              snapshot: const VisualSeatSnapshot(
-                currentPoints: 42,
-                pointLimit: 21,
-                extraPoints: 0,
-                busted: false,
-              ),
-            ),
-          ],
-        );
-
-        driver.applyMatchUpdate(
-          seq: 2,
-          authoritativeState: prevState.copyWith(phase: GamePhase.settlingEffects),
-          events: [ultEvent],
-          seatPresence: const {},
-        );
-        await _pumpMicrotasks(5);
-
-        // Phase 1: animation playing -> pre-event points (21) held, badges suppressed, apply cue not yet fired.
-        expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
-        expect(host.currentState!.playbackEffectApplied, isFalse);
-        expect(
-          host.currentState!.playbackSeatSnapshots[prevState.players[0].id]
-              ?.currentPoints,
-          21,
-        );
-        expect(host.eventFeedbacks.length, 1);
-        expect(host.eventApplyFeedbacks, isEmpty);
-        expect(
-          delays.single.inMilliseconds,
-          MatchAnimationTimings.ultimateBannerWaitMsForEvent(
-            ultEvent,
-            AnimationSpeed.normal,
+    test('two-phase playback holds pre-event dial snapshot during animation and applies after animMs', () async {
+      final host = _FakeMatchDriverHost();
+      final engine = GameEngine(seed: 23);
+      final prevState = engine.state.copyWith(
+        players: [
+          engine.state.players[0].copyWith(
+            hand: const [
+              PlayingCard(id: 's1', suit: CardSuit.heart, rank: CardRank.seven),
+              PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.seven),
+              PlayingCard(id: 's3', suit: CardSuit.club, rank: CardRank.seven),
+            ],
           ),
-        );
+          ...engine.state.players.skip(1),
+        ],
+      );
 
-        // Complete Phase 1 -> Phase 2 applies post-event snapshot (42), enables badges, fires apply cue!
-        completers[0].complete();
-        await _pumpMicrotasks(5);
+      final completers = <Completer<void>>[];
+      final delays = <Duration>[];
+      final driver = RemoteMatchDriver(
+        host: host,
+        localPlayerId: prevState.players[0].id,
+        onDispatchAction: (_) {},
+        onRematch: () {},
+        onLeave: () {},
+        delay: (d) {
+          delays.add(d);
+          final c = Completer<void>();
+          completers.add(c);
+          return c.future;
+        },
+      );
+      driver.start();
+      driver.applyMatchUpdate(
+        seq: 1,
+        authoritativeState: prevState,
+        events: const [],
+        seatPresence: const {},
+      );
+      host.emittedStates.clear();
 
-        expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
-        expect(host.currentState!.playbackEffectApplied, isTrue);
-        expect(
-          host.currentState!.playbackSeatSnapshots[prevState.players[0].id]
-              ?.currentPoints,
-          42,
-        );
-        expect(host.eventApplyFeedbacks.length, 1);
-        expect(
-          delays[1].inMilliseconds,
-          MatchAnimationTimings.scaleMs(
-            MatchAnimationTimings.ultimateApplyHoldBaseMs,
-            AnimationSpeed.normal,
+      final ultEvent = TriggerEvent(
+        id: 'ev_ult_7',
+        seatIndex: 0,
+        playerId: prevState.players[0].id,
+        playerName: prevState.players[0].name,
+        timing: TriggerTiming.settlement,
+        sourceName: '7的解放',
+        sourceSubtitle: '结算祝福效果触发',
+        blessingId: BlessingId.qiDeJieFang,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '点数翻倍（21 → 42）',
           ),
-        );
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: prevState.players[0].id,
+            scoreBadgeText: '×2',
+            snapshot: const VisualSeatSnapshot(
+              currentPoints: 42,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          ),
+        ],
+      );
 
-        // Complete Phase 2 -> clears playback cleanly.
-        completers[1].complete();
-        await _pumpMicrotasks(5);
-        expect(host.currentState!.activePlaybackEvent, isNull);
-        expect(host.currentState!.playbackEffectApplied, isTrue);
-        driver.dispose();
-      },
-    );
+      driver.applyMatchUpdate(
+        seq: 2,
+        authoritativeState: prevState.copyWith(
+          phase: GamePhase.settlingEffects,
+        ),
+        events: [ultEvent],
+        seatPresence: const {},
+      );
+      await _pumpMicrotasks(5);
+
+      // Phase 1: animation playing -> pre-event points (21) held, badges suppressed, apply cue not yet fired.
+      expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
+      expect(host.currentState!.playbackEffectApplied, isFalse);
+      expect(
+        host
+            .currentState!
+            .playbackSeatSnapshots[prevState.players[0].id]
+            ?.currentPoints,
+        21,
+      );
+      expect(host.eventFeedbacks.length, 1);
+      expect(host.eventApplyFeedbacks, isEmpty);
+      expect(
+        delays.single.inMilliseconds,
+        MatchAnimationTimings.ultimateBannerWaitMsForEvent(
+          ultEvent,
+          AnimationSpeed.normal,
+        ),
+      );
+
+      // Complete Phase 1 -> Phase 2 applies post-event snapshot (42), enables badges, fires apply cue!
+      completers[0].complete();
+      await _pumpMicrotasks(5);
+
+      expect(host.currentState!.activePlaybackEvent?.id, 'ev_ult_7');
+      expect(host.currentState!.playbackEffectApplied, isTrue);
+      expect(
+        host
+            .currentState!
+            .playbackSeatSnapshots[prevState.players[0].id]
+            ?.currentPoints,
+        42,
+      );
+      expect(host.eventApplyFeedbacks.length, 1);
+      expect(
+        delays[1].inMilliseconds,
+        MatchAnimationTimings.scaleMs(
+          MatchAnimationTimings.ultimateApplyHoldBaseMs,
+          AnimationSpeed.normal,
+        ),
+      );
+
+      // Complete Phase 2 -> clears playback cleanly.
+      completers[1].complete();
+      await _pumpMicrotasks(5);
+      expect(host.currentState!.activePlaybackEvent, isNull);
+      expect(host.currentState!.playbackEffectApplied, isTrue);
+      driver.dispose();
+    });
   });
 
   group('MatchController driver delegation', () {
@@ -709,6 +851,23 @@ void main() {
       ctrl.startNewMatch();
       expect(ctrl.hasRemoteSession, isFalse);
       expect(container.read(matchControllerProvider), isNotNull);
+      final nonce1 = container.read(matchUiMetaProvider).sessionNonce;
+      expect(nonce1, 1);
+      expect(container.read(matchViewStateProvider)?.sessionNonce, 1);
+      ctrl.skipRoundStartBanner();
+
+      // Switching format to points and starting a new match increments sessionNonce
+      // and passes MatchFormat.points through to GameEngine.
+      container
+          .read(appSettingsProvider.notifier)
+          .setMatchFormat(MatchFormat.points);
+      ctrl.startNewMatch();
+      expect(container.read(matchUiMetaProvider).sessionNonce, 2);
+      expect(container.read(matchViewStateProvider)?.sessionNonce, 2);
+      expect(
+        container.read(matchControllerProvider)?.config.matchFormat,
+        MatchFormat.points,
+      );
 
       final remoteActions = <GameAction>[];
       var leaveCount = 0;
@@ -724,6 +883,9 @@ void main() {
       );
       expect(ctrl.hasRemoteSession, isTrue);
       expect(ctrl.localPlayerId, 'p2');
+      expect(container.read(matchUiMetaProvider).sessionNonce, 3);
+      // Remote skipRoundStartBanner is a safe no-op.
+      ctrl.skipRoundStartBanner();
 
       ctrl.draw();
       expect(remoteActions.single, isA<DrawCardAction>());

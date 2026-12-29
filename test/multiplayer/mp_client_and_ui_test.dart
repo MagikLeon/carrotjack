@@ -637,8 +637,8 @@ void main() {
         expect(find.text('准备中'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // 4. RulesSettingsScreen clearly labels AI difficulty, fastAi, card pool mode,
-        //    archetype boost, and animation speed as host-managed
+        // 4. RulesSettingsScreen clearly labels match format, card pool mode,
+        //    AI difficulty, animation speed, archetype boost, and fastAi as host-managed
         await tester.pumpWidget(
           ProviderScope(
             key: const ValueKey('mp_settings_scope'),
@@ -651,6 +651,7 @@ void main() {
                       animationSpeed: AnimationSpeed.fast,
                       archetypeBoostPreset: ArchetypeBoostPreset.strong,
                       cardPoolMode: CardPoolMode.reverie,
+                      matchFormat: MatchFormat.points,
                     ),
                   ),
                 ),
@@ -663,8 +664,10 @@ void main() {
           ),
         );
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('仅单机生效'), findsOneWidget);
-        expect(find.text('房主统一控制'), findsNWidgets(3));
+        expect(find.text('仅单机生效'), findsNothing);
+        expect(find.text('房主统一控制'), findsNWidgets(5));
+        expect(find.text('赛制模式'), findsOneWidget);
+        expect(find.textContaining('当前 定轮积分'), findsOneWidget);
         expect(find.text('卡池模式'), findsOneWidget);
         expect(find.textContaining('当前 狂想'), findsOneWidget);
         expect(find.text('商店体系偏好'), findsOneWidget);
@@ -675,9 +678,62 @@ void main() {
     );
 
     testWidgets(
-      'RoomLobbyScreen lets host switch CardPoolMode while keeping guest read-only',
+      'RulesSettingsScreen dims and disables dial HP badge switch during an active points match',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(915, 412));
+        await tester.binding.setSurfaceSize(const Size(800, 360));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final pointsEngine = GameEngine(
+          seed: 77,
+          config: const GameBalanceConfig(matchFormat: MatchFormat.points),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchCtrl(pointsEngine.state),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const RulesSettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Scroll left-side rules ListView down to verify Section 05 is rendered.
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('定轮积分赛制（8 轮）'), findsOneWidget);
+
+        // Scroll right-side settings down to dial HP badge toggle.
+        final rightScroll = find.byType(SingleChildScrollView).first;
+        await tester.drag(rightScroll, const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text('表盘数字血量徽章'), findsOneWidget);
+        expect(find.text('仅生存淘汰生效'), findsOneWidget);
+        expect(find.textContaining('仅生存淘汰模式生效，定轮积分模式常驻显示数字积分'), findsOneWidget);
+
+        final switches = tester
+            .widgetList<Switch>(find.byType(Switch))
+            .toList();
+        expect(switches.last.onChanged, isNull);
+        expect(container.read(appSettingsProvider).showDialHpBadge, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'RoomLobbyScreen lets host switch MatchFormat & CardPoolMode on 800x360 while keeping guest read-only',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 360));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         const baseRoom = RoomSnapshot(
@@ -738,19 +794,25 @@ void main() {
         );
         await tester.pump();
 
+        expect(find.text('赛制模式'), findsOneWidget);
+        expect(find.text(MatchFormat.survival.description), findsOneWidget);
         expect(find.text('卡池模式'), findsOneWidget);
         expect(find.text(CardPoolMode.classic.description), findsOneWidget);
 
-        await tester.tap(find.text('狂想'));
+        await tester.tap(find.text('定轮积分'));
         await tester.pump();
         expect(hostCtrl.updatedConfigs, hasLength(1));
-        expect(
-          hostCtrl.updatedConfigs.single.cardPoolMode,
-          CardPoolMode.reverie,
-        );
+        expect(hostCtrl.updatedConfigs.last.matchFormat, MatchFormat.points);
+        expect(find.text(MatchFormat.points.description), findsOneWidget);
+
+        await tester.tap(find.text('狂想'));
+        await tester.pump();
+        expect(hostCtrl.updatedConfigs, hasLength(2));
+        expect(hostCtrl.updatedConfigs.last.cardPoolMode, CardPoolMode.reverie);
+        expect(hostCtrl.updatedConfigs.last.matchFormat, MatchFormat.points);
         expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
 
-        // Non-host guest sees synced Reverie mode and cannot mutate it
+        // Non-host guest sees synced Points + Reverie config and cannot mutate it
         final guestCtrl = _StubMultiplayerController(
           MultiplayerSessionState(
             mode: MultiplayerMode.cloud,
@@ -761,6 +823,7 @@ void main() {
               phase: baseRoom.phase,
               hostPlayerId: baseRoom.hostPlayerId,
               config: baseRoom.config.copyWith(
+                matchFormat: MatchFormat.points,
                 cardPoolMode: CardPoolMode.reverie,
               ),
               seats: baseRoom.seats,
@@ -781,17 +844,20 @@ void main() {
         );
         await tester.pump();
 
+        expect(find.text(MatchFormat.points.description), findsOneWidget);
         expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
-        await tester.tap(find.text('经典'));
+        await tester.tap(find.text('生存淘汰'), warnIfMissed: false);
+        await tester.tap(find.text('经典'), warnIfMissed: false);
         await tester.pump();
         expect(guestCtrl.updatedConfigs, isEmpty);
+        expect(find.text(MatchFormat.points.description), findsOneWidget);
         expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'HomeScreen and RulesSettingsScreen keep CardPoolMode synchronized in single-player',
+      'HomeScreen and RulesSettingsScreen keep MatchFormat, CardPoolMode, and AI difficulty synchronized in single-player',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 360));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -813,43 +879,106 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
         expect(
+          container.read(appSettingsProvider).matchFormat,
+          MatchFormat.survival,
+        );
+        expect(
           container.read(appSettingsProvider).cardPoolMode,
           CardPoolMode.classic,
         );
-        expect(find.text('简单'), findsOneWidget);
-        expect(find.text('普通'), findsOneWidget);
-        expect(find.text('困难'), findsOneWidget);
+        expect(
+          find.byKey(const Key('home_match_format_survival')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('home_match_format_points')),
+          findsOneWidget,
+        );
+        expect(find.text('淘汰'), findsOneWidget);
+        expect(find.text('积分'), findsOneWidget);
         expect(find.text('经典'), findsOneWidget);
         expect(find.text('狂想'), findsOneWidget);
+        expect(find.text('简单'), findsNothing);
+        expect(find.text('困难'), findsNothing);
+        expect(find.text('经典 · 淘汰 · AI普通'), findsOneWidget);
+        expect(find.text('赛制 · AI 难度 · 音效'), findsOneWidget);
 
-        // Toggle to Reverie on HomeScreen -> propagates to AppSettings & RulesSettingsScreen
+        // Toggle to Points + Reverie on HomeScreen -> updates sublabel & AppSettings
+        await tester.tap(find.byKey(const Key('home_match_format_points')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('home_card_pool_reverie')));
         await tester.pump();
+        expect(
+          container.read(appSettingsProvider).matchFormat,
+          MatchFormat.points,
+        );
         expect(
           container.read(appSettingsProvider).cardPoolMode,
           CardPoolMode.reverie,
         );
-        expect(find.text('单机模拟 · 狂想卡池 · 3 AI'), findsOneWidget);
+        expect(find.text('狂想 · 积分 · AI普通'), findsOneWidget);
 
         await tester.tap(find.text('规则与设置'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('赛制模式'), findsOneWidget);
+        expect(
+          find.text('${MatchFormat.points.description} · 单机修改于下局生效'),
+          findsOneWidget,
+        );
         expect(find.text('卡池模式'), findsOneWidget);
         expect(
           find.text('${CardPoolMode.reverie.description} · 单机修改于下局生效'),
           findsOneWidget,
         );
 
-        // Toggle back to Classic inside RulesSettingsScreen -> reflects on HomeScreen
-        await tester.tap(find.text('经典'));
+        // Adjust AI difficulty + revert card pool inside RulesSettingsScreen -> reflects on HomeScreen
+        final settingsScope = find.byType(RulesSettingsScreen);
+        await tester.drag(
+          find.descendant(
+            of: settingsScope,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          const Offset(0, -120),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(
+          find.descendant(of: settingsScope, matching: find.text('困难')),
+        );
         await tester.pump();
+        await tester.drag(
+          find.descendant(
+            of: settingsScope,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          const Offset(0, 120),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(
+          find.descendant(of: settingsScope, matching: find.text('经典')),
+        );
+        await tester.pump();
+        expect(
+          container.read(appSettingsProvider).aiDifficulty,
+          AiDifficulty.hard,
+        );
         expect(
           container.read(appSettingsProvider).cardPoolMode,
           CardPoolMode.classic,
         );
 
         await tester.tap(find.text('返回'));
-        await tester.pumpAndSettle();
-        expect(find.text('单机模拟 · 3 位策略 AI'), findsOneWidget);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('经典 · 积分 · AI困难'), findsOneWidget);
+
+        // Starting single-player match passes MatchFormat.points to MatchController
+        container.read(matchControllerProvider.notifier).startNewMatch();
+        expect(
+          container.read(matchControllerProvider)?.config.matchFormat,
+          MatchFormat.points,
+        );
+        container.read(matchControllerProvider.notifier).quitMatch();
         expect(tester.takeException(), isNull);
       },
     );
@@ -1333,6 +1462,7 @@ void main() {
 
         final notifier = c1.read(appSettingsProvider.notifier);
         await Future<void>.delayed(Duration.zero);
+        notifier.setMatchFormat(MatchFormat.points);
         notifier.setCardPoolMode(CardPoolMode.reverie);
         notifier.setDifficulty(AiDifficulty.hard);
         notifier.setAnimationSpeed(AnimationSpeed.fast);
@@ -1351,6 +1481,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         final restored = c2.read(appSettingsProvider);
+        expect(restored.matchFormat, MatchFormat.points);
         expect(restored.cardPoolMode, CardPoolMode.reverie);
         expect(restored.aiDifficulty, AiDifficulty.hard);
         expect(restored.animationSpeed, AnimationSpeed.fast);
