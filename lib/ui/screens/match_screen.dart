@@ -32,7 +32,11 @@ import 'codex_screen.dart';
 import 'rules_settings_screen.dart';
 
 class MatchScreen extends ConsumerStatefulWidget {
-  const MatchScreen({super.key});
+  const MatchScreen({super.key, this.pinnedRoundStartBannerProgress});
+
+  /// Optional frozen progress (`0.0..1.0`) to pin [RoundStartBanner] inside the
+  /// tabletop `Stack` for deterministic widget/screenshot tests.
+  final double? pinnedRoundStartBannerProgress;
 
   @override
   ConsumerState<MatchScreen> createState() => _MatchScreenState();
@@ -394,7 +398,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                     CarrotPointIcon(size: 11 * uiScale),
                                     SizedBox(width: 3 * uiScale),
                                     Text(
-                                      '积分赛 +4/+2/+1',
+                                      '积分 +4/+2/+1/0',
                                       style: TextStyle(
                                         fontSize: 10 * uiScale,
                                         fontWeight: FontWeight.w900,
@@ -560,7 +564,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // LEFT: Full-bleed 4-Sided Tabletop + decoupled Ultimate Cut-in Banner Overlay
+                              // LEFT: Full-bleed 4-Sided Tabletop + decoupled Tabletop-Centered Overlays
                               Expanded(
                                 child: Stack(
                                   children: [
@@ -582,6 +586,47 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                             ),
                                       ),
                                     ),
+                                    if (_showRoundStartBanner ||
+                                        widget.pinnedRoundStartBannerProgress !=
+                                            null)
+                                      Positioned.fill(
+                                        child: Align(
+                                          alignment: Alignment.center,
+                                          child: RoundStartBanner(
+                                            key: ValueKey(
+                                              'round_start_banner_${viewState.sessionNonce}_${widget.pinnedRoundStartBannerProgress != null ? state.roundNumber : _activeBannerRound}',
+                                            ),
+                                            roundNumber:
+                                                widget.pinnedRoundStartBannerProgress !=
+                                                    null
+                                                ? state.roundNumber
+                                                : _activeBannerRound,
+                                            config: state.config,
+                                            animationSpeed: animationSpeed,
+                                            scale: uiScale,
+                                            pinnedProgress: widget
+                                                .pinnedRoundStartBannerProgress,
+                                            onTapDismiss: () {
+                                              if (_showRoundStartBanner) {
+                                                setState(
+                                                  () => _showRoundStartBanner =
+                                                      false,
+                                                );
+                                              }
+                                              controller.skipRoundStartBanner();
+                                            },
+                                            onCompleted: () {
+                                              if (mounted &&
+                                                  _showRoundStartBanner) {
+                                                setState(
+                                                  () => _showRoundStartBanner =
+                                                      false,
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -649,34 +694,6 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                     ),
                   ),
 
-                  // 2.5. Universal Round-Start Banner Overlay (decoupled from TabletopBoard geometry)
-                  if (_showRoundStartBanner)
-                    Positioned.fill(
-                      child: Align(
-                        alignment: Alignment.center,
-                        child: RoundStartBanner(
-                          key: ValueKey(
-                            'round_start_banner_${viewState.sessionNonce}_$_activeBannerRound',
-                          ),
-                          roundNumber: _activeBannerRound,
-                          config: state.config,
-                          animationSpeed: animationSpeed,
-                          scale: uiScale,
-                          onTapDismiss: () {
-                            if (_showRoundStartBanner) {
-                              setState(() => _showRoundStartBanner = false);
-                            }
-                            controller.skipRoundStartBanner();
-                          },
-                          onCompleted: () {
-                            if (mounted && _showRoundStartBanner) {
-                              setState(() => _showRoundStartBanner = false);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-
                   // 3. Witch Shop Overlay Panel (hides cleanly once local player clicks Ready so they can watch tabletop!)
                   if (state.phase == GamePhase.shop &&
                       human.isAlive &&
@@ -742,7 +759,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                         builder: (_) {
                           final isMatchOver =
                               state.winnerId != null ||
-                              state.alivePlayers.length <= 1;
+                              state.alivePlayers.length <= 1 ||
+                              (state.config.isPointsFormat &&
+                                  state.roundNumber >=
+                                      state.config.pointsMatchTotalRounds);
                           final requiredCount = state.players
                               .where(
                                 (p) =>
@@ -752,6 +772,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           final localEliminated = !human.isAlive;
                           return SettlementOverlay(
                             settlement: state.lastSettlement!,
+                            config: state.config,
                             isMatchOver: isMatchOver,
                             localPlayerId: viewState.localPlayerId,
                             isLocalEliminated: localEliminated,
@@ -1003,6 +1024,7 @@ class _PlayerRosterPanel extends StatelessWidget {
               isStarter: gameState.startingPlayerIndex == i,
               pointsStanding:
                   liveStandings?.byPlayerId[gameState.players[i].id],
+              hasPointsLeader: liveStandings?.hasLeader ?? false,
               roundPointsDelta: pointsDeltaById[gameState.players[i].id],
               scale: s,
               onTap: () => showPlayerInfoDialog(
@@ -1031,6 +1053,7 @@ class _RosterRow extends StatelessWidget {
     required this.isStarter,
     required this.onTap,
     this.pointsStanding,
+    this.hasPointsLeader = false,
     this.roundPointsDelta,
     this.scale = 1.0,
   });
@@ -1044,6 +1067,7 @@ class _RosterRow extends StatelessWidget {
   final bool isStarter;
   final VoidCallback onTap;
   final LivePointsStandingEntry? pointsStanding;
+  final bool hasPointsLeader;
   final int? roundPointsDelta;
   final double scale;
 
@@ -1152,33 +1176,47 @@ class _RosterRow extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (gameState.config.isPointsFormat) ...[
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 3.5 * s,
-                                vertical: 0.5 * s,
-                              ),
-                              decoration: BoxDecoration(
-                                color: (pointsStanding?.isLeader ?? false)
-                                    ? EndfieldColors.yellow
-                                    : EndfieldColors.bgSubtle,
-                                border: (pointsStanding?.isLeader ?? false)
-                                    ? Border.all(
-                                        color: EndfieldColors.ink,
-                                        width: 0.8,
-                                      )
-                                    : null,
-                              ),
-                              child: Text(
-                                '#${pointsStanding?.rank ?? 1}',
-                                style: TextStyle(
-                                  fontSize: 8.5 * s,
-                                  fontWeight: FontWeight.w900,
-                                  color: (pointsStanding?.isLeader ?? false)
-                                      ? EndfieldColors.ink
-                                      : EndfieldColors.textSecondary,
-                                  height: 1.05,
-                                ),
-                              ),
+                            Builder(
+                              builder: (_) {
+                                final showRank =
+                                    hasPointsLeader && pointsStanding != null;
+                                final isLeader =
+                                    showRank && pointsStanding!.isLeader;
+                                final rankLabel = showRank
+                                    ? '#${pointsStanding!.rank}'
+                                    : '#-';
+                                return Container(
+                                  key: ValueKey('roster_rank_${player.id}'),
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 3.5 * s,
+                                    vertical: 0.5 * s,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isLeader
+                                        ? EndfieldColors.yellow
+                                        : EndfieldColors.bgSubtle,
+                                    border: isLeader
+                                        ? Border.all(
+                                            color: EndfieldColors.ink,
+                                            width: 0.8,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Text(
+                                    rankLabel,
+                                    style: TextStyle(
+                                      fontSize: 8.5 * s,
+                                      fontWeight: FontWeight.w900,
+                                      color: isLeader
+                                          ? EndfieldColors.ink
+                                          : (showRank
+                                                ? EndfieldColors.textSecondary
+                                                : EndfieldColors.textMuted),
+                                      height: 1.05,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                             SizedBox(width: 4 * s),
                             Row(

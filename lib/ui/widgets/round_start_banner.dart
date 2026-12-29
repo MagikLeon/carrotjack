@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/config/game_balance_config.dart';
@@ -8,8 +10,9 @@ import 'wushu_icon.dart';
 /// YHMX industrial centered banner displayed at the start of every round across
 /// all match formats (`MatchFormat.survival` and `MatchFormat.points`).
 ///
-/// Mounted in `MatchScreen`'s outer `Stack` with zero coupling to
-/// `TabletopBoard` geometry. Driven by
+/// Mounted inside the left tabletop `Stack` alongside `UltimateVfxOverlay` so
+/// it stays strictly concentric with the central dial and bounded inside the
+/// tabletop frame. Driven by
 /// [MatchAnimationTimings.roundStartBannerAnimDuration]; tapping the banner
 /// dismisses it immediately and invokes [onTapDismiss].
 class RoundStartBanner extends StatefulWidget {
@@ -154,6 +157,10 @@ class _RoundStartBannerState extends State<RoundStartBanner>
       animation: _controller,
       builder: (context, child) {
         final t = (widget.pinnedProgress ?? _controller.value).clamp(0.0, 1.0);
+        if (t >= 1.0 && widget.pinnedProgress == null) {
+          return const SizedBox.shrink();
+        }
+
         final double opacity;
         final double slideY;
         final double animScale;
@@ -161,12 +168,12 @@ class _RoundStartBannerState extends State<RoundStartBanner>
         if (t < 0.16) {
           final u = Curves.easeOutCubic.transform(t / 0.16);
           opacity = u;
-          slideY = (1.0 - u) * 10.0 * s;
-          animScale = 0.94 + 0.06 * u;
+          slideY = (1.0 - u) * 8.0 * s;
+          animScale = 0.95 + 0.05 * u;
         } else if (t > 0.82) {
           final u = Curves.easeInCubic.transform((t - 0.82) / 0.18);
           opacity = (1.0 - u).clamp(0.0, 1.0);
-          slideY = -6.0 * s * u;
+          slideY = -5.0 * s * u;
           animScale = 1.0 - 0.02 * u;
         } else {
           opacity = 1.0;
@@ -175,320 +182,457 @@ class _RoundStartBannerState extends State<RoundStartBanner>
         }
 
         final remainingFrac = (1.0 - t).clamp(0.0, 1.0);
+        final cutSize = (isFinalDouble ? 12.0 : 11.0) * s;
 
-        return Opacity(
-          opacity: opacity,
-          child: Transform.translate(
-            offset: Offset(0, slideY),
-            child: Transform.scale(
-              scale: animScale,
-              child: GestureDetector(
-                key: const ValueKey('round_start_banner_tap'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _handleTap,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: 268 * s,
-                    maxWidth: (isFinalDouble ? 420 : 376) * s,
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: isFinalDouble
-                          ? EndfieldColors.yellow
-                          : EndfieldColors.dialDark,
-                      border: Border.all(
-                        color: isFinalDouble
-                            ? EndfieldColors.ink
-                            : (isPoints
-                                  ? EndfieldColors.yellow
-                                  : EndfieldColors.magenta),
-                        width: isFinalDouble ? 2.2 : 1.8,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final maxAvailW = constraints.maxWidth.isFinite
+                ? math.max(180.0, constraints.maxWidth - 24.0 * s)
+                : (isFinalDouble ? 344.0 : 304.0) * s;
+            final targetMaxW = (isFinalDouble ? 344.0 : 304.0) * s;
+            final targetMinW = (isFinalDouble ? 236.0 : 216.0) * s;
+            final maxWidth = math.min(targetMaxW, maxAvailW);
+            final minWidth = math.min(targetMinW, maxWidth);
+
+            return Opacity(
+              opacity: opacity,
+              child: Transform.translate(
+                offset: Offset(0, slideY),
+                child: Transform.scale(
+                  scale: animScale,
+                  child: GestureDetector(
+                    key: const ValueKey('round_start_banner_tap'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _handleTap,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: minWidth,
+                        maxWidth: maxWidth,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.36),
-                          blurRadius: 18 * s,
-                          offset: Offset(0, 6 * s),
+                      child: _BannerCutShell(
+                        key: ValueKey(
+                          isFinalDouble
+                              ? 'round_start_banner_shell_final'
+                              : 'round_start_banner_shell_regular',
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Top industrial telemetry header bar
-                        Container(
-                          color: isFinalDouble
-                              ? EndfieldColors.ink
-                              : EndfieldColors.dialSurface,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 12 * s,
-                            vertical: 5 * s,
-                          ),
-                          child: Row(
-                            children: [
-                              YhDiagonalStripes(
-                                width: (isFinalDouble ? 24 : 18) * s,
-                                height: 9 * s,
-                                color: isFinalDouble
-                                    ? EndfieldColors.yellow
-                                    : (isPoints
-                                          ? EndfieldColors.cyan
-                                          : EndfieldColors.magenta),
+                        cut: cutSize,
+                        fillColor: isFinalDouble
+                            ? EndfieldColors.yellow
+                            : EndfieldColors.bgPanel,
+                        borderColor: EndfieldColors.ink,
+                        borderWidth: isFinalDouble ? 2.0 : 1.5,
+                        shadowColor: Colors.black.withValues(
+                          alpha: isFinalDouble ? 0.34 : 0.24,
+                        ),
+                        shadowElevation: (isFinalDouble ? 12.0 : 9.0) * s,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Top dark-ink industrial telemetry header strip
+                            Container(
+                              color: isFinalDouble
+                                  ? EndfieldColors.ink
+                                  : EndfieldColors.dialDark,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 10 * s,
+                                vertical: (isFinalDouble ? 4.0 : 3.5) * s,
                               ),
-                              SizedBox(width: 8 * s),
-                              Expanded(
-                                child: Text(
-                                  headerCode,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 9.5 * s,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 0.8,
+                              child: Row(
+                                children: [
+                                  YhDiagonalStripes(
+                                    width: (isFinalDouble ? 22 : 16) * s,
+                                    height: 8 * s,
                                     color: isFinalDouble
                                         ? EndfieldColors.yellow
-                                        : EndfieldColors.dialMuted,
+                                        : (isPoints
+                                              ? EndfieldColors.yellow
+                                              : EndfieldColors.magenta),
                                   ),
-                                ),
-                              ),
-                              SizedBox(width: 8 * s),
-                              Text(
-                                '点击跳过',
-                                style: TextStyle(
-                                  fontSize: 8.5 * s,
-                                  fontWeight: FontWeight.w700,
-                                  color: EndfieldColors.dialMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Main round headline + rule subtitle
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16 * s,
-                            10 * s,
-                            16 * s,
-                            11 * s,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  if (isFinalDouble) ...[
-                                    YhDiagonalStripes(
-                                      width: 22 * s,
-                                      height: 14 * s,
-                                      color: EndfieldColors.ink,
-                                    ),
-                                    SizedBox(width: 10 * s),
-                                  ],
-                                  Flexible(
+                                  SizedBox(width: 7 * s),
+                                  Expanded(
                                     child: Text(
-                                      titleText,
+                                      headerCode,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 22 * s,
+                                        fontSize: 9.0 * s,
                                         fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.6,
+                                        letterSpacing: 0.7,
                                         color: isFinalDouble
-                                            ? EndfieldColors.ink
-                                            : Colors.white,
-                                        height: 1.1,
+                                            ? EndfieldColors.yellow
+                                            : EndfieldColors.dialInk,
                                       ),
                                     ),
                                   ),
-                                  if (isFinalDouble) ...[
-                                    SizedBox(width: 10 * s),
-                                    YhDiagonalStripes(
-                                      width: 22 * s,
-                                      height: 14 * s,
-                                      color: EndfieldColors.ink,
+                                  SizedBox(width: 6 * s),
+                                  Text(
+                                    '点击跳过',
+                                    style: TextStyle(
+                                      fontSize: 8.0 * s,
+                                      fontWeight: FontWeight.w700,
+                                      color: EndfieldColors.dialMuted,
                                     ),
-                                  ],
+                                  ),
                                 ],
                               ),
-                              SizedBox(height: 6 * s),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 6 * s,
-                                runSpacing: 4 * s,
+                            ),
+
+                            // Main round headline + rule subtitle
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                12 * s,
+                                (isFinalDouble ? 7.5 : 8.0) * s,
+                                12 * s,
+                                (isFinalDouble ? 8.0 : 8.5) * s,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 8 * s,
-                                      vertical: 3 * s,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isFinalDouble
-                                          ? EndfieldColors.ink
-                                          : Colors.white.withValues(
-                                              alpha: 0.08,
-                                            ),
-                                      border: Border.all(
-                                        color: isFinalDouble
-                                            ? EndfieldColors.ink
-                                            : (isPoints
-                                                  ? EndfieldColors.yellow
-                                                        .withValues(alpha: 0.72)
-                                                  : EndfieldColors.magenta),
-                                        width: 1.0,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (isPoints) ...[
-                                          CarrotPointIcon(
-                                            size: 12 * s,
-                                            color: isFinalDouble
-                                                ? EndfieldColors.yellow
-                                                : null,
-                                          ),
-                                          SizedBox(width: 5 * s),
-                                        ] else ...[
-                                          Icon(
-                                            Icons.warning_amber_rounded,
-                                            size: 12 * s,
-                                            color: EndfieldColors.magenta,
-                                          ),
-                                          SizedBox(width: 4 * s),
-                                        ],
-                                        Text(
-                                          subtitleText,
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (isFinalDouble) ...[
+                                        YhDiagonalStripes(
+                                          width: 18 * s,
+                                          height: 12 * s,
+                                          color: EndfieldColors.ink,
+                                        ),
+                                        SizedBox(width: 8 * s),
+                                      ],
+                                      Flexible(
+                                        child: Text(
+                                          titleText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 11.5 * s,
+                                            fontSize:
+                                                (isFinalDouble ? 19.5 : 19.0) *
+                                                s,
                                             fontWeight: FontWeight.w900,
-                                            color: isFinalDouble
-                                                ? EndfieldColors.yellow
-                                                : Colors.white,
+                                            letterSpacing: 0.5,
+                                            color: EndfieldColors.ink,
+                                            height: 1.08,
                                           ),
+                                        ),
+                                      ),
+                                      if (isFinalDouble) ...[
+                                        SizedBox(width: 8 * s),
+                                        YhDiagonalStripes(
+                                          width: 18 * s,
+                                          height: 12 * s,
+                                          color: EndfieldColors.ink,
                                         ),
                                       ],
-                                    ),
+                                    ],
                                   ),
-                                  if (auxiliaryPointsBadge != null)
-                                    Container(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 7 * s,
-                                        vertical: 3 * s,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        border: Border.all(
-                                          color: EndfieldColors.ink,
-                                          width: 1.1,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        auxiliaryPointsBadge,
-                                        style: TextStyle(
-                                          fontSize: 10.5 * s,
-                                          fontWeight: FontWeight.w900,
-                                          color: EndfieldColors.ink,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-
-                              // Reserved optional slot for future roguelike round mutators
-                              if (hasMutator) ...[
-                                SizedBox(height: 6 * s),
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 8 * s,
-                                    vertical: 3 * s,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isFinalDouble
-                                        ? EndfieldColors.ink.withValues(
-                                            alpha: 0.12,
-                                          )
-                                        : EndfieldColors.dialSurface,
-                                    border: Border.all(
-                                      color: isFinalDouble
-                                          ? EndfieldColors.ink
-                                          : EndfieldColors.cyan,
-                                      width: 0.9,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                  SizedBox(height: 5.5 * s),
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 5 * s,
+                                    runSpacing: 4 * s,
                                     children: [
-                                      if (widget.mutatorBadge != null &&
-                                          widget.mutatorBadge!.isNotEmpty) ...[
-                                        Text(
-                                          widget.mutatorBadge!,
-                                          style: TextStyle(
-                                            fontSize: 9.5 * s,
-                                            fontWeight: FontWeight.w900,
+                                      Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 7.5 * s,
+                                          vertical: 2.5 * s,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isFinalDouble
+                                              ? EndfieldColors.ink
+                                              : EndfieldColors.bgCanvas,
+                                          border: Border.all(
                                             color: isFinalDouble
                                                 ? EndfieldColors.ink
-                                                : EndfieldColors.cyan,
+                                                : (isPoints
+                                                      ? EndfieldColors
+                                                            .borderBright
+                                                      : EndfieldColors.magenta),
+                                            width: 1.0,
                                           ),
                                         ),
-                                        if (widget.mutatorNote != null &&
-                                            widget.mutatorNote!.isNotEmpty)
-                                          SizedBox(width: 6 * s),
-                                      ],
-                                      if (widget.mutatorNote != null &&
-                                          widget.mutatorNote!.isNotEmpty)
-                                        Flexible(
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (isPoints) ...[
+                                              CarrotPointIcon(
+                                                size: 11 * s,
+                                                color: isFinalDouble
+                                                    ? EndfieldColors.yellow
+                                                    : null,
+                                              ),
+                                              SizedBox(width: 4 * s),
+                                            ] else ...[
+                                              Icon(
+                                                Icons.warning_amber_rounded,
+                                                size: 11.5 * s,
+                                                color: EndfieldColors.magenta,
+                                              ),
+                                              SizedBox(width: 3.5 * s),
+                                            ],
+                                            Text(
+                                              subtitleText,
+                                              style: TextStyle(
+                                                fontSize: 10.5 * s,
+                                                fontWeight: FontWeight.w900,
+                                                color: isFinalDouble
+                                                    ? EndfieldColors.yellow
+                                                    : EndfieldColors.ink,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (auxiliaryPointsBadge != null)
+                                        Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 6.5 * s,
+                                            vertical: 2.5 * s,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            border: Border.all(
+                                              color: EndfieldColors.ink,
+                                              width: 1.1,
+                                            ),
+                                          ),
                                           child: Text(
-                                            widget.mutatorNote!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                            auxiliaryPointsBadge,
                                             style: TextStyle(
-                                              fontSize: 9.5 * s,
-                                              fontWeight: FontWeight.w700,
-                                              color: isFinalDouble
-                                                  ? EndfieldColors.ink
-                                                  : Colors.white,
+                                              fontSize: 10.0 * s,
+                                              fontWeight: FontWeight.w900,
+                                              color: EndfieldColors.ink,
                                             ),
                                           ),
                                         ),
                                     ],
                                   ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
 
-                        // Bottom remaining-duration technical hairline bar
-                        SizedBox(
-                          height: 3 * s,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FractionallySizedBox(
-                              widthFactor: remainingFrac,
-                              child: ColoredBox(
-                                color: isFinalDouble
-                                    ? EndfieldColors.ink
-                                    : (isPoints
-                                          ? EndfieldColors.yellow
-                                          : EndfieldColors.magenta),
+                                  // Reserved optional slot for future roguelike round mutators
+                                  if (hasMutator) ...[
+                                    SizedBox(height: 5 * s),
+                                    Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 7 * s,
+                                        vertical: 2.5 * s,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isFinalDouble
+                                            ? EndfieldColors.ink.withValues(
+                                                alpha: 0.12,
+                                              )
+                                            : EndfieldColors.bgSubtle,
+                                        border: Border.all(
+                                          color: isFinalDouble
+                                              ? EndfieldColors.ink
+                                              : EndfieldColors.cyanInk,
+                                          width: 0.9,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (widget.mutatorBadge != null &&
+                                              widget
+                                                  .mutatorBadge!
+                                                  .isNotEmpty) ...[
+                                            Text(
+                                              widget.mutatorBadge!,
+                                              style: TextStyle(
+                                                fontSize: 9.0 * s,
+                                                fontWeight: FontWeight.w900,
+                                                color: isFinalDouble
+                                                    ? EndfieldColors.ink
+                                                    : EndfieldColors.cyanInk,
+                                              ),
+                                            ),
+                                            if (widget.mutatorNote != null &&
+                                                widget.mutatorNote!.isNotEmpty)
+                                              SizedBox(width: 5 * s),
+                                          ],
+                                          if (widget.mutatorNote != null &&
+                                              widget.mutatorNote!.isNotEmpty)
+                                            Flexible(
+                                              child: Text(
+                                                widget.mutatorNote!,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 9.0 * s,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: EndfieldColors.ink,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                          ),
+
+                            // Bottom remaining-duration technical hairline bar
+                            ColoredBox(
+                              color: isFinalDouble
+                                  ? EndfieldColors.ink.withValues(alpha: 0.14)
+                                  : EndfieldColors.bgSubtle,
+                              child: SizedBox(
+                                height: (isFinalDouble ? 3.0 : 2.5) * s,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FractionallySizedBox(
+                                    widthFactor: remainingFrac,
+                                    child: ColoredBox(
+                                      color: isFinalDouble
+                                          ? EndfieldColors.ink
+                                          : (isPoints
+                                                ? EndfieldColors.ink
+                                                : EndfieldColors.magenta),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
   }
+}
+
+/// YHMX single bottom-right 45-degree chamfer shell with crisp border & shadow.
+class _BannerCutShell extends StatelessWidget {
+  const _BannerCutShell({
+    super.key,
+    required this.cut,
+    required this.fillColor,
+    required this.borderColor,
+    required this.borderWidth,
+    required this.shadowColor,
+    required this.shadowElevation,
+    required this.child,
+  });
+
+  final double cut;
+  final Color fillColor;
+  final Color borderColor;
+  final double borderWidth;
+  final Color shadowColor;
+  final double shadowElevation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _BannerCutShadowPainter(
+        cut: cut,
+        fillColor: fillColor,
+        shadowColor: shadowColor,
+        shadowElevation: shadowElevation,
+      ),
+      foregroundPainter: _BannerCutBorderPainter(
+        cut: cut,
+        borderColor: borderColor,
+        borderWidth: borderWidth,
+      ),
+      child: ClipPath(
+        clipper: _BannerCutClipper(cut: cut),
+        child: child,
+      ),
+    );
+  }
+}
+
+Path _buildBannerCutPath(Size size, double cut) {
+  final c = cut.clamp(0.0, size.shortestSide * 0.4);
+  return Path()
+    ..moveTo(0, 0)
+    ..lineTo(size.width, 0)
+    ..lineTo(size.width, size.height - c)
+    ..lineTo(size.width - c, size.height)
+    ..lineTo(0, size.height)
+    ..close();
+}
+
+class _BannerCutClipper extends CustomClipper<Path> {
+  const _BannerCutClipper({required this.cut});
+  final double cut;
+
+  @override
+  Path getClip(Size size) => _buildBannerCutPath(size, cut);
+
+  @override
+  bool shouldReclip(covariant _BannerCutClipper oldClipper) =>
+      oldClipper.cut != cut;
+}
+
+class _BannerCutShadowPainter extends CustomPainter {
+  const _BannerCutShadowPainter({
+    required this.cut,
+    required this.fillColor,
+    required this.shadowColor,
+    required this.shadowElevation,
+  });
+
+  final double cut;
+  final Color fillColor;
+  final Color shadowColor;
+  final double shadowElevation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _buildBannerCutPath(size, cut);
+    canvas.drawShadow(path, shadowColor, shadowElevation, true);
+    canvas.drawPath(path, Paint()..color = fillColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BannerCutShadowPainter oldDelegate) =>
+      oldDelegate.cut != cut ||
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.shadowElevation != shadowElevation;
+}
+
+class _BannerCutBorderPainter extends CustomPainter {
+  const _BannerCutBorderPainter({
+    required this.cut,
+    required this.borderColor,
+    required this.borderWidth,
+  });
+
+  final double cut;
+  final Color borderColor;
+  final double borderWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (borderWidth <= 0) return;
+    final path = _buildBannerCutPath(size, cut);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = borderWidth,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BannerCutBorderPainter oldDelegate) =>
+      oldDelegate.cut != cut ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.borderWidth != borderWidth;
 }

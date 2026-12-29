@@ -16,7 +16,7 @@ lib/multiplayer/
 - **单套权威服务端共用**：局域网模式直接把 `WsRoomServer` 内嵌进房主 App（`singleRoomMode: true`），公网好友房通过 [bin/carrotjack_server.dart](../bin/carrotjack_server.dart) + [server/Dockerfile](../server/Dockerfile) 独立编译原生二进制（纯内存、约 20 MB、零数据库、暴露 `/ws` 与 `/health`）。
 - **纯 Dart 隔离红线**：`lib/engine/`、`lib/multiplayer/{models,protocol,server}/` 与 `bin/carrotjack_server.dart` **严禁**引入 Flutter、`material_ui`、`audioplayers` 或 `web_socket_channel`。全桌共享对局规则模型 `MatchRulesConfig`（`RoomConfig` 为其类型别名）及共享枚举（如 `AnimationSpeed`、`TurnTimerPreset`）统一收口在 `lib/engine/config/game_balance_config.dart`，后续新增对局规则仅需扩展该模型与共享 UI 组件 `PresetOptionRow`。
 - **服务端 SDK 下限约束**：[server/server_pubspec.yaml](../server/server_pubspec.yaml) 必须保持 `sdk: '>=3.12.0 <4.0.0'`（启用私有命名参数 `required this._config` 等 Dart 3.12+ 语法，避免 `dart compile exe` 在 Docker 中失败）。
-- **协议版本 `v2` 与 `cardPoolMode` 全链路透传**：`kMultiplayerProtocolVersion` 已由 `1` 升级为 `2`（因 `MatchRulesConfig` / `EngineJson` 新增 `cardPoolMode` 与 `PlayerState.sevenTransgressionCount`），旧协议客户端握手会被服务端拒绝并提示升级。`cardPoolMode` 经由 `RoomLobbyScreen` 房主配置 → `UpdateRoomConfigClientMessage` → `RoomActor` 写入 `RoomConfig` 并广播 `RoomSnapshot` → 开局经 `toGameBalanceConfig()` 注入 `GameEngine` → 局内由 `MatchUiMeta.hostRulesOverride` 回显于 `RulesSettingsScreen`（`房主统一控制` 只读锁定）。
+- **协议版本 `v3` 与 `cardPoolMode` / `matchFormat` 全链路透传**：`kMultiplayerProtocolVersion` 已由 `2` 升级为 `3`（因 `MatchRulesConfig` / `EngineJson` 新增 `matchFormat` 与定轮积分统计/结算字段），旧协议客户端握手会被服务端拒绝并提示升级。`cardPoolMode` 与 `matchFormat` 均经由 `RoomLobbyScreen` 房主配置 → `UpdateRoomConfigClientMessage` → `RoomActor` 写入 `RoomConfig` 并广播 `RoomSnapshot` → 开局经 `toGameBalanceConfig()` 注入 `GameEngine` → 局内由 `MatchUiMeta.hostRulesOverride` 回显于 `RulesSettingsScreen`（`房主统一控制` 只读锁定）。
 
 ## 2. 房间状态机、身份与防作弊投影
 
@@ -24,12 +24,12 @@ lib/multiplayer/
 - **意外断线 vs 主动离场**（严格区分）：
   - **意外断线**：保留席位、**绝不启用 AI 替玩家花钱或改牌库**；阶段超时由服务端执行非破坏兜底（自动停牌、保留回溯牌、跳过未完卡包/变化包并就绪商店）。在「无限时间」档位下，仅当阻塞当前进度的真人掉线时才启动 20s 宽限倒计时防死锁。
   - **主动离场**：对局中提交 `LeaveRoomClientMessage` 视为弃权，服务端立即派发**仅服务端允许的** `ConvertSeatToAiAction` 将该席位永久转为 `[AI]` 接管，其余玩家零等待。
-- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，同时成对写入 `drawPileProjected: true` 与 `topDrawEnchantment` 给卡背视觉，避免真实牌库顶无附术时 `visibleTopDrawEnchantment` 错误回退到重排后的 `drawPile.first.enchantment`）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对全席位（含自己）统一清空内部防重复计数 `PlayerState.shopSeenBlessingCounts`（空 Map 省略出线，不升级协议版本、保持 `v2` 向下兼容），并对所有视角（含对手）**原样保留 `PlayerState.sevenTransgressionCount`**——因对手可直接看到已亮出的 4～5 张 7 与 21 点表盘，若裁剪该计数会导致对手端本地计分误算为 28 / 35 点爆牌。
+- **反作弊裁剪**：`StateProjector`（`lib/engine/projection/state_projector.dart`）推送前确定性重排全员 `drawPile`（含自己，同时成对写入 `drawPileProjected: true` 与 `topDrawEnchantment` 给卡背视觉，避免真实牌库顶无附术时 `visibleTopDrawEnchantment` 错误回退到重排后的 `drawPile.first.enchantment`）、把对手未揭晓决策隐藏为 `StepDecision.lockedHidden`，并裁剪他人商店与交互候选牌；同时对全席位（含自己）统一清空内部防重复计数 `PlayerState.shopSeenBlessingCounts`（空 Map 省略出线）；对所有视角（含对手）**原样保留 `PlayerState.sevenTransgressionCount`**（防止对手端本地误算 28/35 点爆牌）以及定轮积分公开统计字段（`carrotPoints`、`roundWinCount`、`bustCount`、`bestRoundPoints`、`roundBonusCarrotPoints`，保障联机实时排行、表盘领先高亮、单轮决算与终局 4 人总榜一致）。
 - **结算与商店联机节奏**：结算标准档 `5s` / 宽松档 `8s`，仅等待存活真人确认（`requiredCount = 存活真人数`）；商店点击「下一轮」后不可反悔并立刻收起商店回到牌桌等待。
 
 ## 3. 服务端节拍与客户端动画对齐（重要！）
 
-- **房主统控动画速率**：`RoomConfig.animationSpeed`（`0.5x / 1x / 2x`）由房主在大厅设定，同步缩放服务端步进等待与全员客户端播放速率；联机对局内 `RulesSettingsScreen` 置灰锁定卡池模式、动画速率、商店体系偏好与单机专属 AI 设置。
+- **房主统控动画速率与开轮固定 1x 节拍**：`RoomConfig.animationSpeed`（`0.5x / 1x / 2x`）由房主在大厅设定，同步缩放服务端步进等待与全员客户端播放速率；联机对局内 `RulesSettingsScreen` 置灰锁定赛制模式、卡池模式、动画速率、商店体系偏好与单机专属 AI 设置。每轮进入新轮首张发牌前，`RoomActor` 额外叠加固定的 `RoomTimingConfig.roundStartBannerBeatMs`（默认 `1200ms`，不随单个客户端倍速缩放；`RoomTimingConfig.fastTest` 下显式为 `0ms` 以保持测试毫秒级运行），留出开轮浮窗展示时间，客户端仍可随时点击本地横幅提前收起。
 - **单批事件时长必须双端同步**：`RoomActor._clientEventDurationMs`（[room_actor.dart](../lib/multiplayer/server/room_actor.dart)）镜像 `MatchAnimationTimings.eventDurationMs`（[animation_timings.dart](../lib/state/animation_timings.dart)），按本批 `events` 各自真实动画耗时累加等待（飞牌 300ms / 黄金王国翻面 990ms / 弃牌 550ms / 连删 / 防爆 820ms / 爆牌 640ms / 祝福停留 660ms）。**以后新增或调整局内事件动画时长时，须同步更新这两处**（`RoomTimingConfig.fastTest` 关闭精确耗时以保持测试毫秒级运行）。
 - **客户端追帧阈值**：`RemoteMatchDriver._playPendingEvents`（[remote_match_driver.dart](../lib/state/remote_match_driver.dart)）仅在严重积压（剩余队列 `>= 10`）或已跨入 `roundSettlement / shop / matchOver` 时才临时 2x 追帧；**切勿**调低至 `>= 3` 或包含 `stepDecision`，否则多祝福抽牌会误触发快进。
 

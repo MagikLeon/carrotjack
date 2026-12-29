@@ -1180,6 +1180,9 @@ void main() {
               container
                   .read(appSettingsProvider.notifier)
                   .setCardPoolMode(CardPoolMode.reverie);
+              container
+                  .read(appSettingsProvider.notifier)
+                  .setMatchFormat(MatchFormat.points);
             }
 
             await tester.pumpWidget(
@@ -1697,6 +1700,436 @@ void main() {
               tester,
               boundaryKey: boundaryKey,
               outputFileName: outputFileName,
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Points format UI screenshots on 915x412 and 800x360 (settings disabled badge, R7 table, R7 banner, R8 settlement, MatchOver dual tabs)',
+      (tester) async {
+        await tester.runAsync(loadPreviewFonts);
+
+        const pointsConfig = GameBalanceConfig(
+          matchFormat: MatchFormat.points,
+          cardPoolMode: CardPoolMode.reverie,
+        );
+        const sampleDeck = [
+          PlayingCard(
+            id: 'pt_d1',
+            suit: CardSuit.spade,
+            rank: CardRank.ace,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'pt_d2',
+            suit: CardSuit.heart,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.multicolor,
+          ),
+          PlayingCard(
+            id: 'pt_d3',
+            suit: CardSuit.diamond,
+            rank: CardRank.queen,
+            enchantment: CardEnchantment.kingdom,
+          ),
+          PlayingCard(
+            id: 'pt_d4',
+            suit: CardSuit.club,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.retrospect,
+          ),
+          PlayingCard(id: 'pt_d5', suit: CardSuit.heart, rank: CardRank.king),
+          PlayingCard(id: 'pt_d6', suit: CardSuit.spade, rank: CardRank.ten),
+        ];
+
+        final basePoints = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.stepDecision,
+          config: pointsConfig,
+        );
+        final pointsPlayers = [
+          basePoints.players[0].copyWith(
+            hp: 10,
+            gold: 16,
+            carrotPoints: 22,
+            roundWinCount: 3,
+            bestRoundPoints: 42,
+            bustCount: 0,
+            permanentDeck: sampleDeck,
+            blessings: const [
+              OwnedBlessing(id: BlessingId.sanWeiMoWang),
+              OwnedBlessing(id: BlessingId.qiDeJieFang),
+              OwnedBlessing(id: BlessingId.lianYin),
+              OwnedBlessing(
+                id: BlessingId.zhuangDa,
+                chosenSuit: CardSuit.heart,
+              ),
+            ],
+          ),
+          basePoints.players[1].copyWith(
+            hp: 10,
+            gold: 11,
+            carrotPoints: 18,
+            roundWinCount: 2,
+            bestRoundPoints: 29,
+            bustCount: 1,
+            permanentDeck: sampleDeck,
+          ),
+          basePoints.players[2].copyWith(
+            hp: 10,
+            gold: 9,
+            carrotPoints: 14,
+            roundWinCount: 2,
+            bestRoundPoints: 25,
+            bustCount: 0,
+            permanentDeck: sampleDeck,
+          ),
+          basePoints.players[3].copyWith(
+            hp: 10,
+            gold: 6,
+            carrotPoints: 8,
+            roundWinCount: 1,
+            bestRoundPoints: 21,
+            bustCount: 3,
+            busted: false,
+            permanentDeck: sampleDeck,
+          ),
+        ];
+
+        final r7TableState = basePoints.copyWith(
+          roundNumber: 7,
+          stepNumber: 3,
+          phase: GamePhase.stepDecision,
+          players: pointsPlayers,
+        );
+
+        // 1. RulesSettingsScreen during active points match (scrolled down to show disabled dial HP badge)
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(r7TableState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const RulesSettingsScreen(),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            final rightScroll = find.byType(SingleChildScrollView).first;
+            await tester.drag(rightScroll, const Offset(0, -420));
+            await tester.pump(const Duration(milliseconds: 120));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 80)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on points settings ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_settings_points_active_${size.width.toInt()}x${size.height.toInt()}.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 2. Points format tabletop R7 final double sprint
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: r7TableState,
+            outputFileName:
+                'preview_points_table_r7_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
+        }
+
+        // 3. RoundStartBanner centered over TabletopBoard: R3 regular paper-white chamfer & R7 final double sprint
+        final r3TableState = r7TableState.copyWith(roundNumber: 3);
+        for (final spec in [
+          (state: r3TableState, prefix: 'preview_points_banner_r3'),
+          (state: r7TableState, prefix: 'preview_points_banner_r7'),
+        ]) {
+          for (final size in const [Size(915, 412), Size(800, 360)]) {
+            final boundaryKey = GlobalKey();
+            final errors = <FlutterErrorDetails>[];
+            final prevHandler = FlutterError.onError;
+            FlutterError.onError = errors.add;
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1.0;
+
+            try {
+              final container = ProviderContainer(
+                overrides: [
+                  matchControllerProvider.overrideWith(
+                    () => _FixedMatchController(spec.state),
+                  ),
+                ],
+              );
+              addTearDown(container.dispose);
+
+              await tester.pumpWidget(
+                UncontrolledProviderScope(
+                  container: container,
+                  child: RepaintBoundary(
+                    key: boundaryKey,
+                    child: MaterialApp(
+                      debugShowCheckedModeBanner: false,
+                      theme: buildEndfieldTheme(),
+                      home: const EnchantmentClockScope(
+                        pinnedPhase: 0.25,
+                        child: MatchScreen(pinnedRoundStartBannerProgress: 0.5),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              await tester.pump(const Duration(milliseconds: 250));
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 100)),
+              );
+              await tester.pump();
+
+              expect(
+                errors,
+                isEmpty,
+                reason:
+                    'Errors on ${spec.prefix} ${size.width.toInt()}x${size.height.toInt()}: '
+                    '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+              );
+              await captureBoundaryPng(
+                tester,
+                boundaryKey: boundaryKey,
+                outputFileName:
+                    '${spec.prefix}_${size.width.toInt()}x${size.height.toInt()}.png',
+              );
+            } finally {
+              FlutterError.onError = prevHandler;
+              tester.view.resetPhysicalSize();
+            }
+          }
+        }
+
+        // 4. Points format R8 round settlement (决胜轮 ×2 + blessing breakdown + grey +0 + 查看最终战果)
+        final r8SettlementRecord = RoundSettlementRecord(
+          roundNumber: 8,
+          results: [
+            PlayerRoundResult(
+              playerId: 'human',
+              playerName: '管理员',
+              rank: 1,
+              busted: false,
+              basePoints: 66,
+              extraPoints: 4,
+              finalPoints: 70,
+              pointLimit: 30,
+              hpDelta: 0,
+              goldDelta: 9,
+              hpAfter: 10,
+              pointsDelta: 9,
+              rankPointsDelta: 8,
+              bonusPointsDelta: 1,
+              pointsAfter: 31,
+              handSnapshot: sampleDeck.take(3).toList(),
+              notes: const [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_1',
+              playerName: '塞什卡信使',
+              rank: 2,
+              busted: false,
+              basePoints: 21,
+              extraPoints: 2,
+              finalPoints: 23,
+              pointLimit: 24,
+              hpDelta: 0,
+              goldDelta: 8,
+              hpAfter: 10,
+              pointsDelta: 4,
+              rankPointsDelta: 4,
+              bonusPointsDelta: 0,
+              pointsAfter: 22,
+              handSnapshot: sampleDeck.skip(1).take(3).toList(),
+              notes: const [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_2',
+              playerName: '卡兹戴尔巫师',
+              rank: 3,
+              busted: false,
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 7,
+              hpAfter: 10,
+              pointsDelta: 2,
+              rankPointsDelta: 2,
+              bonusPointsDelta: 0,
+              pointsAfter: 16,
+              handSnapshot: sampleDeck.skip(2).take(3).toList(),
+              notes: const [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_3',
+              playerName: '佩丽卡助手',
+              rank: 4,
+              busted: true,
+              basePoints: 0,
+              extraPoints: 0,
+              finalPoints: 0,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 6,
+              hpAfter: 10,
+              pointsDelta: 0,
+              rankPointsDelta: 0,
+              bonusPointsDelta: 0,
+              pointsAfter: 8,
+              handSnapshot: sampleDeck.take(4).toList(),
+              notes: const [],
+            ),
+          ],
+        );
+
+        final r8SettleState = basePoints.copyWith(
+          roundNumber: 8,
+          stepNumber: 3,
+          phase: GamePhase.roundSettlement,
+          winnerId: 'human',
+          lastSettlement: r8SettlementRecord,
+          players: [
+            pointsPlayers[0].copyWith(carrotPoints: 31, roundWinCount: 4),
+            pointsPlayers[1].copyWith(carrotPoints: 22),
+            pointsPlayers[2].copyWith(carrotPoints: 16),
+            pointsPlayers[3].copyWith(carrotPoints: 8),
+          ],
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: r8SettleState,
+            outputFileName:
+                'preview_points_settlement_r8_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
+        }
+
+        // 5. Points format MatchOverOverlay (总榜战绩 & 我的复盘 dual tabs) on 915x412 and 800x360
+        final pointsMatchOverState = r8SettleState.copyWith(
+          phase: GamePhase.matchOver,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(pointsMatchOverState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.25,
+                      child: MatchScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 250));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 100)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on points match over standings ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_points_match_over_standings_${size.width.toInt()}x${size.height.toInt()}.png',
+            );
+
+            // Tap 我的复盘 tab and capture
+            await tester.tap(
+              find.byKey(const ValueKey('match_over_tab_recap')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 80)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on points match over recap ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_points_match_over_recap_${size.width.toInt()}x${size.height.toInt()}.png',
             );
           } finally {
             FlutterError.onError = prevHandler;

@@ -395,6 +395,7 @@ void main() {
             aiDifficulty: AiDifficulty.normal,
             timerPreset: TurnTimerPreset.standard,
             cardPoolMode: CardPoolMode.reverie,
+            matchFormat: MatchFormat.points,
           ),
           seats: [
             RoomSeat(

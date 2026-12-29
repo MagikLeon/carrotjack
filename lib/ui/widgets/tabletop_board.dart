@@ -4366,8 +4366,8 @@ class _CenterScoreNode extends StatelessWidget {
                     border: Border.all(
                       color: isPointsLeader
                           ? EndfieldColors.ink
-                          : const Color(0xCCFF6D2E),
-                      width: isPointsLeader ? 1.1 : 0.9,
+                          : EndfieldColors.dialMuted.withValues(alpha: 0.48),
+                      width: isPointsLeader ? 1.1 : 0.85,
                     ),
                     boxShadow: isPointsLeader
                         ? [

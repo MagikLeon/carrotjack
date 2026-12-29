@@ -21,6 +21,7 @@ import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/enchantment_clock.dart';
 import 'package:carrotjack/ui/widgets/playing_card_widget.dart';
 import 'package:carrotjack/ui/widgets/round_start_banner.dart';
+import 'package:carrotjack/ui/widgets/settlement_overlay.dart';
 import 'package:carrotjack/ui/widgets/tabletop_board.dart';
 import 'package:carrotjack/ui/widgets/ultimate_vfx_overlay.dart';
 import 'package:carrotjack/ui/widgets/wushu_icon.dart';
@@ -3374,8 +3375,12 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 250));
 
-        // Fresh R1 shows RoundStartBanner
+        // Fresh R1 shows RoundStartBanner strictly centered over TabletopBoard (not full screen)
         expect(find.byType(RoundStartBanner), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('round_start_banner_shell_regular')),
+          findsOneWidget,
+        );
         expect(
           find.descendant(
             of: find.byType(RoundStartBanner),
@@ -3383,6 +3388,18 @@ void main() {
           ),
           findsOneWidget,
         );
+        final tabletopRect = tester.getRect(find.byType(TabletopBoard));
+        final bannerRect = tester.getRect(find.byType(RoundStartBanner));
+        expect(
+          (bannerRect.center.dx - tabletopRect.center.dx).abs(),
+          lessThan(1.0),
+        );
+        expect(bannerRect.left, greaterThanOrEqualTo(tabletopRect.left));
+        expect(bannerRect.right, lessThanOrEqualTo(tabletopRect.right));
+
+        // R1 all-zero scores: Roster displays muted #- across all 4 seats (never 4x #1)
+        expect(find.text('#-'), findsNWidgets(4));
+        expect(find.text('#1'), findsNothing);
 
         // Tap banner -> closes immediately & notifies controller.skipRoundStartBanner()
         await tester.tap(find.byKey(const ValueKey('round_start_banner_tap')));
@@ -3537,6 +3554,8 @@ void main() {
           );
           final dec = container.decoration! as BoxDecoration;
           expect(dec.color, isNot(EndfieldColors.yellow));
+          final borderColor = (dec.border! as Border).top.color;
+          expect(borderColor, EndfieldColors.dialMuted.withValues(alpha: 0.48));
         }
 
         // 2. R4 tied leaders (human=12, ai_1=12): both highlighted yellow with ink icon; others dark
@@ -3576,6 +3595,10 @@ void main() {
               tester.widget<Container>(badgeFinder).decoration!
                   as BoxDecoration;
           expect(dec.color, isNot(EndfieldColors.yellow));
+          expect(
+            (dec.border! as Border).top.color,
+            EndfieldColors.dialMuted.withValues(alpha: 0.48),
+          );
           final icon = tester.widget<CarrotPointIcon>(
             find.descendant(
               of: badgeFinder,
@@ -3629,7 +3652,7 @@ void main() {
 
         // R3 top bar & roster checks
         expect(find.text('第 3 / 8 轮'), findsOneWidget);
-        expect(find.text('积分赛 +4/+2/+1'), findsOneWidget);
+        expect(find.text('积分 +4/+2/+1/0'), findsOneWidget);
         expect(find.textContaining('本轮失败惩罚'), findsNothing);
         expect(find.text('#1'), findsOneWidget);
         expect(find.text('#2'), findsOneWidget);
@@ -3854,6 +3877,564 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Points format SettlementOverlay renders regular round, R7/R8 决胜轮 ×2, blessing breakdown, +0 grey bust, and R8 查看最终战果 on 800x360',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const pointsConfig = GameBalanceConfig(matchFormat: MatchFormat.points);
+        const sampleCards = [
+          PlayingCard(id: 'sc1', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'sc2', suit: CardSuit.spade, rank: CardRank.ace),
+        ];
+
+        // 1. Regular round (R3): no 决胜轮 ×2 badge, enters Witch Shop, shows +Δ(total), bonus breakdown, and grey +0
+        const r3Settlement = RoundSettlementRecord(
+          roundNumber: 3,
+          results: [
+            PlayerRoundResult(
+              playerId: 'human',
+              playerName: '管理员',
+              rank: 1,
+              busted: false,
+              basePoints: 21,
+              extraPoints: 2,
+              finalPoints: 23,
+              pointLimit: 24,
+              hpDelta: 0,
+              goldDelta: 9,
+              hpAfter: 10,
+              pointsDelta: 5,
+              rankPointsDelta: 4,
+              bonusPointsDelta: 1,
+              pointsAfter: 13,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_1',
+              playerName: '塞什卡信使',
+              rank: 2,
+              busted: false,
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 8,
+              hpAfter: 10,
+              pointsDelta: 2,
+              rankPointsDelta: 2,
+              bonusPointsDelta: 0,
+              pointsAfter: 8,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_2',
+              playerName: '卡兹戴尔巫师',
+              rank: 3,
+              busted: false,
+              basePoints: 18,
+              extraPoints: 0,
+              finalPoints: 18,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 7,
+              hpAfter: 10,
+              pointsDelta: 1,
+              rankPointsDelta: 1,
+              bonusPointsDelta: 0,
+              pointsAfter: 5,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_3',
+              playerName: '佩丽卡助手',
+              rank: 4,
+              busted: true,
+              basePoints: 0,
+              extraPoints: 0,
+              finalPoints: 0,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 6,
+              hpAfter: 10,
+              pointsDelta: 0,
+              rankPointsDelta: 0,
+              bonusPointsDelta: 0,
+              pointsAfter: 2,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+          ],
+        );
+
+        int proceedCount = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: SettlementOverlay(
+                settlement: r3Settlement,
+                config: pointsConfig,
+                isMatchOver: false,
+                onProceed: () => proceedCount++,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('第 3 / 8 轮决算 // SETTLEMENT'), findsOneWidget);
+        expect(find.text('名次积分 +4 / +2 / +1 / 0（爆牌 +0）'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settlement_final_double_badge')),
+          findsNothing,
+        );
+        expect(find.text('决胜轮 ×2'), findsNothing);
+        expect(find.text('进入巫术商店'), findsOneWidget);
+        expect(find.text('♥保住'), findsNothing);
+        expect(find.byType(CarrotPointIcon), findsNWidgets(4));
+        expect(find.text('+5'), findsOneWidget);
+        expect(find.text('(13)'), findsOneWidget);
+        expect(find.text('名次+4 祝福+1'), findsOneWidget);
+        expect(find.text('+0'), findsOneWidget);
+        expect(find.text('(2)'), findsOneWidget);
+        final zeroDeltaText = tester.widget<Text>(find.text('+0'));
+        expect(zeroDeltaText.style?.color, EndfieldColors.textMuted);
+
+        await tester.tap(find.text('进入巫术商店'));
+        await tester.pump();
+        expect(proceedCount, 1);
+
+        // 2. Round 8 via MatchScreen: shows 决胜轮 ×2 badge, doubled scores + bonus breakdown, and 查看最终战果
+        const r8Settlement = RoundSettlementRecord(
+          roundNumber: 8,
+          results: [
+            PlayerRoundResult(
+              playerId: 'human',
+              playerName: '管理员',
+              rank: 1,
+              busted: false,
+              basePoints: 66,
+              extraPoints: 4,
+              finalPoints: 70,
+              pointLimit: 30,
+              hpDelta: 0,
+              goldDelta: 9,
+              hpAfter: 10,
+              pointsDelta: 9,
+              rankPointsDelta: 8,
+              bonusPointsDelta: 1,
+              pointsAfter: 29,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_1',
+              playerName: '塞什卡信使',
+              rank: 2,
+              busted: false,
+              basePoints: 21,
+              extraPoints: 0,
+              finalPoints: 21,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 8,
+              hpAfter: 10,
+              pointsDelta: 4,
+              rankPointsDelta: 4,
+              bonusPointsDelta: 0,
+              pointsAfter: 22,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_2',
+              playerName: '卡兹戴尔巫师',
+              rank: 3,
+              busted: false,
+              basePoints: 19,
+              extraPoints: 0,
+              finalPoints: 19,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 7,
+              hpAfter: 10,
+              pointsDelta: 2,
+              rankPointsDelta: 2,
+              bonusPointsDelta: 0,
+              pointsAfter: 15,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+            PlayerRoundResult(
+              playerId: 'ai_3',
+              playerName: '佩丽卡助手',
+              rank: 4,
+              busted: true,
+              basePoints: 0,
+              extraPoints: 0,
+              finalPoints: 0,
+              pointLimit: 21,
+              hpDelta: 0,
+              goldDelta: 6,
+              hpAfter: 10,
+              pointsDelta: 0,
+              rankPointsDelta: 0,
+              bonusPointsDelta: 0,
+              pointsAfter: 9,
+              handSnapshot: sampleCards,
+              notes: [],
+            ),
+          ],
+        );
+
+        final r8State = buildPointsState(
+          roundNumber: 8,
+          stepNumber: 3,
+          phase: GamePhase.roundSettlement,
+          carrotPoints: const [29, 22, 15, 9],
+          lastSettlement: r8Settlement,
+        ).copyWith(winnerId: 'human');
+
+        final container = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(
+              () => _FixedMatchController(r8State),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('第 8 / 8 轮决算 // SETTLEMENT'), findsOneWidget);
+        expect(find.text('名次积分 +8 / +4 / +2 / 0（爆牌 +0）'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settlement_final_double_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('决胜轮 ×2'), findsOneWidget);
+        expect(find.text('名次+8 祝福+1'), findsOneWidget);
+        expect(find.text('查看最终战果'), findsOneWidget);
+        expect(find.text('进入巫术商店'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Points format MatchOverOverlay renders sole & tied champions, 6-column standings with 最高/零爆 badges, switches to 我的复盘, and fits 800x360 with zero overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const deck = [
+          PlayingCard(
+            id: 'pd1',
+            suit: CardSuit.spade,
+            rank: CardRank.ace,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'pd2',
+            suit: CardSuit.heart,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.multicolor,
+          ),
+          PlayingCard(id: 'pd3', suit: CardSuit.diamond, rank: CardRank.king),
+          PlayingCard(id: 'pd4', suit: CardSuit.club, rank: CardRank.ten),
+        ];
+
+        // 1. Sole local champion with 最高 & 零爆 highlights
+        final soleChampionState = GameState(
+          config: const GameBalanceConfig(matchFormat: MatchFormat.points),
+          aiDifficulty: AiDifficulty.hard,
+          roundNumber: 8,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.matchOver,
+          winnerId: 'human',
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 14,
+              carrotPoints: 26,
+              roundWinCount: 4,
+              bestRoundPoints: 42,
+              bustCount: 0,
+              permanentDeck: deck,
+              blessings: [
+                OwnedBlessing(id: BlessingId.sanWeiMoWang),
+                OwnedBlessing(id: BlessingId.qiDeJieFang),
+              ],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 8,
+              carrotPoints: 19,
+              roundWinCount: 2,
+              bestRoundPoints: 28,
+              bustCount: 1,
+              permanentDeck: deck,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 6,
+              carrotPoints: 14,
+              roundWinCount: 1,
+              bestRoundPoints: 24,
+              bustCount: 0,
+              permanentDeck: deck,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              carrotPoints: 9,
+              roundWinCount: 1,
+              bestRoundPoints: 21,
+              bustCount: 3,
+              permanentDeck: deck,
+              blessings: [],
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: MatchOverOverlay(
+                gameState: soleChampionState,
+                onPlayAgain: () {},
+                onBackHome: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Default tab is 总榜战绩
+        expect(find.text('总榜战绩'), findsOneWidget);
+        expect(find.text('我的复盘'), findsOneWidget);
+        expect(find.text('恭喜夺冠！'), findsOneWidget);
+        for (final col in const ['排名', '玩家', '总积分', '胜场', '单轮最高', '爆牌']) {
+          expect(find.text(col), findsOneWidget);
+        }
+        // Highlight badges: human has 最高 & 零爆, ai_2 also has 零爆
+        expect(
+          find.byKey(const ValueKey('standing_top_single_human')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('standing_zero_bust_human')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('standing_zero_bust_ai_2')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('standing_zero_bust_ai_1')),
+          findsNothing,
+        );
+        expect(find.text('最高'), findsOneWidget);
+        expect(find.text('零爆'), findsNWidgets(2));
+
+        // Local row has light yellow highlight background and keeps default carrot icon palette
+        final localRowFinder = find.byKey(const ValueKey('standing_row_human'));
+        final localRow = tester.widget<Container>(localRowFinder);
+        expect(
+          (localRow.decoration! as BoxDecoration).color,
+          const Color(0xFFFFFCE0),
+        );
+        final localRowIcon = tester.widget<CarrotPointIcon>(
+          find.descendant(
+            of: localRowFinder,
+            matching: find.byType(CarrotPointIcon),
+          ),
+        );
+        expect(localRowIcon.color, isNull);
+
+        // Switch to 我的复盘 tab
+        await tester.tap(find.byKey(const ValueKey('match_over_tab_recap')));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('26 分'), findsOneWidget);
+        expect(find.text('#1'), findsOneWidget);
+        expect(find.text('42 点'), findsOneWidget);
+        expect(find.text('核心祝福 2'), findsOneWidget);
+        expect(find.text('三位魔王'), findsOneWidget);
+        expect(find.text('7的解放'), findsOneWidget);
+        expect(find.text('最终牌库 · 4 张'), findsOneWidget);
+        expect(find.text('附术牌 2 张'), findsOneWidget);
+
+        // 2. Tied champions (local human tied with ai_1 across all 4 tie-breakers)
+        final tiedChampionState = soleChampionState.copyWith(
+          players: [
+            soleChampionState.players[0].copyWith(
+              carrotPoints: 22,
+              roundWinCount: 3,
+              bestRoundPoints: 30,
+              bustCount: 1,
+            ),
+            soleChampionState.players[1].copyWith(
+              carrotPoints: 22,
+              roundWinCount: 3,
+              bestRoundPoints: 30,
+              bustCount: 1,
+            ),
+            soleChampionState.players[2].copyWith(
+              carrotPoints: 14,
+              roundWinCount: 1,
+              bestRoundPoints: 24,
+              bustCount: 0,
+            ),
+            soleChampionState.players[3].copyWith(
+              carrotPoints: 9,
+              roundWinCount: 1,
+              bestRoundPoints: 21,
+              bustCount: 2,
+            ),
+          ],
+          lastSettlement: const RoundSettlementRecord(
+            roundNumber: 8,
+            results: [
+              PlayerRoundResult(
+                playerId: 'human',
+                playerName: '管理员',
+                rank: 1,
+                busted: false,
+                basePoints: 21,
+                extraPoints: 0,
+                finalPoints: 21,
+                pointLimit: 21,
+                hpDelta: 0,
+                goldDelta: 9,
+                hpAfter: 10,
+                handSnapshot: [],
+                notes: [],
+              ),
+              PlayerRoundResult(
+                playerId: 'ai_1',
+                playerName: '塞什卡信使',
+                rank: 1,
+                busted: false,
+                basePoints: 21,
+                extraPoints: 0,
+                finalPoints: 21,
+                pointLimit: 21,
+                hpDelta: 0,
+                goldDelta: 9,
+                hpAfter: 10,
+                handSnapshot: [],
+                notes: [],
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: MatchOverOverlay(
+                key: const ValueKey('tied_local_overlay'),
+                gameState: tiedChampionState,
+                localPlayerId: 'human',
+                onPlayAgain: () {},
+                onBackHome: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('并列夺冠！'), findsOneWidget);
+        expect(find.text('并列冠军：管理员 · 塞什卡信使'), findsOneWidget);
+        expect(find.text('#1'), findsNWidgets(2));
+        expect(find.text('#3'), findsOneWidget);
+
+        // 3. Tied champions where local player (ai_2) did NOT win -> shows 并列冠军：A · B
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: MatchOverOverlay(
+                key: const ValueKey('tied_nonwinner_overlay'),
+                gameState: tiedChampionState,
+                localPlayerId: 'ai_2',
+                onPlayAgain: () {},
+                onBackHome: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('并列冠军：管理员 · 塞什卡信使'), findsOneWidget);
+
+        // 4. Sole AI champion where local player did NOT win -> shows ${winner.name} 赢得积分赛
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: MatchOverOverlay(
+                key: const ValueKey('sole_nonwinner_overlay'),
+                gameState: soleChampionState,
+                localPlayerId: 'ai_1',
+                onPlayAgain: () {},
+                onBackHome: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('管理员 赢得积分赛'), findsOneWidget);
       },
     );
   });

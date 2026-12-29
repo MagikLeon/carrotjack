@@ -24,13 +24,18 @@
   - 售罄槽位保留灰阶淡化（`0.30` 透明）的原商品卡骨架并居中叠加炭黑底亮黄框倾斜印章（`已购买 / SOLD` 或 `已拆封 / OPENED`），不以纯空白灰块替代。
   - 触发祝福时，用右侧独立卡片展示触发源与效果明细，配合表盘数值飘字逐条呈现。
   - **狂想扩展徽章（`ReverieBadge`）**：位于 `lib/ui/widgets/blessing_badge.dart`，采用深青墨底 `EndfieldColors.cyanInk` + 白色 `FontWeight.w900` 字样（`fontSize: 8.5~9.5`，深色底附加 `EndfieldColors.cyan` 细描边），与黄色系 `附加` / `动效` 标签清晰区隔；统一用于图鉴卡片、商店祝福卡（置于标题下方以避开顶条 `锁定 / 折`）、祝福详情弹窗顶栏与推荐构筑芯片。
-- **桌面反馈**：四角 1:1 牌堆按座位朝外径向摆放（`0°/90°/180°/270°`），牌数角标始终水平正读；四席两行工位铭牌（站号 + 先手旗 + 祝福数，不带血条）紧贴各自手牌托盘并带 `2.2px` 席位色吸附边；中心双环水平椭圆表圈（指针舱保持正圆）的扇区高亮弧随指针联动（待机青色，活跃/触发黄色），内圈刻度轨按四扇区常驻 **10 格弧形生命槽**（`hp <= 本轮失败惩罚` 时强朱红警示、已淘汰席位暗灰空轨），并支持通过设置项 `showDialHpBadge`（默认关闭）在各扇区分数箱左上角叠加 `♥N` 精确徽章（与右上 `+extra` 呼应，保留完整 `点数上限 XX` 文案）。
+- **桌面反馈**：四角 1:1 牌堆按座位朝外径向摆放（`0°/90°/180°/270°`），牌数角标始终水平正读；四席两行工位铭牌（站号 + 先手旗 + 祝福数，不带血条）紧贴各自手牌托盘并带 `2.2px` 席位色吸附边；中心双环水平椭圆表圈（指针舱保持正圆）的扇区高亮弧随指针联动（待机青色，活跃/触发黄色）。
+  - **生存模式表盘**：内圈刻度轨按四扇区常驻 **10 格弧形生命槽**（`hp <= 本轮失败惩罚` 时强朱红警示、已淘汰席位暗灰空轨），并支持通过设置项 `showDialHpBadge`（默认关闭）在各扇区分数箱左上角叠加 `♥N` 精确徽章（与右上 `+extra` 呼应，保留完整 `点数上限 XX` 文案）。
+  - **积分模式表盘与 Roster**：中心表盘隐藏 10 格弧形血槽与低血红警，常驻各扇区左上角数字积分徽章（`CarrotPointIcon + carrotPoints`）；非领先席位（含全员 0 分）使用中性低对比细边框，仅当 `leaderScore > 0` 时对领先者（含并列）采用信号黄底 `#FFEF00` + 深墨边框/文字/深墨图标高亮；右侧 Roster 在全员 0 分（`leaderScore == 0`）时名次位显示弱灰 `#-` 去噪，决算与商店阶段同行显示当轮总积分增量 `+Δ`；积分对局内打开 `RulesSettingsScreen` 时置灰禁用「表盘数字血量徽章」。
+- **每轮开始浮窗（`RoundStartBanner`）**：位于 `lib/ui/widgets/round_start_banner.dart`，挂载于 `MatchScreen` 左侧牌桌区容器 `Stack` 正中（与 `UltimateVfxOverlay` 同层、与中心圆盘严格同心，宽度受牌桌容器约束不越过右侧边框），点击跳过或淡出完成后立即卸载不保留透明拦截层；视觉分两级——常规轮（生存全轮 / 积分第 1～6 轮）采用深墨窄顶条 + 纸白主体 + 右下切角，决胜轮（积分第 7～8 轮）保留高对比信号黄 + `YhDiagonalStripes` 斜纹强调；并预留可选肉鸽轮次词条副标签槽位。
+- **终局结算弹窗（`MatchOverOverlay`）双标签布局约束**：积分模式下顶栏采用紧凑双标签（默认 `总榜战绩` / 可切 `我的复盘`）；`总榜战绩` 采用固定比例 6 列（排名 / 玩家 / 总积分 / 胜场 / 单轮最高 / 爆牌）4 人完整成绩表，高亮全场最高单轮分（`最高`）与 0 爆牌（`零爆`），确保首屏无滚动同时适配 `800×360` 与 `915×412` 零溢出；浅黄本机高亮行内 `CarrotPointIcon` 保持默认橙身绿叶配色，仅在实心高饱和信号黄底（如 `冠军总分` 徽章）使用深墨单色图标。
 - **牌桌与右侧成员栏统一状态规范**：牌桌浮层徽章、中心表盘 `已淘汰` 标签与右侧成员栏芯片共用 `lib/ui/widgets/tabletop_board.dart` 的 `resolveSeatStatus` + `seatStatusStyle`（同帧同步防剧透），全部复用 `EndfieldColors` 原生令牌。
   - **牌桌浮层（分层半透明：底 `58%` + `1.2px` 边框 `72%` + 前景 `92%`，浅色字带微阴影以透出下方牌面）**：`爆牌`（`magenta` 底 / `ink` 框 / 白字）；`停牌`（`ink` 底 / `yellow` 框与字）；`抽牌`（`yellow` 底 / `ink` 框与字）；`已决策`（`emerald` 底 / `ink` 框 / 白字，与右栏绿色语义一致）；`已淘汰` 仅在中心表盘显示（`#232930` 底 / `dialRule` 框 / `dialMuted` 字）。
   - **右侧成员栏（`16%` 淡色无框底，色相向牌桌靠拢）**：`爆牌`（`magenta` / `magenta`）；`停牌`（`ink` / `ink`）；`抽牌`（`yellowDark` / `ink`）；`已决策`（`emerald` / `emerald`）；`已淘汰`（`#232930` / `#232930`，随行透明度 `0.45`）；`决策中`（`textSecondary` / `textSecondary`）。
 - **图标资源**：祝福、卡包、变化效果、附术图标一律通过 `lib/ui/widgets/wushu_icon.dart` 加载本地打包 `.webp`，不引入外网图床。
   - **通用官方单色剪影（花色 & 附术）**：`assets/icons/changes/` 下不仅有变化效果图标（`toSeven` / `toAce` / `deleteCard`），还内置了**全套 4 花色（`spade` / `heart` / `diamond` / `club`）与 4 附术（`gold` / `kingdom` / `multicolor` / `retrospect`）官方单色剪影**；`wushu_icon.dart` 提供通用的去黑影任意着色组件 **`ChangeGlyphIcon.suit(suit, size:, color:)`** 与 **`ChangeGlyphIcon.enchantment(enchantment, size:, color:)`**。凡在徽章、角标、动效横幅等处展示花色或附术符号，优先复用该组件替代系统 Unicode 字符（`♠/♥/♦/♣`）以保持官方视觉统一并避免安卓跨机型字形与边距漂移。
   - **狂想扩展图标隔离与三层回退（`assets/icons/reverie/`）**：狂想祝福图标独立存放于 `assets/icons/reverie/`，与原版 `assets/icons/blessings/` 物理隔离；`BlessingIconWidget` 对 `BlessingSource.expanded` 严格执行 **专属图（`assets/icons/reverie/${id.name}.webp`）→ 通用底图（`assets/icons/reverie/default.webp`）→ 炭黑底色 + `Icons.auto_awesome` 代码兜底** 三层回退，不为单张狂想祝福编写定制 `CustomPainter`。
+  - **萝卜积分图标单一替换入口（`CarrotPointIcon`）**：封装于 `lib/ui/widgets/wushu_icon.dart`（当前为纯矢量 `CustomPainter`，默认橙身绿叶，支持传入 `color` 在实心信号黄等高饱和底色上切换深墨单色）；全项目所有萝卜积分图标统一经此组件渲染，后续如需替换为 `.webp` 资源仅改此处即可全局生效。
 - **触控与音效**：高频操作配轻量震动与 `SoundService` 音效（详见 `lib/state/match_controller.dart`），对局顶栏保留一键静音图标。
 
 ## 3. 明确否决的设计禁区
