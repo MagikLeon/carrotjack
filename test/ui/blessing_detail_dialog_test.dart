@@ -532,10 +532,25 @@ void main() {
             );
             await tester.pump();
 
-            expect(find.text('巫术祝福 (55 + 5)'), findsOneWidget);
-            expect(find.text('全部 (60)'), findsOneWidget);
-            expect(find.text('原版 (55)'), findsOneWidget);
-            expect(find.text('狂想 (5)'), findsOneWidget);
+            expect(find.text('巫术祝福 (60)'), findsOneWidget);
+            expect(find.text('卡包与变化 (11)'), findsOneWidget);
+            expect(find.text('附术 (5)'), findsOneWidget);
+            expect(find.text('异变 (9)'), findsOneWidget);
+            expect(
+              find.byKey(const Key('codex_source_filter_all')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const Key('codex_source_filter_official')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const Key('codex_source_filter_expanded')),
+              findsOneWidget,
+            );
+            expect(find.text('全部'), findsOneWidget);
+            expect(find.text('原版'), findsOneWidget);
+            expect(find.text('狂想'), findsOneWidget);
             expect(find.text('全部流派 (60)'), findsOneWidget);
             expect(find.text('大牌与压制 (8)'), findsOneWidget);
             expect(find.text('三七二十一 (8)'), findsOneWidget);
@@ -545,6 +560,10 @@ void main() {
               find.byKey(const Key('codex_source_filter_expanded')),
             );
             await tester.pump();
+            expect(find.text('巫术祝福 (5)'), findsOneWidget);
+            expect(find.text('卡包与变化 (0)'), findsOneWidget);
+            expect(find.text('附术 (1)'), findsOneWidget);
+            expect(find.text('异变 (9)'), findsOneWidget);
             expect(find.text('全部流派 (5)'), findsOneWidget);
             expect(find.text('7的共鸣'), findsOneWidget);
             expect(find.text('全员征召'), findsOneWidget);
@@ -584,6 +603,10 @@ void main() {
               find.byKey(const Key('codex_source_filter_official')),
             );
             await tester.pump();
+            expect(find.text('巫术祝福 (55)'), findsOneWidget);
+            expect(find.text('卡包与变化 (11)'), findsOneWidget);
+            expect(find.text('附术 (4)'), findsOneWidget);
+            expect(find.text('异变 (0)'), findsOneWidget);
             expect(find.text('全部流派 (55)'), findsOneWidget);
             expect(find.text('众魂'), findsOneWidget);
             expect(find.text('7的共鸣'), findsNothing);
@@ -622,7 +645,7 @@ void main() {
 
             // Scroll archetype bar right to verify 扩军牌库 (7), 彩花多色 (8), and 附加祝福 (7)
             await tester.drag(
-              find.byType(ListView).at(1),
+              find.byKey(const Key('codex_archetype_list')),
               const Offset(-360, 0),
             );
             await tester.pump();
@@ -639,7 +662,7 @@ void main() {
             expect(find.text('全员征召'), findsOneWidget);
 
             await tester.drag(
-              find.byType(ListView).at(1),
+              find.byKey(const Key('codex_archetype_list')),
               const Offset(-360, 0),
             );
             await tester.pump();
@@ -656,7 +679,7 @@ void main() {
             expect(find.text('万花叠影'), findsOneWidget);
 
             await tester.drag(
-              find.byType(ListView).at(1),
+              find.byKey(const Key('codex_archetype_list')),
               const Offset(-360, 0),
             );
             await tester.pump();
@@ -676,7 +699,7 @@ void main() {
 
             // Switch back to 全部流派 -> deduplicated unique count remains 60
             await tester.drag(
-              find.byType(ListView).at(1),
+              find.byKey(const Key('codex_archetype_list')),
               const Offset(1200, 0),
             );
             await tester.pump();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../audio/sound_service.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/catalog/pack_catalog.dart';
+import '../../engine/catalog/round_modifier_catalog.dart';
 import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
+import '../../engine/models/round_modifier_model.dart';
 import '../../engine/models/trigger_event.dart';
 import '../../state/animation_timings.dart';
 import '../../state/match_controller.dart';
@@ -26,18 +29,50 @@ class CodexScreen extends ConsumerStatefulWidget {
 }
 
 class _CodexScreenState extends ConsumerState<CodexScreen> {
-  int _tab = 0; // 0: 祝福(55+5), 1: 卡包与变化(11), 2: 附术(4)
+  int _tab = 0; // 0: 巫术祝福, 1: 卡包与变化, 2: 附术, 3: 异变
   BlessingSource? _selectedSource;
   BlessingArchetype? _selectedArchetype;
+  final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  int _previewEmberTier = 2;
   TriggerEvent? _previewEvent;
   int _previewSeq = 0;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   List<BlessingDef> _sourceFilteredBlessings() {
     return switch (_selectedSource) {
       null => BlessingCatalog.all,
       BlessingSource.official => BlessingCatalog.officialBlessings,
       BlessingSource.expanded => BlessingCatalog.expandedBlessings,
+    };
+  }
+
+  int _sourceFilteredPackCount() {
+    if (_selectedSource == BlessingSource.expanded) return 0;
+    return PackCatalog.allCardPacks.length + PackCatalog.allChangePacks.length;
+  }
+
+  List<CardEnchantment> _sourceFilteredEnchantments() {
+    return switch (_selectedSource) {
+      null => PackCatalog.allEnchantments,
+      BlessingSource.official => CardEnchantment.basicValues,
+      BlessingSource.expanded =>
+        PackCatalog.allEnchantments
+            .where((e) => e.isExpanded)
+            .toList(growable: false),
+    };
+  }
+
+  List<RoundModifierDef> _sourceFilteredModifiers() {
+    return switch (_selectedSource) {
+      null => RoundModifierCatalog.all,
+      BlessingSource.official => RoundModifierCatalog.officialModifiers,
+      BlessingSource.expanded => RoundModifierCatalog.expandedModifiers,
     };
   }
 
@@ -63,9 +98,154 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
     setState(() => _previewEvent = ev);
   }
 
+  void _showModifierDetailDialog(BuildContext context, RoundModifierDef def) {
+    showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xC410181F),
+      builder: (ctx) {
+        final screen = MediaQuery.sizeOf(ctx);
+        final isCompact = screen.height <= 390;
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: isCompact ? 12 : 16,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Container(
+              decoration: const BoxDecoration(
+                color: EndfieldColors.bgPanelLight,
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x4A050812),
+                    blurRadius: 40,
+                    offset: Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    color: EndfieldColors.dialDark,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        const Text(
+                          '牌局异变 // ROUND MODIFIER',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.cyan,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const ReverieBadge(
+                          fontSize: 9,
+                          horizontalPadding: 5,
+                          verticalPadding: 1.5,
+                          onDark: true,
+                        ),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: () => Navigator.of(ctx).pop(),
+                          behavior: HitTestBehavior.opaque,
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.close,
+                              size: 17,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            ModifierIconWidget(id: def.id, size: 38),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    def.name,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w900,
+                                      color: EndfieldColors.ink,
+                                    ),
+                                  ),
+                                  if (def.conditionTag != null) ...[
+                                    const SizedBox(height: 2),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      color: EndfieldColors.bgSubtle,
+                                      child: Text(
+                                        def.conditionTag!,
+                                        style: const TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: EndfieldColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          def.description,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: EndfieldColors.textBody,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final animationSpeed = ref.watch(appSettingsProvider).animationSpeed;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isCompactWidth = screenWidth < 860;
+
+    final sourceBlessings = _sourceFilteredBlessings();
+    final uniqueBlessingCount = sourceBlessings.map((b) => b.id).toSet().length;
+    final packCount = _sourceFilteredPackCount();
+    final sourceEnchantments = _sourceFilteredEnchantments();
+    final sourceModifiers = _sourceFilteredModifiers();
+
     return Scaffold(
       body: EndfieldGridBackground(
         child: SafeArea(
@@ -75,7 +255,7 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Column(
                   children: [
-                    // Header (YHMX flat editorial header with yellow active underline tabs)
+                    // Header (YHMX flat editorial header with 4 tabs + global 3-segment source toggle)
                     Row(
                       children: [
                         EndfieldButton(
@@ -86,151 +266,184 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                           foregroundColor: Colors.white,
                           onPressed: () => Navigator.of(context).pop(),
                         ),
-                        const SizedBox(width: 10),
-                        const YhDiagonalStripes(width: 22, height: 10),
+                        SizedBox(width: isCompactWidth ? 8 : 10),
+                        YhDiagonalStripes(
+                          width: isCompactWidth ? 16 : 20,
+                          height: 10,
+                        ),
                         const SizedBox(width: 6),
-                        const Text(
+                        Text(
                           '巫术图鉴',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: isCompactWidth ? 15 : 16,
                             fontWeight: FontWeight.w900,
                             color: EndfieldColors.ink,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        SizedBox(width: isCompactWidth ? 8 : 12),
                         Expanded(
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
                                 _tabChip(
-                                  '巫术祝福 (${BlessingCatalog.officialBlessings.length} + ${BlessingCatalog.expandedBlessings.length})',
+                                  '巫术祝福 ($uniqueBlessingCount)',
                                   0,
+                                  key: const Key('codex_tab_blessings'),
+                                  compact: isCompactWidth,
                                 ),
-                                const SizedBox(width: 6),
-                                _tabChip('卡包与变化 (11)', 1),
-                                const SizedBox(width: 6),
-                                _tabChip('附术 (4)', 2),
+                                const SizedBox(width: 5),
+                                _tabChip(
+                                  '卡包与变化 ($packCount)',
+                                  1,
+                                  key: const Key('codex_tab_packs'),
+                                  compact: isCompactWidth,
+                                ),
+                                const SizedBox(width: 5),
+                                _tabChip(
+                                  '附术 (${sourceEnchantments.length})',
+                                  2,
+                                  key: const Key('codex_tab_enchantments'),
+                                  compact: isCompactWidth,
+                                ),
+                                const SizedBox(width: 5),
+                                _tabChip(
+                                  '异变 (${sourceModifiers.length})',
+                                  3,
+                                  key: const Key('codex_tab_modifiers'),
+                                  compact: isCompactWidth,
+                                ),
                               ],
                             ),
                           ),
                         ),
-                        if (_tab == 0) ...[
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 165,
-                            height: 30,
-                            child: TextField(
-                              onChanged: (v) =>
-                                  setState(() => _query = v.trim()),
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: EndfieldColors.ink,
-                              ),
-                              decoration: const InputDecoration(
-                                hintText: '搜索祝福...',
-                                hintStyle: TextStyle(
-                                  fontSize: 11,
-                                  color: EndfieldColors.textMuted,
-                                ),
-                                isDense: true,
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 6,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.zero,
-                                  borderSide: BorderSide(
-                                    color: EndfieldColors.borderBright,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        const SizedBox(width: 8),
+                        _buildGlobalSourceToggle(),
                       ],
                     ),
                     const SizedBox(height: 8),
 
-                    // Source & archetype filter strips
+                    // Tab 0 compact single filter row: Archetype strip + right-docked search input
                     if (_tab == 0) ...[
-                      Builder(
-                        builder: (_) {
-                          final sourcePool = _sourceFilteredBlessings();
-                          final uniqueSourceCount = sourcePool
-                              .map((b) => b.id)
-                              .toSet()
-                              .length;
-                          return Column(
-                            children: [
-                              SizedBox(
-                                height: 26,
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  children: [
-                                    _filterGroupTag('来源'),
-                                    const SizedBox(width: 6),
-                                    _sourceFilter(
-                                      null,
-                                      '全部 (${BlessingCatalog.all.length})',
-                                      key: const Key('codex_source_filter_all'),
+                      SizedBox(
+                        height: 28,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ListView(
+                                key: const Key('codex_archetype_list'),
+                                scrollDirection: Axis.horizontal,
+                                children: [
+                                  _filterGroupTag('流派'),
+                                  const SizedBox(width: 6),
+                                  _archetypeFilter(
+                                    null,
+                                    '全部流派 ($uniqueBlessingCount)',
+                                    key: const Key(
+                                      'codex_archetype_filter_all',
                                     ),
-                                    const SizedBox(width: 6),
-                                    _sourceFilter(
-                                      BlessingSource.official,
-                                      '原版 (${BlessingCatalog.officialBlessings.length})',
-                                      key: const Key(
-                                        'codex_source_filter_official',
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    _sourceFilter(
-                                      BlessingSource.expanded,
-                                      '狂想 (${BlessingCatalog.expandedBlessings.length})',
-                                      key: const Key(
-                                        'codex_source_filter_expanded',
-                                      ),
-                                      highlightCyan: true,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              SizedBox(
-                                height: 26,
-                                child: ListView(
-                                  scrollDirection: Axis.horizontal,
-                                  children: [
-                                    _filterGroupTag('流派'),
+                                  ),
+                                  for (final arch
+                                      in BlessingArchetype.values) ...[
                                     const SizedBox(width: 6),
                                     _archetypeFilter(
-                                      null,
-                                      '全部流派 ($uniqueSourceCount)',
-                                      key: const Key(
-                                        'codex_archetype_filter_all',
-                                      ),
+                                      arch,
+                                      '${arch.label} (${sourceBlessings.where((b) => _matchesArchetype(b, arch)).map((b) => b.id).toSet().length})',
                                     ),
-                                    for (final arch
-                                        in BlessingArchetype.values) ...[
-                                      const SizedBox(width: 6),
-                                      _archetypeFilter(
-                                        arch,
-                                        '${arch.label} (${sourcePool.where((b) => _matchesArchetype(b, arch)).map((b) => b.id).toSet().length})',
-                                      ),
-                                    ],
                                   ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: isCompactWidth ? 138 : 162,
+                              height: 28,
+                              child: TextField(
+                                key: const Key('codex_blessing_search_field'),
+                                controller: _searchController,
+                                onChanged: (v) =>
+                                    setState(() => _query = v.trim()),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: EndfieldColors.ink,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: '搜索祝福...',
+                                  hintStyle: const TextStyle(
+                                    fontSize: 11,
+                                    color: EndfieldColors.textMuted,
+                                  ),
+                                  prefixIcon: const Icon(
+                                    Icons.search,
+                                    size: 14,
+                                    color: EndfieldColors.textMuted,
+                                  ),
+                                  prefixIconConstraints: const BoxConstraints(
+                                    minWidth: 26,
+                                    minHeight: 26,
+                                  ),
+                                  suffixIcon: _query.isNotEmpty
+                                      ? GestureDetector(
+                                          key: const Key(
+                                            'codex_blessing_search_clear',
+                                          ),
+                                          onTap: () {
+                                            _searchController.clear();
+                                            setState(() => _query = '');
+                                          },
+                                          child: const Icon(
+                                            Icons.close,
+                                            size: 13,
+                                            color: EndfieldColors.textMuted,
+                                          ),
+                                        )
+                                      : null,
+                                  suffixIconConstraints: const BoxConstraints(
+                                    minWidth: 24,
+                                    minHeight: 24,
+                                  ),
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 5,
+                                  ),
+                                  border: const OutlineInputBorder(
+                                    borderRadius: BorderRadius.zero,
+                                    borderSide: BorderSide(
+                                      color: EndfieldColors.borderBright,
+                                    ),
+                                  ),
+                                  enabledBorder: const OutlineInputBorder(
+                                    borderRadius: BorderRadius.zero,
+                                    borderSide: BorderSide(
+                                      color: EndfieldColors.borderBright,
+                                    ),
+                                  ),
+                                  focusedBorder: const OutlineInputBorder(
+                                    borderRadius: BorderRadius.zero,
+                                    borderSide: BorderSide(
+                                      color: EndfieldColors.ink,
+                                      width: 1.3,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ],
-                          );
-                        },
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 6),
                     ],
 
-                    Expanded(child: _buildTabContent()),
+                    Expanded(
+                      child: _buildTabContent(
+                        sourceBlessings: sourceBlessings,
+                        sourceEnchantments: sourceEnchantments,
+                        sourceModifiers: sourceModifiers,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -263,12 +476,100 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
     );
   }
 
-  Widget _tabChip(String label, int index) {
+  Widget _buildGlobalSourceToggle() {
+    return SizedBox(
+      width: 132,
+      height: 28,
+      child: Container(
+        decoration: BoxDecoration(
+          color: EndfieldColors.bgSubtle,
+          border: Border.all(color: EndfieldColors.ink, width: 1.1),
+        ),
+        child: Row(
+          children: [
+            _globalSourceSegment(
+              source: null,
+              label: '全部',
+              key: const Key('codex_source_filter_all'),
+            ),
+            const VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: EndfieldColors.borderBright,
+            ),
+            _globalSourceSegment(
+              source: BlessingSource.official,
+              label: '原版',
+              key: const Key('codex_source_filter_official'),
+            ),
+            const VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: EndfieldColors.borderBright,
+            ),
+            _globalSourceSegment(
+              source: BlessingSource.expanded,
+              label: '狂想',
+              key: const Key('codex_source_filter_expanded'),
+              highlightCyan: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _globalSourceSegment({
+    required BlessingSource? source,
+    required String label,
+    required Key key,
+    bool highlightCyan = false,
+  }) {
+    final active = _selectedSource == source;
+    final activeBg = highlightCyan
+        ? EndfieldColors.cyanInk
+        : EndfieldColors.dialDark;
+    return Expanded(
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _selectedSource = source),
+        child: Container(
+          alignment: Alignment.center,
+          color: active ? activeBg : Colors.white,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              color: active
+                  ? Colors.white
+                  : (highlightCyan
+                        ? EndfieldColors.cyanInk
+                        : EndfieldColors.textBody),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabChip(
+    String label,
+    int index, {
+    required Key key,
+    bool compact = false,
+  }) {
     final active = _tab == index;
     return GestureDetector(
+      key: key,
       onTap: () => setState(() => _tab = index),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 10,
+          vertical: 5,
+        ),
         decoration: BoxDecoration(
           color: active ? Colors.white : Colors.transparent,
           border: Border(
@@ -281,7 +582,7 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: compact ? 11 : 11.5,
             fontWeight: FontWeight.w900,
             color: active ? EndfieldColors.ink : EndfieldColors.textSecondary,
           ),
@@ -301,44 +602,6 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
           fontSize: 10,
           fontWeight: FontWeight.w900,
           color: EndfieldColors.dialInk,
-        ),
-      ),
-    );
-  }
-
-  Widget _sourceFilter(
-    BlessingSource? source,
-    String label, {
-    Key? key,
-    bool highlightCyan = false,
-  }) {
-    final active = _selectedSource == source;
-    final activeBg = highlightCyan
-        ? EndfieldColors.cyanInk
-        : EndfieldColors.dialDark;
-    return GestureDetector(
-      key: key,
-      onTap: () => setState(() => _selectedSource = source),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? activeBg : EndfieldColors.bgSubtle,
-          border: Border.all(
-            color: active ? EndfieldColors.ink : EndfieldColors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            color: active
-                ? Colors.white
-                : (highlightCyan
-                      ? EndfieldColors.cyanInk
-                      : EndfieldColors.textBody),
-          ),
         ),
       ),
     );
@@ -370,421 +633,375 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
     );
   }
 
-  Widget _buildTabContent() {
-    if (_tab == 0) {
-      final seen = <BlessingId>{};
-      final list = <BlessingDef>[];
-      for (final b in _sourceFilteredBlessings()) {
-        if (_selectedArchetype != null &&
-            !_matchesArchetype(b, _selectedArchetype!)) {
-          continue;
-        }
-        if (_query.isNotEmpty &&
-            !(b.name.contains(_query) ||
-                b.description.contains(_query) ||
-                b.synergyHint.contains(_query))) {
-          continue;
-        }
-        if (seen.add(b.id)) {
-          list.add(b);
-        }
-      }
-
-      return GridView.builder(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 265,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 1.9,
-        ),
-        itemCount: list.length,
-        itemBuilder: (ctx, idx) {
-          final def = list[idx];
-          final color = EndfieldColors.archetypeColor(def.archetype);
-          final hasUltimateVfx = MatchAnimationTimings.isUltimateBlessing(
-            def.id,
-          );
-          return GestureDetector(
-            onTap: () => showBlessingDetailDialog(
-              ctx,
-              def,
-              onPreviewUltimateById: _playUltimatePreview,
-            ),
-            child: Container(
-              decoration: BoxDecoration(
-                color: def.isSlotlessExtra
-                    ? EndfieldColors.dialDark
-                    : Colors.white,
-                border: Border(
-                  top: const BorderSide(color: EndfieldColors.border),
-                  left: BorderSide(
-                    color: def.isSlotlessExtra ? EndfieldColors.yellow : color,
-                    width: 3.5,
-                  ),
-                  right: const BorderSide(color: EndfieldColors.border),
-                  bottom: const BorderSide(
-                    color: EndfieldColors.borderBright,
-                    width: 1.2,
-                  ),
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildEmptySourceState({
+    required String code,
+    required String title,
+    required String subtitle,
+    String actionLabel = '查看全部',
+    VoidCallback? onAction,
+  }) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: ChamferPanel(
+          color: Colors.white,
+          borderColor: EndfieldColors.borderBright,
+          accentStripeColor: EndfieldColors.cyanInk,
+          padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  BlessingIconWidget(
-                    id: def.id,
-                    size: 38,
-                    accentColor: color,
-                    isExtra: def.isSlotlessExtra,
+                  const YhDiagonalStripes(
+                    width: 18,
+                    height: 9,
+                    color: EndfieldColors.cyanInk,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                def.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  color: def.isSlotlessExtra
-                                      ? Colors.white
-                                      : EndfieldColors.ink,
-                                ),
-                              ),
-                            ),
-                            if (def.isExpanded) ...[
-                              ReverieBadge(
-                                key: ValueKey(
-                                  'codex_blessing_reverie_${def.id.name}',
-                                ),
-                                fontSize: 8.5,
-                                horizontalPadding: 4,
-                                verticalPadding: 1,
-                                onDark: def.isSlotlessExtra,
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            if (hasUltimateVfx) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                ),
-                                color: EndfieldColors.yellow,
-                                child: const Text(
-                                  '动效',
-                                  style: TextStyle(
-                                    fontSize: 8.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.ink,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1,
-                              ),
-                              color: def.isSlotlessExtra
-                                  ? EndfieldColors.yellow
-                                  : EndfieldColors.bgSubtle,
-                              child: Text(
-                                def.isSlotlessExtra
-                                    ? '附加·10金'
-                                    : def.archetype.label,
-                                style: TextStyle(
-                                  fontSize: 8.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: def.isSlotlessExtra
-                                      ? EndfieldColors.ink
-                                      : EndfieldColors.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              const descFontSize = 10.5;
-                              const descHeight = 1.26;
-                              final scaledFontSize = MediaQuery.textScalerOf(
-                                context,
-                              ).scale(descFontSize);
-                              final lineHeight = scaledFontSize * descHeight;
-                              final maxLines = lineHeight > 0
-                                  ? (constraints.maxHeight / lineHeight)
-                                        .floor()
-                                        .clamp(1, 10)
-                                  : 5;
-                              return Text(
-                                def.description,
-                                maxLines: maxLines,
-                                overflow: TextOverflow.ellipsis,
-                                strutStyle: const StrutStyle(
-                                  fontSize: descFontSize,
-                                  height: descHeight,
-                                  forceStrutHeight: true,
-                                ),
-                                style: TextStyle(
-                                  fontSize: descFontSize,
-                                  color: def.isSlotlessExtra
-                                      ? EndfieldColors.dialMuted
-                                      : EndfieldColors.textBody,
-                                  height: descHeight,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
+                  Text(
+                    code,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: EndfieldColors.textMuted,
+                      letterSpacing: 0.7,
                     ),
                   ),
                 ],
               ),
-            ),
-          );
+              const SizedBox(height: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  color: EndfieldColors.ink,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: EndfieldColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              EndfieldButton(
+                key: const Key('codex_empty_view_all_button'),
+                label: actionLabel,
+                icon: Icons.filter_alt_off,
+                compact: true,
+                backgroundColor: EndfieldColors.dialDark,
+                foregroundColor: Colors.white,
+                onPressed:
+                    onAction ?? () => setState(() => _selectedSource = null),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabContent({
+    required List<BlessingDef> sourceBlessings,
+    required List<CardEnchantment> sourceEnchantments,
+    required List<RoundModifierDef> sourceModifiers,
+  }) {
+    if (_tab == 0) {
+      return _buildBlessingsTab(sourceBlessings);
+    }
+    if (_tab == 1) {
+      return _buildPacksTab();
+    }
+    if (_tab == 2) {
+      return _buildEnchantmentsTab(sourceEnchantments);
+    }
+    return _buildModifiersTab(sourceModifiers);
+  }
+
+  Widget _buildBlessingsTab(List<BlessingDef> sourceBlessings) {
+    final seen = <BlessingId>{};
+    final list = <BlessingDef>[];
+    for (final b in sourceBlessings) {
+      if (_selectedArchetype != null &&
+          !_matchesArchetype(b, _selectedArchetype!)) {
+        continue;
+      }
+      if (_query.isNotEmpty &&
+          !(b.name.contains(_query) ||
+              b.description.contains(_query) ||
+              b.synergyHint.contains(_query))) {
+        continue;
+      }
+      if (seen.add(b.id)) {
+        list.add(b);
+      }
+    }
+
+    if (list.isEmpty) {
+      return _buildEmptySourceState(
+        code: 'EMPTY // 筛选无匹配条目',
+        title: '当前筛选条件下没有匹配的巫术祝福',
+        subtitle: '可切换顶栏「全部 / 原版 / 狂想」来源、重置流派筛选或清空搜索关键词。',
+        actionLabel: '重置筛选',
+        onAction: () {
+          _searchController.clear();
+          setState(() {
+            _selectedSource = null;
+            _selectedArchetype = null;
+            _query = '';
+          });
         },
       );
     }
 
-    if (_tab == 1) {
-      return Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: Column(
+    return GridView.builder(
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 265,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.9,
+      ),
+      itemCount: list.length,
+      itemBuilder: (ctx, idx) {
+        final def = list[idx];
+        final color = EndfieldColors.archetypeColor(def.archetype);
+        final hasUltimateVfx = MatchAnimationTimings.isUltimateBlessing(def.id);
+        return GestureDetector(
+          onTap: () => showBlessingDetailDialog(
+            ctx,
+            def,
+            onPreviewUltimateById: _playUltimatePreview,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: def.isSlotlessExtra
+                  ? EndfieldColors.dialDark
+                  : Colors.white,
+              border: Border(
+                top: const BorderSide(color: EndfieldColors.border),
+                left: BorderSide(
+                  color: def.isSlotlessExtra ? EndfieldColors.yellow : color,
+                  width: 3.5,
+                ),
+                right: const BorderSide(color: EndfieldColors.border),
+                bottom: const BorderSide(
+                  color: EndfieldColors.borderBright,
+                  width: 1.2,
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  child: const Text(
-                    '卡牌包（8种 · 1 金块 · 3 选 1 加入牌库）',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: EndfieldColors.cyan,
-                    ),
-                  ),
+                BlessingIconWidget(
+                  id: def.id,
+                  size: 38,
+                  accentColor: color,
+                  isExtra: def.isSlotlessExtra,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 2.4,
-                        ),
-                    itemCount: PackCatalog.allCardPacks.length,
-                    itemBuilder: (_, i) {
-                      final pack = PackCatalog.allCardPacks[i];
-                      return ChamferPanel(
-                        color: Colors.white,
-                        borderColor: EndfieldColors.borderBright,
-                        accentStripeColor: EndfieldColors.cyan,
-                        padding: const EdgeInsets.fromLTRB(10, 7, 9, 7),
-                        child: Row(
-                          children: [
-                            PackIconWidget(cardPackType: pack, size: 46),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    pack.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: EndfieldColors.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    pack.description,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      color: EndfieldColors.textBody,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  color: EndfieldColors.dialDark,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  child: const Text(
-                    '变化包（3种 · 2 金块 · 7 选 1 改造/删牌）',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: EndfieldColors.yellow,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: PackCatalog.allChangePacks.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) {
-                      final ch = PackCatalog.allChangePacks[i];
-                      return ChamferPanel(
-                        color: Colors.white,
-                        borderColor: EndfieldColors.borderBright,
-                        accentStripeColor: EndfieldColors.magenta,
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const PackIconWidget(isChange: true, size: 42),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    ch.label,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w900,
-                                      color: EndfieldColors.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    ch.description,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      color: EndfieldColors.textBody,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-
-    // Tab 2: 4 Enchantments with live PlayingCardWidget specimen previews
-    const specimenSpecs = [
-      (CardSuit.heart, CardRank.ace),
-      (CardSuit.spade, CardRank.seven),
-      (CardSuit.diamond, CardRank.ten),
-      (CardSuit.club, CardRank.king),
-    ];
-
-    return Row(
-      children: [
-        for (int i = 0; i < PackCatalog.allEnchantments.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
-          Expanded(
-            child: Builder(
-              builder: (_) {
-                final ench = PackCatalog.allEnchantments[i];
-                final color = EndfieldColors.enchantmentColor(ench);
-                final spec = specimenSpecs[i % specimenSpecs.length];
-                final sampleCard = PlayingCard(
-                  id: 'codex_ench_${ench.name}',
-                  suit: spec.$1,
-                  rank: spec.$2,
-                  enchantment: ench,
-                );
-                return ChamferPanel(
-                  elevated: true,
-                  color: Colors.white,
-                  borderColor: EndfieldColors.ink,
-                  accentStripeColor: color,
-                  padding: const EdgeInsets.fromLTRB(16, 14, 14, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          EnchantmentIconWidget(
-                            enchantment: ench,
-                            width: 24,
-                            height: 34,
+                          Expanded(
+                            child: Text(
+                              def.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: def.isSlotlessExtra
+                                    ? Colors.white
+                                    : EndfieldColors.ink,
+                              ),
+                            ),
                           ),
+                          if (def.isExpanded) ...[
+                            ReverieBadge(
+                              key: ValueKey(
+                                'codex_blessing_reverie_${def.id.name}',
+                              ),
+                              fontSize: 8.5,
+                              horizontalPadding: 4,
+                              verticalPadding: 1,
+                              onDark: def.isSlotlessExtra,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          if (hasUltimateVfx) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              color: EndfieldColors.yellow,
+                              child: const Text(
+                                '动效',
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: EndfieldColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            color: def.isSlotlessExtra
+                                ? EndfieldColors.yellow
+                                : EndfieldColors.bgSubtle,
+                            child: Text(
+                              def.isSlotlessExtra
+                                  ? '附加·10金'
+                                  : def.archetype.label,
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                                color: def.isSlotlessExtra
+                                    ? EndfieldColors.ink
+                                    : EndfieldColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            const descFontSize = 10.5;
+                            const descHeight = 1.26;
+                            final scaledFontSize = MediaQuery.textScalerOf(
+                              context,
+                            ).scale(descFontSize);
+                            final lineHeight = scaledFontSize * descHeight;
+                            final maxLines = lineHeight > 0
+                                ? (constraints.maxHeight / lineHeight)
+                                      .floor()
+                                      .clamp(1, 10)
+                                : 5;
+                            return Text(
+                              def.description,
+                              maxLines: maxLines,
+                              overflow: TextOverflow.ellipsis,
+                              strutStyle: const StrutStyle(
+                                fontSize: descFontSize,
+                                height: descHeight,
+                                forceStrutHeight: true,
+                              ),
+                              style: TextStyle(
+                                fontSize: descFontSize,
+                                color: def.isSlotlessExtra
+                                    ? EndfieldColors.dialMuted
+                                    : EndfieldColors.textBody,
+                                height: descHeight,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPacksTab() {
+    if (_selectedSource == BlessingSource.expanded) {
+      return _buildEmptySourceState(
+        code: 'REVERIE // 暂无独立卡包或变化包',
+        title: '狂想扩展暂未新增独立卡牌包与变化包',
+        subtitle:
+            '全部 8 种卡牌包与 3 种变化包归属原版基础内容；狂想模式下「附术牌包 / 随机变化 / 附术变化」会自动纳入附术·火种。',
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                color: EndfieldColors.dialDark,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                child: const Text(
+                  '卡牌包（8种 · 1 金块 · 3 选 1 加入牌库）',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    color: EndfieldColors.cyan,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 2.4,
+                  ),
+                  itemCount: PackCatalog.allCardPacks.length,
+                  itemBuilder: (_, i) {
+                    final pack = PackCatalog.allCardPacks[i];
+                    return ChamferPanel(
+                      color: Colors.white,
+                      borderColor: EndfieldColors.borderBright,
+                      accentStripeColor: EndfieldColors.cyan,
+                      padding: const EdgeInsets.fromLTRB(10, 7, 9, 7),
+                      child: Row(
+                        children: [
+                          PackIconWidget(cardPackType: pack, size: 46),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 1.5,
-                                  ),
-                                  color: ench.isPermanent
-                                      ? EndfieldColors.dialDark
-                                      : EndfieldColors.yellow,
-                                  child: Text(
-                                    ench.isPermanent ? '永久附术' : '一次性附术',
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: ench.isPermanent
-                                          ? Colors.white
-                                          : EndfieldColors.ink,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
                                 Text(
-                                  '附术 · ${ench.label}',
+                                  pack.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 16,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w900,
                                     color: EndfieldColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  pack.description,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: EndfieldColors.textBody,
                                   ),
                                 ),
                               ],
@@ -792,69 +1009,478 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        ench.description,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: EndfieldColors.textBody,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      // Specimen Preview Tray showing live PlayingCardWidget with this enchantment
-                      Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            color: EndfieldColors.bgCanvas,
-                            border: Border.all(color: EndfieldColors.border),
-                          ),
-                          child: LayoutBuilder(
-                            builder: (ctx, box) {
-                              final cardH = (box.maxHeight * 0.78).clamp(
-                                64.0,
-                                140.0,
-                              );
-                              final cardW = cardH * 0.71;
-                              return Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  const Positioned(
-                                    left: 7,
-                                    top: 5,
-                                    child: Text(
-                                      'SPECIMEN // 牌面示例',
-                                      style: TextStyle(
-                                        fontSize: 8.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: EndfieldColors.textMuted,
-                                        letterSpacing: 0.6,
-                                      ),
-                                    ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                color: EndfieldColors.dialDark,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                child: const Text(
+                  '变化包（3种 · 2 金块 · 7 选 1 改造/删牌）',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    color: EndfieldColors.yellow,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: PackCatalog.allChangePacks.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final ch = PackCatalog.allChangePacks[i];
+                    return ChamferPanel(
+                      color: Colors.white,
+                      borderColor: EndfieldColors.borderBright,
+                      accentStripeColor: EndfieldColors.magenta,
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const PackIconWidget(isChange: true, size: 42),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ch.label,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.ink,
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 12),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  ch.description,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: EndfieldColors.textBody,
+                                    height: 1.32,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  (CardSuit, CardRank) _specimenSpecFor(CardEnchantment ench) {
+    return switch (ench) {
+      CardEnchantment.multicolor => (CardSuit.heart, CardRank.ace),
+      CardEnchantment.retrospect => (CardSuit.spade, CardRank.seven),
+      CardEnchantment.gold => (CardSuit.diamond, CardRank.ten),
+      CardEnchantment.kingdom => (CardSuit.club, CardRank.king),
+      CardEnchantment.ember => (CardSuit.heart, CardRank.seven),
+    };
+  }
+
+  Widget _buildEnchantmentsTab(List<CardEnchantment> enchantments) {
+    return ListView.separated(
+      key: const Key('codex_enchantment_list'),
+      scrollDirection: Axis.horizontal,
+      itemCount: enchantments.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 10),
+      itemBuilder: (_, i) {
+        final ench = enchantments[i];
+        final color = EndfieldColors.enchantmentColor(ench);
+        final spec = _specimenSpecFor(ench);
+        final isEmber = ench == CardEnchantment.ember;
+        final sampleCard = PlayingCard(
+          id: 'codex_ench_${ench.name}',
+          suit: spec.$1,
+          rank: spec.$2,
+          enchantment: ench,
+          emberTier: isEmber ? _previewEmberTier : null,
+        );
+
+        return SizedBox(
+          key: ValueKey('codex_ench_card_${ench.name}'),
+          width: 192,
+          child: ChamferPanel(
+            elevated: true,
+            color: Colors.white,
+            borderColor: EndfieldColors.ink,
+            accentStripeColor: color,
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    EnchantmentIconWidget(
+                      enchantment: ench,
+                      width: 22,
+                      height: 30,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Keep permanent/consumable tag and ReverieBadge on the same row
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
+                                ),
+                                color: ench.isPermanent
+                                    ? EndfieldColors.dialDark
+                                    : EndfieldColors.yellow,
+                                child: Text(
+                                  ench.isPermanent ? '永久附术' : '一次性附术',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                    color: ench.isPermanent
+                                        ? Colors.white
+                                        : EndfieldColors.ink,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                              if (ench.isExpanded) ...[
+                                const SizedBox(width: 4),
+                                ReverieBadge(
+                                  key: ValueKey(
+                                    'codex_ench_reverie_${ench.name}',
+                                  ),
+                                  fontSize: 8.5,
+                                  horizontalPadding: 4.5,
+                                  verticalPadding: 1.5,
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '附术 · ${ench.label}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                              color: EndfieldColors.ink,
+                              height: 1.15,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  ench.description,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: EndfieldColors.textBody,
+                    height: 1.32,
+                  ),
+                ),
+                if (isEmber) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: EndfieldColors.bgSubtle,
+                      border: Border(
+                        left: BorderSide(color: color, width: 2.5),
+                      ),
+                    ),
+                    child: const Text(
+                      '1阶:+2金→2阶  2阶:+3金+3点→3阶\n3阶:+4金+8点拆弹  爆牌他家+0/1/2金',
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w700,
+                        color: EndfieldColors.textSecondary,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 7),
+                // Adaptive specimen tray: never clips card bottom edge on 800x360 or 915x412
+                Expanded(
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: EndfieldColors.bgCanvas,
+                      border: Border.all(color: EndfieldColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(5, 4, 5, 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'SPECIMEN // 牌面示例',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isEmber ? 7.5 : 8,
+                                    fontWeight: FontWeight.w900,
+                                    color: EndfieldColors.textMuted,
+                                    letterSpacing: isEmber ? 0.1 : 0.4,
+                                  ),
+                                ),
+                              ),
+                              if (isEmber)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (int t = 1; t <= 3; t++) ...[
+                                      if (t > 1) const SizedBox(width: 2),
+                                      GestureDetector(
+                                        key: ValueKey('codex_ember_tier_$t'),
+                                        onTap: () => setState(
+                                          () => _previewEmberTier = t,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: _previewEmberTier == t
+                                                ? color
+                                                : Colors.white,
+                                            border: Border.all(
+                                              color: _previewEmberTier == t
+                                                  ? EndfieldColors.ink
+                                                  : EndfieldColors.borderBright,
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '$t阶',
+                                            style: TextStyle(
+                                              fontSize: 7.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: _previewEmberTier == t
+                                                  ? Colors.white
+                                                  : EndfieldColors
+                                                        .textSecondary,
+                                              height: 1.05,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+                            child: LayoutBuilder(
+                              builder: (ctx, box) {
+                                final availH = box.maxHeight;
+                                final availW = box.maxWidth;
+                                if (availH <= 0 || availW <= 0) {
+                                  return const SizedBox.shrink();
+                                }
+                                final cardH = math
+                                    .min(availH, availW / 0.71)
+                                    .clamp(40.0, 134.0);
+                                final cardW = cardH * 0.71;
+                                return Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
                                     child: PlayingCardWidget(
+                                      key: ValueKey(
+                                        'codex_ench_specimen_${ench.name}',
+                                      ),
                                       card: sampleCard,
                                       width: cardW,
                                       height: cardH,
                                     ),
                                   ),
-                                ],
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildModifiersTab(List<RoundModifierDef> modifiers) {
+    if (modifiers.isEmpty) {
+      return _buildEmptySourceState(
+        code: 'CLASSIC // 原版模式不含异变',
+        title: '原版模式不包含牌局异变条目',
+        subtitle: '全部 9 条牌局异变均归属狂想扩展，可在规则设置页或联机房主面板手动开启或关闭。',
+      );
+    }
+
+    return GridView.builder(
+      key: const Key('codex_modifier_grid'),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 320,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.92,
+      ),
+      itemCount: modifiers.length,
+      itemBuilder: (ctx, idx) {
+        final def = modifiers[idx];
+        return GestureDetector(
+          key: ValueKey('codex_modifier_card_${def.id.name}'),
+          onTap: () => _showModifierDetailDialog(ctx, def),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(
+                top: BorderSide(color: EndfieldColors.border),
+                left: BorderSide(color: EndfieldColors.cyanInk, width: 3.5),
+                right: BorderSide(color: EndfieldColors.border),
+                bottom: BorderSide(
+                  color: EndfieldColors.borderBright,
+                  width: 1.2,
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ModifierIconWidget(id: def.id, size: 36),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              def.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: EndfieldColors.ink,
+                              ),
+                            ),
+                          ),
+                          ReverieBadge(
+                            key: ValueKey(
+                              'codex_modifier_reverie_${def.id.name}',
+                            ),
+                            fontSize: 8.5,
+                            horizontalPadding: 4,
+                            verticalPadding: 1,
+                          ),
+                          if (def.conditionTag != null) ...[
+                            const SizedBox(width: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              color: EndfieldColors.bgSubtle,
+                              child: Text(
+                                def.conditionTag!,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: EndfieldColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            const descFontSize = 10.2;
+                            const descHeight = 1.28;
+                            final scaledFontSize = MediaQuery.textScalerOf(
+                              context,
+                            ).scale(descFontSize);
+                            final lineHeight = scaledFontSize * descHeight;
+                            final maxLines = lineHeight > 0
+                                ? (constraints.maxHeight / lineHeight)
+                                      .floor()
+                                      .clamp(1, 10)
+                                : 5;
+                            return Text(
+                              def.description,
+                              maxLines: maxLines,
+                              overflow: TextOverflow.ellipsis,
+                              strutStyle: const StrutStyle(
+                                fontSize: descFontSize,
+                                height: descHeight,
+                                forceStrutHeight: true,
+                              ),
+                              style: const TextStyle(
+                                fontSize: descFontSize,
+                                color: EndfieldColors.textBody,
+                                height: descHeight,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
                   ),
-                );
-              },
+                ),
+              ],
             ),
           ),
-        ],
-      ],
+        );
+      },
     );
   }
 }

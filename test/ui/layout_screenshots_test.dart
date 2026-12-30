@@ -2841,5 +2841,147 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'T6 CodexScreen 4 tabs x global sources, inline search, packs/modifiers empty states, and horizontal Ember specimen on 915x412 and 800x360',
+      (tester) async {
+        await tester.runAsync(loadPreviewFonts);
+
+        Future<void> captureCodexState({
+          required Size size,
+          required String outputFileName,
+          required Future<void> Function() arrange,
+        }) async {
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: EnchantmentClockScope(
+                      pinnedPhase: 0.16,
+                      child: CodexScreen(key: UniqueKey()),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            await arrange();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on $outputFileName (${size.width.toInt()}x${size.height.toInt()}): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: outputFileName,
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+
+          // 1. Blessings tab (全部) with 4 tabs, global source toggle & search docked in archetype row
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_blessings_all_$tag.png',
+            arrange: () async {},
+          );
+
+          // 2. Packs & Changes tab (全部) + 狂想 empty state
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_packs_all_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_packs')));
+            },
+          );
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_packs_reverie_empty_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_packs')));
+              await tester.pump();
+              await tester.tap(
+                find.byKey(const Key('codex_source_filter_expanded')),
+              );
+            },
+          );
+
+          // 3. Enchantments tab (全部 scrolled to right showing 火种 + 王国/黄金, and 狂想 showing 火种 solo)
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_enchantments_all_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_enchantments')));
+              await tester.pump();
+              await tester.drag(
+                find.byKey(const Key('codex_enchantment_list')),
+                const Offset(-400, 0),
+              );
+            },
+          );
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_enchantments_ember_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_enchantments')));
+              await tester.pump();
+              await tester.tap(
+                find.byKey(const Key('codex_source_filter_expanded')),
+              );
+            },
+          );
+
+          // 4. Modifiers tab (全部 / 狂想 9 modifiers) + 原版 empty state
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_modifiers_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_modifiers')));
+            },
+          );
+          await captureCodexState(
+            size: size,
+            outputFileName: 'preview_codex_modifiers_official_empty_$tag.png',
+            arrange: () async {
+              await tester.tap(find.byKey(const Key('codex_tab_modifiers')));
+              await tester.pump();
+              await tester.tap(
+                find.byKey(const Key('codex_source_filter_official')),
+              );
+            },
+          );
+        }
+      },
+    );
   });
 }

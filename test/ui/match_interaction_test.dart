@@ -5640,6 +5640,225 @@ void main() {
         expect(find.text('1 金块 · 夜市特价'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'T6 CodexScreen supports 4 tabs, global source toggle, inline search, horizontal 192px enchantments with unclipped Ember specimen, and 9 modifiers on 800x360 and 915x412',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: MaterialApp(
+                  theme: buildEndfieldTheme(),
+                  home: CodexScreen(
+                    key: ValueKey(
+                      'codex_${size.width.toInt()}x${size.height.toInt()}',
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+
+            // 1. Header has 4 tabs with dynamic counts & fixed-width 3-segment source toggle
+            expect(find.text('巫术祝福 (60)'), findsOneWidget);
+            expect(find.text('卡包与变化 (11)'), findsOneWidget);
+            expect(find.text('附术 (5)'), findsOneWidget);
+            expect(find.text('异变 (9)'), findsOneWidget);
+
+            // Search box is docked on the same row as the archetype filter strip
+            final archRect = tester.getRect(
+              find.byKey(const Key('codex_archetype_list')),
+            );
+            final searchRect = tester.getRect(
+              find.byKey(const Key('codex_blessing_search_field')),
+            );
+            expect(
+              (archRect.center.dy - searchRect.center.dy).abs(),
+              lessThanOrEqualTo(4.0),
+              reason:
+                  'Search box should align inline with archetype filter row on ${size.width.toInt()}x${size.height.toInt()}',
+            );
+
+            // Search + clear works cleanly
+            await tester.enterText(
+              find.byKey(const Key('codex_blessing_search_field')),
+              '巨像越界',
+            );
+            await tester.pump();
+            expect(
+              find.byKey(
+                const ValueKey('codex_blessing_reverie_juXiangYueJie'),
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('众魂'), findsNothing);
+            await tester.tap(
+              find.byKey(const Key('codex_blessing_search_clear')),
+            );
+            await tester.pump();
+            expect(find.text('众魂'), findsOneWidget);
+
+            // 2. Tab 1: 卡包与变化 shows updated 随机变化 description; 狂想 shows empty state + 查看全部
+            await tester.tap(find.byKey(const Key('codex_tab_packs')));
+            await tester.pump();
+            expect(find.textContaining('狂想模式下含火种'), findsOneWidget);
+
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_expanded')),
+            );
+            await tester.pump();
+            expect(find.text('卡包与变化 (0)'), findsOneWidget);
+            expect(find.text('狂想扩展暂未新增独立卡牌包与变化包'), findsOneWidget);
+            await tester.tap(
+              find.byKey(const Key('codex_empty_view_all_button')),
+            );
+            await tester.pump();
+            expect(find.text('卡包与变化 (11)'), findsOneWidget);
+            expect(find.text('小牌牌包'), findsOneWidget);
+            expect(find.text('随机变化'), findsOneWidget);
+
+            // 3. Tab 2: 附术 horizontal 192px cards, global source filter, Ember inline badge & unclipped specimen
+            await tester.tap(find.byKey(const Key('codex_tab_enchantments')));
+            await tester.pump();
+            expect(
+              tester
+                  .getSize(
+                    find.byKey(const ValueKey('codex_ench_card_multicolor')),
+                  )
+                  .width,
+              closeTo(192.0, 0.5),
+            );
+
+            // Switch to 原版 -> 4 basic enchantments, no Ember
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_official')),
+            );
+            await tester.pump();
+            expect(find.text('附术 (4)'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('codex_ench_card_ember')),
+              findsNothing,
+            );
+
+            // Switch to 狂想 -> 1 Ember card with inline 一次性附术 + 狂想 and fully contained specimen
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_expanded')),
+            );
+            await tester.pump();
+            expect(find.text('附术 (1)'), findsOneWidget);
+            final emberCardFinder = find.byKey(
+              const ValueKey('codex_ench_card_ember'),
+            );
+            expect(emberCardFinder, findsOneWidget);
+            final emberTagRect = tester.getRect(find.text('一次性附术'));
+            final emberReverieRect = tester.getRect(
+              find.byKey(const ValueKey('codex_ench_reverie_ember')),
+            );
+            expect(
+              (emberTagRect.center.dy - emberReverieRect.center.dy).abs(),
+              lessThanOrEqualTo(3.0),
+              reason: '狂想 badge must sit on the same row as 一次性附术',
+            );
+            expect(emberTagRect.overlaps(emberReverieRect), isFalse);
+
+            final emberCardRect = tester.getRect(emberCardFinder);
+            final emberSpecimenFinder = find.byKey(
+              const ValueKey('codex_ench_specimen_ember'),
+            );
+            final emberSpecimenRect = tester.getRect(emberSpecimenFinder);
+            expect(
+              emberSpecimenRect.top,
+              greaterThanOrEqualTo(emberCardRect.top),
+            );
+            expect(
+              emberSpecimenRect.bottom,
+              lessThanOrEqualTo(emberCardRect.bottom - 4),
+              reason:
+                  'Ember specimen card must be 100% unclipped inside card bottom edge on ${size.width.toInt()}x${size.height.toInt()}',
+            );
+            expect(emberSpecimenRect.height, greaterThanOrEqualTo(60.0));
+
+            // Tier selector buttons update the live specimen emberTier (default 2 -> 3 -> 1)
+            expect(
+              tester
+                  .widget<PlayingCardWidget>(emberSpecimenFinder)
+                  .card
+                  ?.emberTier,
+              2,
+            );
+            await tester.tap(find.byKey(const ValueKey('codex_ember_tier_3')));
+            await tester.pump();
+            expect(
+              tester
+                  .widget<PlayingCardWidget>(emberSpecimenFinder)
+                  .card
+                  ?.emberTier,
+              3,
+            );
+
+            // 4. Tab 3: 异变 -> 9 modifiers in 狂想, empty state + 查看全部 in 原版
+            await tester.tap(find.byKey(const Key('codex_tab_modifiers')));
+            await tester.pump();
+            expect(find.text('异变 (9)'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('codex_modifier_card_emberAirdrop')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('codex_modifier_reverie_emberAirdrop')),
+              findsOneWidget,
+            );
+
+            // Tap modifier card -> detail dialog opens cleanly
+            await tester.tap(
+              find.byKey(const ValueKey('codex_modifier_card_emberAirdrop')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+            expect(find.text('牌局异变 // ROUND MODIFIER'), findsOneWidget);
+            await tester.tap(find.byIcon(Icons.close));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+
+            // Switch to 原版 -> empty state + 查看全部 restores 全部 (9 modifiers)
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_official')),
+            );
+            await tester.pump();
+            expect(find.text('异变 (0)'), findsOneWidget);
+            expect(find.text('原版模式不包含牌局异变条目'), findsOneWidget);
+            await tester.tap(
+              find.byKey(const Key('codex_empty_view_all_button')),
+            );
+            await tester.pump();
+            expect(find.text('异变 (9)'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('codex_modifier_card_emberAirdrop')),
+              findsOneWidget,
+            );
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on T6 CodexScreen ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
   });
 }
 
