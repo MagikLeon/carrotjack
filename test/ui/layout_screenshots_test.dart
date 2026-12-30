@@ -10,6 +10,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/state/match_controller.dart';
@@ -2190,6 +2191,564 @@ void main() {
             FlutterError.onError = prevHandler;
             tester.view.resetPhysicalSize();
           }
+        }
+      },
+    );
+
+    testWidgets(
+      'T4 Reverie Ember 1-3 tier faces, Blind Box table, Modifier banner, Night Market shop & disabled Ember change modal on 915x412 and 800x360',
+      (tester) async {
+        await tester.runAsync(loadPreviewFonts);
+
+        // 1. Ember 1~3 tier faces & card back showcase on 915x412 and 800x360
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final compact = size.width < 860;
+            final bigW = compact ? 66.0 : 76.0;
+            final bigH = compact ? 92.0 : 108.0;
+            final smW = compact ? 38.0 : 44.0;
+            final smH = compact ? 50.0 : 58.0;
+
+            final tierSpecs = [
+              (
+                '1 阶火种 · 上限-1 / 暖焦橙',
+                const PlayingCard(
+                  id: 'em1_r',
+                  suit: CardSuit.heart,
+                  rank: CardRank.seven,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 1,
+                ),
+                const PlayingCard(
+                  id: 'em1_k',
+                  suit: CardSuit.spade,
+                  rank: CardRank.king,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 1,
+                ),
+                0.15,
+              ),
+              (
+                '2 阶火种 · 上限-2 / 炽橙红',
+                const PlayingCard(
+                  id: 'em2_d',
+                  suit: CardSuit.diamond,
+                  rank: CardRank.ten,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 2,
+                ),
+                const PlayingCard(
+                  id: 'em2_a',
+                  suit: CardSuit.heart,
+                  rank: CardRank.ace,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 2,
+                ),
+                0.18,
+              ),
+              (
+                '3 阶火种 · 上限-3 / 深焰朱红',
+                const PlayingCard(
+                  id: 'em3_h',
+                  suit: CardSuit.heart,
+                  rank: CardRank.nine,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 3,
+                ),
+                const PlayingCard(
+                  id: 'em3_q',
+                  suit: CardSuit.spade,
+                  rank: CardRank.queen,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 3,
+                ),
+                0.12,
+              ),
+            ];
+
+            await tester.pumpWidget(
+              RepaintBoundary(
+                key: boundaryKey,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: Scaffold(
+                    backgroundColor: EndfieldColors.bgCanvas,
+                    body: Padding(
+                      padding: EdgeInsets.all(compact ? 14 : 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            '狂想附术·火种（1～3 阶递进卡面 + 消耗翻面卡背）实测',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                              color: EndfieldColors.ink,
+                            ),
+                          ),
+                          SizedBox(height: compact ? 10 : 12),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                for (int i = 0; i < tierSpecs.length; i++) ...[
+                                  if (i > 0) SizedBox(width: compact ? 8 : 12),
+                                  Expanded(
+                                    child: Container(
+                                      padding: EdgeInsets.all(compact ? 8 : 12),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        border: Border.all(
+                                          color: EndfieldColors.borderBright,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            tierSpecs[i].$1,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: compact ? 10.5 : 11.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: EndfieldColors.ink,
+                                            ),
+                                          ),
+                                          SizedBox(height: compact ? 10 : 14),
+                                          EnchantmentClockScope(
+                                            pinnedPhase: tierSpecs[i].$4,
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                PlayingCardWidget(
+                                                  card: tierSpecs[i].$2,
+                                                  width: bigW,
+                                                  height: bigH,
+                                                ),
+                                                SizedBox(
+                                                  width: compact ? 8 : 12,
+                                                ),
+                                                PlayingCardWidget(
+                                                  card: tierSpecs[i].$3,
+                                                  width: bigW,
+                                                  height: bigH,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          SizedBox(height: compact ? 10 : 14),
+                                          EnchantmentClockScope(
+                                            pinnedPhase:
+                                                (tierSpecs[i].$4 + 0.25) % 1.0,
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                PlayingCardWidget(
+                                                  card: tierSpecs[i].$2,
+                                                  width: smW,
+                                                  height: smH,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                PlayingCardWidget(
+                                                  card: tierSpecs[i].$3,
+                                                  width: smW,
+                                                  height: smH,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                PlayingCardWidget(
+                                                  card: tierSpecs[i].$2,
+                                                  faceUp: false,
+                                                  width: smW,
+                                                  height: smH,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 5),
+                                          const Text(
+                                            '手牌尺寸 & 消耗翻面卡背（ember.webp）',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              color: EndfieldColors.textMuted,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on ember faces ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_ember_faces_${size.width.toInt()}x${size.height.toInt()}.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 2. Blind Box tabletop + top-bar modifier badge + countdown on 915x412 and 800x360
+        const reveriePointsConfig = GameBalanceConfig(
+          matchFormat: MatchFormat.points,
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        );
+        final blindBase = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.stepDecision,
+          config: reveriePointsConfig,
+        );
+        final blindPlayers = [
+          blindBase.players[0].copyWith(
+            carrotPoints: 12,
+            hand: const [
+              PlayingCard(
+                id: 'bh_1',
+                suit: CardSuit.heart,
+                rank: CardRank.seven,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+              PlayingCard(
+                id: 'bh_2',
+                suit: CardSuit.spade,
+                rank: CardRank.ten,
+                enchantment: CardEnchantment.gold,
+              ),
+              PlayingCard(
+                id: 'bh_3',
+                suit: CardSuit.diamond,
+                rank: CardRank.three,
+              ),
+            ],
+          ),
+          blindBase.players[1].copyWith(
+            carrotPoints: 10,
+            stood: false,
+            hand: const [
+              PlayingCard(
+                id: 'bo1_1',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+              PlayingCard(
+                id: 'bo1_2',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                enchantment: CardEnchantment.gold,
+                isBlindHidden: true,
+              ),
+              PlayingCard(
+                id: 'bo1_3',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+            ],
+          ),
+          blindBase.players[2].copyWith(
+            carrotPoints: 8,
+            stepDecision: StepDecision.lockedHidden,
+            hand: const [
+              PlayingCard(
+                id: 'bo2_1',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                enchantment: CardEnchantment.kingdom,
+                isBlindHidden: true,
+              ),
+              PlayingCard(
+                id: 'bo2_2',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+            ],
+          ),
+          blindBase.players[3].copyWith(
+            carrotPoints: 4,
+            busted: true,
+            hand: const [
+              PlayingCard(
+                id: 'bo3_1',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+              PlayingCard(
+                id: 'bo3_2',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+              PlayingCard(
+                id: 'bo3_3',
+                suit: CardSuit.spade,
+                rank: CardRank.two,
+                isBlindHidden: true,
+              ),
+            ],
+          ),
+        ];
+        final blindState = blindBase.copyWith(
+          roundNumber: 4,
+          stepNumber: 3,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          players: blindPlayers,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: blindState,
+            uiMeta: MatchUiMeta(
+              localPlayerId: 'human',
+              phaseDeadline: DateTime.now().add(const Duration(seconds: 22)),
+            ),
+            outputFileName:
+                'preview_blind_box_table_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
+        }
+
+        // 3. RoundStartBanner with active modifier (火种空投) on 915x412 and 800x360
+        final modBannerBase = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.stepDecision,
+          config: reveriePointsConfig,
+        );
+        final modBannerPlayers = [...modBannerBase.players];
+        modBannerPlayers[0] = blindPlayers[0];
+        final modBannerState = modBannerBase.copyWith(
+          roundNumber: 5,
+          stepNumber: 1,
+          activeRoundModifier: RoundModifierId.emberAirdrop,
+          players: modBannerPlayers,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(modBannerState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.25,
+                      child: MatchScreen(pinnedRoundStartBannerProgress: 0.5),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 250));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 100)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on modifier banner ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName:
+                  'preview_modifier_banner_${size.width.toInt()}x${size.height.toInt()}.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 4. Night Market Shop Overlay on 915x412 and 800x360
+        final nightMarketBase = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.shop,
+          config: reveriePointsConfig,
+        );
+        final nmPlayers = [...nightMarketBase.players];
+        nmPlayers[0] = nmPlayers[0].copyWith(
+          gold: 12,
+          carrotPoints: 14,
+          shopState: const ShopState(
+            blessingDiscountActive: true,
+            refreshesDone: 0,
+            ready: false,
+            freeRefreshesRemaining: 3,
+            changePackPriceOverride: 1,
+            slots: [
+              ShopSlot(
+                slotIndex: 0,
+                kind: ShopItemKind.blessing,
+                basePrice: 6,
+                purchased: false,
+                blessingId: BlessingId.qiDeGongMing,
+              ),
+              ShopSlot(
+                slotIndex: 1,
+                kind: ShopItemKind.blessing,
+                basePrice: 10,
+                purchased: false,
+                blessingId: BlessingId.juXiangYueJie,
+                isExtraBlessing: true,
+              ),
+              ShopSlot(
+                slotIndex: 2,
+                kind: ShopItemKind.cardPack,
+                basePrice: 1,
+                purchased: false,
+                cardPackType: CardPackType.enchanted,
+              ),
+              ShopSlot(
+                slotIndex: 3,
+                kind: ShopItemKind.changePack,
+                basePrice: 1,
+                purchased: false,
+                changePackType: ChangePackType.enchantment,
+              ),
+              ShopSlot(
+                slotIndex: 4,
+                kind: ShopItemKind.changePack,
+                basePrice: 1,
+                purchased: false,
+                changePackType: ChangePackType.random,
+              ),
+            ],
+          ),
+        );
+        final nightMarketState = nightMarketBase.copyWith(
+          roundNumber: 4,
+          activeRoundModifier: RoundModifierId.nightMarket,
+          players: nmPlayers,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: nightMarketState,
+            outputFileName:
+                'preview_night_market_shop_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
+        }
+
+        // 5. 附术变化 5-option modal with disabled Ember option on 915x412 and 800x360
+        final emberDisabledChangeState = _buildStressState(
+          handCount: 4,
+          phase: GamePhase.shop,
+          config: reveriePointsConfig,
+          humanInteractions: [
+            PendingInteraction(
+              id: 'change_preview_ember_disabled',
+              kind: PendingInteractionKind.chooseChangeCardAndEffect,
+              title: '附术变化：同时选择变化效果与卡牌',
+              subtitle: '左侧选择 1 项附术效果，右侧选择 1 张牌库卡牌并确认（也可放弃）。',
+              cardCandidates: _makeSampleHand('chgem', 7),
+              changePackType: ChangePackType.enchantment,
+              changeOptions: const [
+                ChangeOption(
+                  id: 'ench_multicolor',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·多彩',
+                  enchantment: CardEnchantment.multicolor,
+                ),
+                ChangeOption(
+                  id: 'ench_retrospect',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·回溯',
+                  enchantment: CardEnchantment.retrospect,
+                ),
+                ChangeOption(
+                  id: 'ench_gold',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·黄金',
+                  enchantment: CardEnchantment.gold,
+                ),
+                ChangeOption(
+                  id: 'ench_kingdom',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·王国',
+                  enchantment: CardEnchantment.kingdom,
+                ),
+                ChangeOption(
+                  id: 'ench_ember',
+                  kind: ChangeEffectKind.toEnchantment,
+                  label: '赋予附术·火种',
+                  enchantment: CardEnchantment.ember,
+                  disabledReason: '全桌已满 2 颗',
+                ),
+              ],
+            ),
+          ],
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: emberDisabledChangeState,
+            outputFileName:
+                'preview_change_modal_ember_disabled_${size.width.toInt()}x${size.height.toInt()}.png',
+          );
         }
       },
     );

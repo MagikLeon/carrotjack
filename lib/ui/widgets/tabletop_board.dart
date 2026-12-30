@@ -67,12 +67,14 @@ class _FlyingDealCard {
     required this.playerId,
     required this.card,
     this.backEnchantment,
+    this.isBlindCard = false,
   });
 
   final int seatIndex;
   final String playerId;
   final PlayingCard card;
   final CardEnchantment? backEnchantment;
+  final bool isBlindCard;
 }
 
 class _PendingDiscardCard {
@@ -114,6 +116,7 @@ class _TabletopBoardState extends State<TabletopBoard>
   late int _lastRoundNumber;
   final Map<String, Set<String>> _seenHandCardIds = {};
   final Map<String, CardEnchantment> _preConsumeEnchantments = {};
+  final Map<String, int> _preConsumeEmberTiers = {};
 
   late final AnimationController _flightController;
   _FlyingDealCard? _activeFlight;
@@ -123,6 +126,8 @@ class _TabletopBoardState extends State<TabletopBoard>
   String? _activeConsumeCardId;
   int? _activeConsumeSeatIndex;
   CardEnchantment? _activeConsumeEnchantment;
+  int _activeConsumeEmberTier = 1;
+  bool _activeConsumeIsBlind = false;
 
   late final AnimationController _morphController;
   String? _activeMorphEventId;
@@ -158,6 +163,22 @@ class _TabletopBoardState extends State<TabletopBoard>
     final players = widget.gameState.players;
     final safeIdx = widget.localSeatIndex % players.length;
     return players[safeIdx].id;
+  }
+
+  bool _isBlindOpponentSeat(GameState s, String playerId) =>
+      s.isBlindBoxActive && playerId != _resolvedLocalPlayerId;
+
+  static bool _isOneShotConsumeEnchantment(CardEnchantment? ench) =>
+      ench == CardEnchantment.gold ||
+      ench == CardEnchantment.kingdom ||
+      ench == CardEnchantment.ember;
+
+  static int _resolveEventEmberTier(TriggerEvent ev) {
+    final limitDelta = ev.deltaForPlayer(ev.playerId)?.limitDelta;
+    if (limitDelta != null && limitDelta < 0) {
+      return limitDelta.abs().clamp(1, 3);
+    }
+    return 1;
   }
 
   static double _baseAngleForSeat(int visualSlot) {
@@ -239,10 +260,13 @@ class _TabletopBoardState extends State<TabletopBoard>
             setState(() {
               if (_activeConsumeCardId != null) {
                 _preConsumeEnchantments.remove(_activeConsumeCardId);
+                _preConsumeEmberTiers.remove(_activeConsumeCardId);
               }
               _activeConsumeCardId = null;
               _activeConsumeSeatIndex = null;
               _activeConsumeEnchantment = null;
+              _activeConsumeEmberTier = 1;
+              _activeConsumeIsBlind = false;
             });
           }
         });
@@ -337,16 +361,21 @@ class _TabletopBoardState extends State<TabletopBoard>
   }
 
   void _recordPreConsumeEnchantments(GameState s) {
-    // Track any upcoming one-shot enchantment consume so cards stay enchanted until their flip!
+    // Track any upcoming one-shot enchantment consume (黄金 / 王国 / 火种) so cards stay enchanted until their flip!
     for (final ev in s.lastDispatchEvents) {
       if (ev.subjectCardId != null &&
-          (ev.enchantment == CardEnchantment.gold ||
-              ev.enchantment == CardEnchantment.kingdom) &&
+          _isOneShotConsumeEnchantment(ev.enchantment) &&
           ev.id != _activeConsumeEventId) {
         _preConsumeEnchantments.putIfAbsent(
           ev.subjectCardId!,
           () => ev.enchantment!,
         );
+        if (ev.enchantment == CardEnchantment.ember) {
+          _preConsumeEmberTiers.putIfAbsent(
+            ev.subjectCardId!,
+            () => _resolveEventEmberTier(ev),
+          );
+        }
       }
     }
   }
@@ -403,7 +432,7 @@ class _TabletopBoardState extends State<TabletopBoard>
         overrides.putIfAbsent(m.cardId, () => m.before);
       }
     }
-    // 2. Preserve unconsumed one-shot enchantment (黄金 / 王国) on top of base face.
+    // 2. Preserve unconsumed one-shot enchantment (黄金 / 王国 / 火种) on top of base face.
     if (_preConsumeEnchantments.isNotEmpty) {
       for (final p in s.players) {
         for (final c in _visualHandFor(p)) {
@@ -411,7 +440,12 @@ class _TabletopBoardState extends State<TabletopBoard>
           if (ench != null) {
             final base = overrides[c.id] ?? c;
             if (base.enchantment != ench) {
-              overrides[c.id] = base.copyWith(enchantment: ench);
+              overrides[c.id] = base.copyWith(
+                enchantment: ench,
+                emberTier: ench == CardEnchantment.ember
+                    ? (_preConsumeEmberTiers[c.id] ?? 1)
+                    : null,
+              );
             }
           }
         }
@@ -473,16 +507,23 @@ class _TabletopBoardState extends State<TabletopBoard>
       return;
     }
 
-    // Trigger 黄金 / 王国 one-shot consume flip
+    // Trigger 黄金 / 王国 / 火种 one-shot consume flip
     if (ev.subjectCardId != null &&
-        (ev.enchantment == CardEnchantment.gold ||
-            ev.enchantment == CardEnchantment.kingdom) &&
+        _isOneShotConsumeEnchantment(ev.enchantment) &&
         ev.id != _activeConsumeEventId) {
       _activeConsumeEventId = ev.id;
       _activeConsumeCardId = ev.subjectCardId;
       _activeConsumeSeatIndex = ev.seatIndex;
       _activeConsumeEnchantment = ev.enchantment;
+      _activeConsumeIsBlind =
+          ev.isBlindCardReveal || _isBlindOpponentSeat(s, ev.playerId);
       _preConsumeEnchantments[ev.subjectCardId!] = ev.enchantment!;
+      if (ev.enchantment == CardEnchantment.ember) {
+        _activeConsumeEmberTier = _resolveEventEmberTier(ev);
+        _preConsumeEmberTiers[ev.subjectCardId!] = _activeConsumeEmberTier;
+      } else {
+        _activeConsumeEmberTier = 1;
+      }
       _consumeController.duration =
           MatchAnimationTimings.consumeFlipAnimDuration(widget.animationSpeed);
       _consumeController.forward(from: 0.0);
@@ -657,6 +698,8 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
       _activeConsumeEnchantment = null;
+      _activeConsumeEmberTier = 1;
+      _activeConsumeIsBlind = false;
       _activeMorphEventId = null;
       _activeMorph = null;
       _pendingMorphsByEventId.clear();
@@ -669,6 +712,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeBustIsSelf = false;
       _winnerSweepSeats = const [];
       _preConsumeEnchantments.clear();
+      _preConsumeEmberTiers.clear();
       _destroyedCardIds.clear();
       _syncSeenCards(widget.gameState);
       return;
@@ -687,15 +731,23 @@ class _TabletopBoardState extends State<TabletopBoard>
       final added = visualHand.where((c) => !prevIds.contains(c.id)).toList();
       if (added.length == 1) {
         final drawn = added.last;
-        // Preserve pre-mutation rank/value and one-shot enchantment (黄金 / 王国) during deal flight!
+        // Preserve pre-mutation rank/value and one-shot enchantment (黄金 / 王国 / 火种) during deal flight!
         final flightCard = visualOverrides[drawn.id] ?? drawn;
         final flightEnchantment =
             _preConsumeEnchantments[drawn.id] ?? flightCard.enchantment;
+        // Ember always disguises its card back as normal while flying from deck.
+        final flightBackEnch = flightEnchantment == CardEnchantment.ember
+            ? null
+            : flightEnchantment;
+        final isBlind =
+            _isBlindOpponentSeat(widget.gameState, p.id) ||
+            flightCard.isBlindHidden;
         newlyDealt = _FlyingDealCard(
           seatIndex: p.seatIndex,
           playerId: p.id,
           card: flightCard,
-          backEnchantment: flightEnchantment,
+          backEnchantment: flightBackEnch,
+          isBlindCard: isBlind,
         );
       }
       _seenHandCardIds[p.id] = visualHand.map((c) => c.id).toSet();
@@ -1240,6 +1292,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cardHeight: topCardH,
                   cardGap: cardGap,
                   animationSpeed: widget.animationSpeed,
+                  forceFaceDown: _isBlindOpponentSeat(gameState, topAi.id),
                   hiddenCardIds: _hiddenCardIdsFor(topAi.id),
                   stagedCardId: _pendingRetrospectCardFor(topAi)?.id,
                   visualCardOverrides: visualCardOverrides,
@@ -1262,6 +1315,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   cardGap: cardGap,
                   isHuman: true,
                   animationSpeed: widget.animationSpeed,
+                  forceFaceDown: _isBlindOpponentSeat(gameState, human.id),
                   hideEmptyPlaceholder: () {
                     final s = resolveSeatStatus(human, gameState);
                     return s.showOnTabletop;
@@ -1290,6 +1344,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
+                    forceFaceDown: _isBlindOpponentSeat(gameState, leftAi.id),
                     hiddenCardIds: _hiddenCardIdsFor(leftAi.id),
                     stagedCardId: _pendingRetrospectCardFor(leftAi)?.id,
                     visualCardOverrides: visualCardOverrides,
@@ -1315,6 +1370,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                     cardGap: cardGap,
                     alignSingleRowToBottom: true,
                     animationSpeed: widget.animationSpeed,
+                    forceFaceDown: _isBlindOpponentSeat(gameState, rightAi.id),
                     hiddenCardIds: _hiddenCardIdsFor(rightAi.id),
                     stagedCardId: _pendingRetrospectCardFor(rightAi)?.id,
                     visualCardOverrides: visualCardOverrides,
@@ -1414,6 +1470,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                       visualSlot: e.visualSlot,
                       compact: e.compact,
                       isHuman: e.isHuman,
+                      isBlindHidden: _isBlindOpponentSeat(
+                        gameState,
+                        e.player.id,
+                      ),
                       scale: dialScale,
                       animationSpeed: widget.animationSpeed,
                       showHpBadge: widget.showDialHpBadge,
@@ -1479,7 +1539,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 tableCenter: Offset(centerX, centerY),
               ),
 
-            // 7. One-Shot Enchantment Consume Flip Overlay (黄金 / 王国: lift -> flip back -> hold -> flip plain!)
+            // 7. One-Shot Enchantment Consume Flip Overlay (黄金 / 王国 / 火种: lift -> flip back -> hold -> flip plain!)
             if (_activeConsumeCardId != null &&
                 _activeConsumeSeatIndex != null &&
                 _activeConsumeEnchantment != null)
@@ -1487,6 +1547,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                 cardId: _activeConsumeCardId!,
                 seatIndex: _activeConsumeSeatIndex!,
                 enchantment: _activeConsumeEnchantment!,
+                emberTier: _activeConsumeEmberTier,
+                isBlind:
+                    _activeConsumeIsBlind ||
+                    _isBlindOpponentSeat(
+                      gameState,
+                      gameState.players[_activeConsumeSeatIndex!].id,
+                    ),
                 visualCardOverrides: visualCardOverrides,
                 gameState: gameState,
                 tableOffset: Offset(tableLeft, tableTop),
@@ -1733,6 +1800,9 @@ class _TabletopBoardState extends State<TabletopBoard>
     };
 
     final isRetrospect = discard.isRetrospect;
+    final isBlind =
+        _isBlindOpponentSeat(gameState, discard.playerId) ||
+        discard.card.isBlindHidden;
     final accent = isRetrospect
         ? EndfieldColors.enchantmentColor(CardEnchantment.retrospect)
         : EndfieldColors.dialDark;
@@ -1765,7 +1835,14 @@ class _TabletopBoardState extends State<TabletopBoard>
           rot = angle;
           opacity = (1.0 - retractT).clamp(0.0, 1.0);
 
-          if (t < 0.28) {
+          if (isBlind) {
+            // Blind Box: stay card-back throughout retrospect discard!
+            faceUp = false;
+            flipScaleX = 1.0;
+            if (t >= 0.28 && t < 0.58) {
+              ringProgress = (t - 0.28) / 0.30;
+            }
+          } else if (t < 0.28) {
             faceUp = true;
             flipScaleX = 1.0;
           } else if (t < 0.58) {
@@ -1799,10 +1876,15 @@ class _TabletopBoardState extends State<TabletopBoard>
           flipScaleX = 1.0;
           rot = angle - 0.16 * slideT;
           opacity = (1.0 - slideT).clamp(0.0, 1.0);
-          faceUp = true;
+          faceUp = !isBlind;
         }
 
         final showBadge = t >= 0.08 && t <= 0.85;
+        final discardBackEnch = isRetrospect
+            ? CardEnchantment.retrospect
+            : (discard.card.enchantment == CardEnchantment.ember
+                  ? null
+                  : discard.card.enchantment);
 
         return Positioned(
           left: pos.dx - targetW / 2,
@@ -1846,9 +1928,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                         child: PlayingCardWidget(
                           card: discard.card,
                           faceUp: faceUp,
-                          backEnchantment: isRetrospect
-                              ? CardEnchantment.retrospect
-                              : discard.card.enchantment,
+                          backEnchantment: discardBackEnch,
                           width: targetW,
                           height: targetH,
                         ),
@@ -1895,6 +1975,8 @@ class _TabletopBoardState extends State<TabletopBoard>
     required String cardId,
     required int seatIndex,
     required CardEnchantment enchantment,
+    required int emberTier,
+    required bool isBlind,
     required Map<String, PlayingCard> visualCardOverrides,
     required GameState gameState,
     required Offset tableOffset,
@@ -1911,7 +1993,10 @@ class _TabletopBoardState extends State<TabletopBoard>
     if (cardIdx < 0) return const SizedBox.shrink();
 
     final rawCard = visualCardOverrides[cardId] ?? visualHand[cardIdx];
-    final enchantedCard = rawCard.copyWith(enchantment: enchantment);
+    final enchantedCard = rawCard.copyWith(
+      enchantment: enchantment,
+      emberTier: enchantment == CardEnchantment.ember ? emberTier : null,
+    );
     final plainCard = rawCard.copyWith(clearEnchantment: true);
     final accent = EndfieldColors.enchantmentColor(enchantment);
 
@@ -1950,7 +2035,118 @@ class _TabletopBoardState extends State<TabletopBoard>
         }
 
         final pos = Offset.lerp(slotCenter, showcaseCenter, posFactor)!;
-        final scale = 1.0 + 0.30 * posFactor;
+        final scale = 1.0 + (isBlind ? 0.24 : 0.30) * posFactor;
+
+        if (isBlind) {
+          // Blind Box opponent consume: NEVER reveal card face!
+          if (enchantment == CardEnchantment.ember) {
+            // Ember pulses scorched flame aura on top of the normal card back.
+            final flamePulse = math.sin(t * math.pi * 3.0).abs();
+            final glowStrength = posFactor * (0.45 + 0.55 * flamePulse);
+            return Positioned(
+              left: pos.dx - targetW / 2,
+              top: pos.dy - targetH / 2,
+              width: targetW,
+              height: targetH,
+              child: IgnorePointer(
+                child: Transform.rotate(
+                  angle: angle,
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(3.0),
+                            boxShadow: [
+                              BoxShadow(
+                                color: accent.withValues(
+                                  alpha: (0.78 * glowStrength).clamp(0.0, 0.92),
+                                ),
+                                blurRadius: 14 * glowStrength + 4,
+                                spreadRadius: 2.0 * glowStrength,
+                              ),
+                            ],
+                          ),
+                          child: PlayingCardWidget(
+                            card: plainCard,
+                            faceUp: false,
+                            backEnchantment: null,
+                            width: targetW,
+                            height: targetH,
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _BlindEmberFlashPainter(
+                              progress: t,
+                              intensity: glowStrength,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          // Gold / Kingdom under Blind Box: enchanted card back -> spin -> plain card back.
+          double blindFlipScaleX = 1.0;
+          CardEnchantment? activeBack = enchantment;
+          if (t >= 0.32 && t < 0.68) {
+            final u = (t - 0.32) / 0.36;
+            if (u < 0.5) {
+              activeBack = enchantment;
+              blindFlipScaleX = (1.0 - u * 2.0).clamp(0.05, 1.0);
+            } else {
+              activeBack = null;
+              blindFlipScaleX = ((u - 0.5) * 2.0).clamp(0.05, 1.0);
+            }
+          } else if (t >= 0.68) {
+            activeBack = null;
+          }
+          final peakGlow = (0.35 + 0.65 * math.sin(t * math.pi)) * posFactor;
+          return Positioned(
+            left: pos.dx - targetW / 2,
+            top: pos.dy - targetH / 2,
+            width: targetW,
+            height: targetH,
+            child: IgnorePointer(
+              child: Transform.rotate(
+                angle: angle,
+                child: Transform.scale(
+                  scaleX: scale * blindFlipScaleX,
+                  scaleY: scale,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3.0),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(
+                            alpha: peakGlow.clamp(0.0, 0.88),
+                          ),
+                          blurRadius: 12 * posFactor + 3,
+                          spreadRadius: activeBack != null ? 1.5 : 0.6,
+                        ),
+                      ],
+                    ),
+                    child: PlayingCardWidget(
+                      card: plainCard,
+                      faceUp: false,
+                      backEnchantment: activeBack,
+                      width: targetW,
+                      height: targetH,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
 
         double flipScaleX = 1.0;
         bool showBack = false;
@@ -2051,6 +2247,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     final isSingle = total == 1;
     const maxStaggerSpan = 0.28;
     const cardWindow = 1.0 - maxStaggerSpan;
+    final forceFaceDown = _isBlindOpponentSeat(gameState, morph.playerId);
 
     return [
       for (int i = 0; i < total; i++)
@@ -2063,6 +2260,7 @@ class _TabletopBoardState extends State<TabletopBoard>
           startFrac: isSingle ? 0.0 : (i / (total - 1)) * maxStaggerSpan,
           windowFrac: isSingle ? 1.0 : cardWindow,
           isSingle: isSingle,
+          forceFaceDown: forceFaceDown,
           tableOffset: tableOffset,
           handRect: handRects[slot],
           cardSize: cardSizes[slot],
@@ -2081,6 +2279,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     required double startFrac,
     required double windowFrac,
     required bool isSingle,
+    required bool forceFaceDown,
     required Offset tableOffset,
     required Rect handRect,
     required Size cardSize,
@@ -2181,11 +2380,26 @@ class _TabletopBoardState extends State<TabletopBoard>
                               ]
                             : const [],
                       ),
-                      child: PlayingCardWidget(
-                        card: showAfter ? record.after : record.before,
-                        faceUp: true,
-                        width: targetW,
-                        height: targetH,
+                      child: Builder(
+                        builder: (_) {
+                          final activeCard = showAfter
+                              ? record.after
+                              : record.before;
+                          final faceUp =
+                              !forceFaceDown && !activeCard.isBlindHidden;
+                          return PlayingCardWidget(
+                            card: activeCard,
+                            faceUp: faceUp,
+                            backEnchantment: faceUp
+                                ? null
+                                : (activeCard.enchantment ==
+                                          CardEnchantment.ember
+                                      ? null
+                                      : activeCard.enchantment),
+                            width: targetW,
+                            height: targetH,
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -2347,6 +2561,13 @@ class _TabletopBoardState extends State<TabletopBoard>
     final mid = Offset.lerp(startCenter, endCenter, 0.5)!;
     final controlPoint = Offset.lerp(mid, tableCenter, 0.20)!;
     final startAngle = targetAngle + (slot.isEven ? 0.22 : -0.22);
+    final isBlindFlight =
+        flight.isBlindCard ||
+        _isBlindOpponentSeat(gameState, flight.playerId) ||
+        flight.card.isBlindHidden;
+    final safeBackEnch = flight.backEnchantment == CardEnchantment.ember
+        ? null
+        : flight.backEnchantment;
 
     return AnimatedBuilder(
       animation: _flightController,
@@ -2363,12 +2584,15 @@ class _TabletopBoardState extends State<TabletopBoard>
               t * t * endCenter.dy,
         );
 
-        // Quick face-down -> face-up mid-air flip during first 26% of flight!
+        // Quick face-down -> face-up mid-air flip during first 26% of flight
+        // (suppressed under Blind Box for opponents so card stays face-down!).
         const flipPoint = 0.26;
-        final bool showFace = rawT >= flipPoint;
-        final double flipScaleX = rawT < flipPoint
-            ? (1.0 - (rawT / flipPoint)).clamp(0.08, 1.0)
-            : ((rawT - flipPoint) / 0.22).clamp(0.08, 1.0);
+        final bool showFace = !isBlindFlight && rawT >= flipPoint;
+        final double flipScaleX = isBlindFlight
+            ? 1.0
+            : (rawT < flipPoint
+                  ? (1.0 - (rawT / flipPoint)).clamp(0.08, 1.0)
+                  : ((rawT - flipPoint) / 0.22).clamp(0.08, 1.0));
 
         // Lift scale: 0.64 -> subtle 1.05 pop -> 1.0 crisp touch-down
         final double scale = t < 0.78
@@ -2406,7 +2630,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                   child: PlayingCardWidget(
                     card: flight.card,
                     faceUp: showFace,
-                    backEnchantment: flight.backEnchantment,
+                    backEnchantment: safeBackEnch,
                     width: targetW,
                     height: targetH,
                   ),
@@ -3472,7 +3696,11 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
   @override
   Widget build(BuildContext context) {
     final isHuman = widget.isHuman;
-    final ench = widget.count > 0 ? widget.topEnchantment : null;
+    // Ember cards always disguise themselves as normal backs on top of drawPile.
+    final ench =
+        widget.count > 0 && widget.topEnchantment != CardEnchantment.ember
+        ? widget.topEnchantment
+        : null;
     final enchColor = ench != null
         ? EndfieldColors.enchantmentColor(ench)
         : null;
@@ -3560,7 +3788,7 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
                               quarterTurns: widget.quarterTurns,
                               child: Image.asset(
                                 ench != null
-                                    ? 'assets/icons/enchantments/${ench.name}.webp'
+                                    ? EnchantmentIconWidget.assetPath(ench)
                                     : 'assets/cards/normal_back.jpg',
                                 fit: BoxFit.fill,
                                 filterQuality: FilterQuality.medium,
@@ -3721,6 +3949,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
     this.cardGap = 4.0,
     this.isHuman = false,
     this.animationSpeed = AnimationSpeed.normal,
+    this.forceFaceDown = false,
     this.hideEmptyPlaceholder = false,
     this.alignSingleRowToBottom = false,
     this.hiddenCardIds = const {},
@@ -3736,6 +3965,7 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final double cardGap;
   final bool isHuman;
   final AnimationSpeed animationSpeed;
+  final bool forceFaceDown;
   final bool hideEmptyPlaceholder;
   final bool alignSingleRowToBottom;
   final Set<String> hiddenCardIds;
@@ -3802,6 +4032,12 @@ class _AdaptiveStackedHand extends StatelessWidget {
                   builder: (_) {
                     final raw = cards[i];
                     final displayCard = visualCardOverrides[raw.id] ?? raw;
+                    final faceUp = !forceFaceDown && !displayCard.isBlindHidden;
+                    final safeBackEnch = faceUp
+                        ? null
+                        : (displayCard.enchantment == CardEnchantment.ember
+                              ? null
+                              : displayCard.enchantment);
                     final dProg = destroyProgressForCard?.call(raw.id) ?? -1.0;
 
                     if (hiddenCardIds.contains(raw.id)) {
@@ -3810,7 +4046,8 @@ class _AdaptiveStackedHand extends StatelessWidget {
                         child: PlayingCardWidget(
                           key: ValueKey('${player.id}_${raw.id}'),
                           card: displayCard,
-                          faceUp: true,
+                          faceUp: faceUp,
+                          backEnchantment: safeBackEnch,
                           width: placements[i].width,
                           height: placements[i].height,
                         ),
@@ -3823,7 +4060,8 @@ class _AdaptiveStackedHand extends StatelessWidget {
                       final cardWidget = PlayingCardWidget(
                         key: ValueKey('${player.id}_${raw.id}'),
                         card: displayCard,
-                        faceUp: true,
+                        faceUp: faceUp,
+                        backEnchantment: safeBackEnch,
                         width: placements[i].width,
                         height: placements[i].height,
                       );
@@ -3882,7 +4120,8 @@ class _AdaptiveStackedHand extends StatelessWidget {
                                 PlayingCardWidget(
                                   key: ValueKey('${player.id}_${raw.id}'),
                                   card: displayCard,
-                                  faceUp: true,
+                                  faceUp: faceUp,
+                                  backEnchantment: safeBackEnch,
                                   width: placements[i].width,
                                   height: placements[i].height,
                                 ),
@@ -4148,6 +4387,7 @@ class _CenterScoreNode extends StatelessWidget {
     required this.visualSlot,
     this.compact = false,
     this.isHuman = false,
+    this.isBlindHidden = false,
     this.isHighlighted = false,
     this.showHpBadge = false,
     this.isPointsLeader = false,
@@ -4162,6 +4402,7 @@ class _CenterScoreNode extends StatelessWidget {
   final int visualSlot;
   final bool compact;
   final bool isHuman;
+  final bool isBlindHidden;
   final bool isHighlighted;
   final bool showHpBadge;
   final bool isPointsLeader;
@@ -4198,9 +4439,9 @@ class _CenterScoreNode extends StatelessWidget {
     final seatDelta = gameState.playbackEffectApplied
         ? activeEvent?.deltaForPlayer(player.id)
         : null;
-    final scoreBadge = seatDelta?.resolvedScoreBadge;
+    final scoreBadge = isBlindHidden ? null : seatDelta?.resolvedScoreBadge;
     final limitBadge = seatDelta?.resolvedLimitBadge;
-    final extraBadge = seatDelta?.resolvedExtraBadge;
+    final extraBadge = isBlindHidden ? null : seatDelta?.resolvedExtraBadge;
 
     final limit =
         snap?.pointLimit ??
@@ -4208,11 +4449,15 @@ class _CenterScoreNode extends StatelessWidget {
     final busted = snap?.busted ?? player.busted;
 
     // During sequential playback or settlingEffects, show step-by-step live numbers!
+    final spadeBonus = ScoreCalculator.spadeBonusForModifier(
+      gameState.activeRoundModifier,
+    );
     final liveScore = ScoreCalculator.evaluate(
       hand: player.hand,
       pointLimit: limit,
       pointAdjustment: player.roundPointAdjustment,
       sevenTransgressionCount: player.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     );
     final displayedPoints = snap != null
         ? snap.currentPoints
@@ -4223,13 +4468,15 @@ class _CenterScoreNode extends StatelessWidget {
 
     final targetRatio = busted
         ? 1.0
-        : (displayedPoints / limit).clamp(0.0, 1.0);
+        : (isBlindHidden ? 0.0 : (displayedPoints / limit).clamp(0.0, 1.0));
 
     final fillColor = busted
         ? EndfieldColors.magenta
         : (isHuman ? EndfieldColors.yellow : EndfieldColors.cyan);
     final filledTextColor = busted ? Colors.white : EndfieldColors.ink;
-    final labelText = busted ? '爆' : '$displayedPoints';
+    final labelText = busted
+        ? '爆'
+        : (isBlindHidden ? '??' : '$displayedPoints');
 
     final boxW = (compact ? 34.0 : 40.0) * s;
     final boxH = (compact ? 26.0 : 32.0) * s;
@@ -4466,7 +4713,8 @@ class _CenterScoreNode extends StatelessWidget {
             // - Left/Right seats: keep +N tucked at the right edge of the score box, and pop
             //   额外+N centered above the score box (10-11 / 1-2 o'clock clear space) to avoid
             //   top seat's 点数上限, the center needle pod, and the right hand zone.
-            if ((extra > 0 && !busted) ||
+            if ((isBlindHidden && !busted) ||
+                (!isBlindHidden && extra > 0 && !busted) ||
                 (isTopOrBottom && extraBadge != null && activeEvent != null))
               Positioned(
                 left: boxW - 2 * s,
@@ -4474,7 +4722,31 @@ class _CenterScoreNode extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (extra > 0 && !busted)
+                    if (isBlindHidden && !busted)
+                      Container(
+                        key: ValueKey('dial_blind_extra_${player.id}'),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 3.0 * s,
+                          vertical: 1 * s,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xEB181C21),
+                          border: Border.all(
+                            color: EndfieldColors.dialRule,
+                            width: 0.9,
+                          ),
+                        ),
+                        child: Text(
+                          '+??',
+                          style: TextStyle(
+                            fontSize: 8.5 * s,
+                            fontWeight: FontWeight.w900,
+                            color: EndfieldColors.dialMuted,
+                            height: 1.05,
+                          ),
+                        ),
+                      )
+                    else if (extra > 0 && !busted)
                       Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: 3.5 * s,
@@ -4502,7 +4774,9 @@ class _CenterScoreNode extends StatelessWidget {
                     if (isTopOrBottom &&
                         extraBadge != null &&
                         activeEvent != null) ...[
-                      if (extra > 0 && !busted) SizedBox(width: 2.5 * s),
+                      if ((isBlindHidden && !busted) ||
+                          (!isBlindHidden && extra > 0 && !busted))
+                        SizedBox(width: 2.5 * s),
                       _DialDeltaBadge(
                         key: ValueKey('${activeEvent.id}_ex_${player.id}'),
                         text: '额外$extraBadge',
@@ -4755,6 +5029,52 @@ class _RetrospectDiscardRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RetrospectDiscardRingPainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+class _BlindEmberFlashPainter extends CustomPainter {
+  const _BlindEmberFlashPainter({
+    required this.progress,
+    required this.intensity,
+    required this.color,
+  });
+
+  final double progress;
+  final double intensity;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final p = progress.clamp(0.0, 1.0);
+    final env = (math.sin(p * math.pi) * intensity).clamp(0.0, 1.0);
+    if (env <= 0.01) return;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(3.0)),
+      Paint()
+        ..shader = RadialGradient(
+          center: Alignment.center,
+          radius: 0.9,
+          colors: [
+            const Color(0xFFFFD166).withValues(alpha: 0.24 * env),
+            color.withValues(alpha: 0.56 * env),
+          ],
+        ).createShader(rect),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.deflate(1.0), const Radius.circular(3.0)),
+      Paint()
+        ..color = const Color(0xFFFFE066).withValues(alpha: 0.85 * env)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BlindEmberFlashPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.intensity != intensity ||
+      oldDelegate.color != color;
 }
 
 class HumanBlessingStrip extends StatelessWidget {

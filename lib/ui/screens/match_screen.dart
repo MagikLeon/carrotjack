@@ -8,9 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../audio/sound_service.dart';
 import '../../config/app_info.dart';
 import '../../engine/catalog/blessing_catalog.dart';
+import '../../engine/catalog/round_modifier_catalog.dart';
 import '../../engine/models/blessing_model.dart';
+import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
+import '../../engine/models/round_modifier_model.dart';
 import '../../engine/models/shop_model.dart';
 import '../../engine/models/trigger_event.dart';
 import '../../engine/rules/match_log_exporter.dart';
@@ -181,7 +184,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       pointLimit: human.pointLimit(state.config.defaultPointLimit),
       pointAdjustment: human.roundPointAdjustment,
       sevenTransgressionCount: human.sevenTransgressionCount,
+      spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+        state.activeRoundModifier,
+      ),
     );
+    final activeModifierDef = state.activeRoundModifier != null
+        ? RoundModifierCatalog.byId(state.activeRoundModifier!)
+        : null;
 
     final phaseStatusText = switch (state.activePlaybackEvent?.timing) {
       TriggerTiming.roundStart => '轮次祝福触发中...',
@@ -421,7 +430,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                     CarrotPointIcon(size: 11 * uiScale),
                                     SizedBox(width: 3 * uiScale),
                                     Text(
-                                      '积分 +4/+2/+1/0',
+                                      constraints.maxWidth < 860
+                                          ? '积分'
+                                          : '积分 +4/+2/+1/0',
                                       style: TextStyle(
                                         fontSize: 10 * uiScale,
                                         fontWeight: FontWeight.w900,
@@ -435,6 +446,52 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             Expanded(
                               child: Row(
                                 children: [
+                                  if (activeModifierDef != null) ...[
+                                    GestureDetector(
+                                      key: const ValueKey(
+                                        'top_bar_round_modifier_badge',
+                                      ),
+                                      onTap: () =>
+                                          _showRoundModifierDetailDialog(
+                                            context,
+                                            activeModifierDef,
+                                          ),
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 5.5 * uiScale,
+                                          vertical: 2.5 * uiScale,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          border: Border.all(
+                                            color: EndfieldColors.cyanInk,
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            ModifierIconWidget(
+                                              id: activeModifierDef.id,
+                                              size: 13 * uiScale,
+                                              accentColor:
+                                                  EndfieldColors.cyanInk,
+                                            ),
+                                            SizedBox(width: 3.5 * uiScale),
+                                            Text(
+                                              activeModifierDef.name,
+                                              style: TextStyle(
+                                                fontSize: 10 * uiScale,
+                                                fontWeight: FontWeight.w900,
+                                                color: EndfieldColors.cyanInk,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    SizedBox(width: 5 * uiScale),
+                                  ],
                                   Flexible(
                                     child: Container(
                                       padding: EdgeInsets.symmetric(
@@ -627,6 +684,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                             config: state.config,
                                             animationSpeed: animationSpeed,
                                             scale: uiScale,
+                                            mutatorId: activeModifierDef?.id,
+                                            mutatorBadge:
+                                                activeModifierDef != null
+                                                ? '异变 · ${activeModifierDef.name}'
+                                                : null,
+                                            mutatorNote:
+                                                activeModifierDef?.shortSummary,
                                             pinnedProgress: widget
                                                 .pinnedRoundStartBannerProgress,
                                             onTapDismiss: () {
@@ -903,6 +967,193 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       barrierColor: const Color(0xC410181F),
       builder: (_) =>
           _BattleLogDialog(state: state, localPlayerId: localPlayerId),
+    );
+  }
+
+  void _showRoundModifierDetailDialog(
+    BuildContext context,
+    RoundModifierDef def,
+  ) {
+    showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xC410181F),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: EndfieldColors.bgPanelLight,
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x4A050812),
+                  blurRadius: 40,
+                  offset: Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: EndfieldColors.dialDark,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    children: [
+                      const YhDiagonalStripes(
+                        width: 18,
+                        height: 9,
+                        color: EndfieldColors.cyan,
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          '牌局异变 // ROUND MODIFIER',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.of(ctx).pop(),
+                        child: const Icon(
+                          Icons.close,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          ModifierIconWidget(
+                            id: def.id,
+                            size: 46,
+                            accentColor: EndfieldColors.cyanInk,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        def.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w900,
+                                          color: EndfieldColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    const ReverieBadge(),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1.5,
+                                      ),
+                                      color: EndfieldColors.yellow,
+                                      child: const Text(
+                                        '本轮生效中',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: EndfieldColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    if (def.conditionTag != null &&
+                                        def.conditionTag!.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: EndfieldColors.bgSubtle,
+                                          border: Border.all(
+                                            color: EndfieldColors.borderBright,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          def.conditionTag!,
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: EndfieldColors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(
+                            color: EndfieldColors.borderBright,
+                          ),
+                        ),
+                        child: Text(
+                          def.description,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: EndfieldColors.textBody,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          EndfieldButton(
+                            label: '知道了',
+                            compact: true,
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1658,6 +1909,7 @@ class _ShopPurchaseAnim {
     required this.prevPlayerGold,
     required this.prevNormalFull,
     required this.prevFreeAllPackActive,
+    this.prevChangePackPriceOverride,
   });
 
   final AnimationController controller;
@@ -1666,6 +1918,7 @@ class _ShopPurchaseAnim {
   final int prevPlayerGold;
   final bool prevNormalFull;
   final bool prevFreeAllPackActive;
+  final int? prevChangePackPriceOverride;
 }
 
 class _WitchShopOverlay extends StatefulWidget {
@@ -1706,6 +1959,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
   int _refreshPrevPlayerGold = 0;
   bool _refreshPrevNormalFull = false;
   bool _refreshPrevFreeAllPackActive = false;
+  int? _refreshPrevChangePackPriceOverride;
   List<int> _refreshAnimatedOrder = const [];
 
   final Map<int, _ShopPurchaseAnim> _purchaseAnims = <int, _ShopPurchaseAnim>{};
@@ -1787,6 +2041,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       _refreshPrevPlayerGold = oldWidget.human.gold;
       _refreshPrevNormalFull = oldNormalFull;
       _refreshPrevFreeAllPackActive = oldFreeAllPackActive;
+      _refreshPrevChangePackPriceOverride = oldShop.changePackPriceOverride;
       _refreshAnimatedOrder = animated;
       if (animated.isNotEmpty) {
         _refreshController.forward(from: 0.0);
@@ -1805,6 +2060,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
           prevPlayerGold: oldWidget.human.gold,
           prevNormalFull: oldNormalFull,
           prevFreeAllPackActive: oldFreeAllPackActive,
+          prevChangePackPriceOverride: oldShop.changePackPriceOverride,
         );
       }
     }
@@ -1817,6 +2073,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required int prevPlayerGold,
     required bool prevNormalFull,
     required bool prevFreeAllPackActive,
+    int? prevChangePackPriceOverride,
   }) {
     _purchaseAnims.remove(slotIndex)?.controller.dispose();
     final ctrl = AnimationController(
@@ -1832,6 +2089,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       prevPlayerGold: prevPlayerGold,
       prevNormalFull: prevNormalFull,
       prevFreeAllPackActive: prevFreeAllPackActive,
+      prevChangePackPriceOverride: prevChangePackPriceOverride,
     );
     _purchaseAnims[slotIndex] = anim;
     ctrl.addStatusListener((status) {
@@ -1875,6 +2133,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required int playerGold,
     required bool normalFull,
     required bool freeAllPackActive,
+    required int? changePackPriceOverride,
     required bool shopReady,
     required bool interactive,
     required double s,
@@ -1919,6 +2178,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       slot: slot,
       playerGold: playerGold,
       freeAllPackActive: freeAllPackActive,
+      changePackPriceOverride: changePackPriceOverride,
+      standardChangePackPrice: widget.state.config.changePackPrice,
       scale: s,
       onBuy: interactive
           ? () {
@@ -1944,6 +2205,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required int playerGold,
     required bool normalFull,
     required bool freeAllPackActive,
+    required int? changePackPriceOverride,
     required bool shopReady,
     required bool interactive,
     required double s,
@@ -1958,6 +2220,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       playerGold: playerGold,
       normalFull: normalFull,
       freeAllPackActive: freeAllPackActive,
+      changePackPriceOverride: changePackPriceOverride,
       shopReady: shopReady,
       interactive: interactive && !slot.purchased,
       s: s,
@@ -2015,6 +2278,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   playerGold: _refreshPrevPlayerGold,
                   normalFull: _refreshPrevNormalFull,
                   freeAllPackActive: _refreshPrevFreeAllPackActive,
+                  changePackPriceOverride: _refreshPrevChangePackPriceOverride,
                   shopReady: shop.ready,
                   interactive: false,
                   s: s,
@@ -2028,6 +2292,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   playerGold: widget.human.gold,
                   normalFull: normalFull,
                   freeAllPackActive: freeAllPackActive,
+                  changePackPriceOverride: shop.changePackPriceOverride,
                   shopReady: shop.ready,
                   interactive: localT >= 0.85,
                   s: s,
@@ -2076,6 +2341,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         playerGold: purchaseAnim.prevPlayerGold,
         normalFull: purchaseAnim.prevNormalFull,
         freeAllPackActive: purchaseAnim.prevFreeAllPackActive,
+        changePackPriceOverride: purchaseAnim.prevChangePackPriceOverride,
         shopReady: true,
         interactive: false,
         s: s,
@@ -2089,6 +2355,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         playerGold: widget.human.gold,
         normalFull: normalFull,
         freeAllPackActive: freeAllPackActive,
+        changePackPriceOverride: shop.changePackPriceOverride,
         shopReady: true,
         interactive: false,
         s: s,
@@ -2167,6 +2434,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       playerGold: widget.human.gold,
       normalFull: normalFull,
       freeAllPackActive: freeAllPackActive,
+      changePackPriceOverride: shop.changePackPriceOverride,
       shopReady: shop.ready,
       interactive: true,
       s: s,
@@ -2184,7 +2452,13 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     final shop = human.shopState;
     if (shop == null) return const SizedBox.shrink();
 
-    final refreshCost = state.config.refreshCostForCount(shop.refreshesDone);
+    final freeRefreshes = shop.freeRefreshesRemaining;
+    final hasFreeRefresh = freeRefreshes > 0;
+    final isNightMarketShop =
+        hasFreeRefresh || shop.changePackPriceOverride != null;
+    final refreshCost = hasFreeRefresh
+        ? 0
+        : state.config.refreshCostForCount(shop.refreshesDone);
     final normalBlessings = human.blessings
         .where((b) => !BlessingCatalog.byId(b.id).isSlotlessExtra)
         .toList(growable: false);
@@ -2247,18 +2521,56 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                               color: Colors.white,
                             ),
                           ),
+                          if (isNightMarketShop) ...[
+                            SizedBox(width: 8 * s),
+                            Container(
+                              key: const ValueKey('shop_night_market_badge'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 6 * s,
+                                vertical: 2 * s,
+                              ),
+                              decoration: BoxDecoration(
+                                color: EndfieldColors.cyanInk,
+                                border: Border.all(
+                                  color: EndfieldColors.cyan,
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ModifierIconWidget(
+                                    id: RoundModifierId.nightMarket,
+                                    size: 13 * s,
+                                    accentColor: EndfieldColors.cyan,
+                                  ),
+                                  SizedBox(width: 4 * s),
+                                  Text(
+                                    '狂欢夜市 · 变化包${shop.changePackPriceOverride ?? 1}金',
+                                    style: TextStyle(
+                                      fontSize: 9.5 * s,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (shop.blessingDiscountActive) ...[
-                            SizedBox(width: 10 * s),
+                            SizedBox(width: (isNightMarketShop ? 6 : 10) * s),
                             Container(
                               padding: EdgeInsets.symmetric(
-                                horizontal: 7 * s,
+                                horizontal: (isNightMarketShop ? 6 : 7) * s,
                                 vertical: 2 * s,
                               ),
                               color: EndfieldColors.yellow,
                               child: Text(
-                                '首购折扣生效：全部祝福特价（买 1 个后恢复原价）',
+                                isNightMarketShop
+                                    ? '祝福首购特价'
+                                    : '首购折扣生效：全部祝福特价（买 1 个后恢复原价）',
                                 style: TextStyle(
-                                  fontSize: 10 * s,
+                                  fontSize: (isNightMarketShop ? 9.5 : 10) * s,
                                   fontWeight: FontWeight.w900,
                                   color: EndfieldColors.ink,
                                 ),
@@ -2339,10 +2651,14 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   ],
                   SizedBox(width: 8 * s),
                   EndfieldButton(
-                    label: refreshCost == 0 ? '刷新（免费）' : '刷新（$refreshCost金）',
+                    label: hasFreeRefresh
+                        ? '刷新（免费×$freeRefreshes）'
+                        : (refreshCost == 0 ? '刷新（免费）' : '刷新（$refreshCost金）'),
                     icon: Icons.refresh,
                     compact: true,
-                    backgroundColor: Colors.white,
+                    backgroundColor: hasFreeRefresh
+                        ? EndfieldColors.cyan
+                        : Colors.white,
                     foregroundColor: EndfieldColors.ink,
                     onPressed:
                         !shop.ready &&
@@ -3519,6 +3835,8 @@ class _PackShopCard extends StatelessWidget {
     required this.onBuy,
     required this.onToggleLock,
     this.freeAllPackActive = false,
+    this.changePackPriceOverride,
+    this.standardChangePackPrice = 2,
     this.scale = 1.0,
   });
 
@@ -3527,6 +3845,8 @@ class _PackShopCard extends StatelessWidget {
   final VoidCallback onBuy;
   final VoidCallback onToggleLock;
   final bool freeAllPackActive;
+  final int? changePackPriceOverride;
+  final int standardChangePackPrice;
   final double scale;
 
   @override
@@ -3534,12 +3854,16 @@ class _PackShopCard extends StatelessWidget {
     final s = scale;
     final isChange = slot.kind == ShopItemKind.changePack;
     final isFreeAll = !isChange && freeAllPackActive && !slot.purchased;
-    final price = slot.effectivePrice(
-      blessingDiscountActive: false,
-      normalDiscount: 0,
-      extraDiscount: 0,
-      freeCardPackActive: freeAllPackActive,
-    );
+    final isNightMarketChange =
+        isChange && changePackPriceOverride != null && !slot.purchased;
+    final price = isChange && changePackPriceOverride != null
+        ? changePackPriceOverride!
+        : slot.effectivePrice(
+            blessingDiscountActive: false,
+            normalDiscount: 0,
+            extraDiscount: 0,
+            freeCardPackActive: freeAllPackActive,
+          );
     final canAfford = playerGold >= price;
     final buyable = !slot.purchased && canAfford;
     final isLocked = slot.locked && !slot.purchased;
@@ -3722,16 +4046,49 @@ class _PackShopCard extends StatelessWidget {
                           ],
                         ),
                       )
-                    : Text(
-                        slot.purchased ? '---' : '$price 金块 · 开启',
-                        style: TextStyle(
-                          fontSize: 11 * s,
-                          fontWeight: FontWeight.w900,
-                          color: slot.purchased
-                              ? EndfieldColors.textMuted
-                              : (buyable ? bandColor : EndfieldColors.magenta),
-                        ),
-                      ),
+                    : (isNightMarketChange && price < standardChangePackPrice
+                          ? FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '$standardChangePackPrice',
+                                    style: TextStyle(
+                                      fontSize: 9.5 * s,
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.lineThrough,
+                                      decorationColor: EndfieldColors.dialMuted,
+                                      color: EndfieldColors.dialMuted,
+                                    ),
+                                  ),
+                                  SizedBox(width: 4 * s),
+                                  Text(
+                                    '$price 金块 · 夜市特价',
+                                    style: TextStyle(
+                                      fontSize: 10.5 * s,
+                                      fontWeight: FontWeight.w900,
+                                      color: buyable
+                                          ? EndfieldColors.yellow
+                                          : EndfieldColors.magenta,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Text(
+                              slot.purchased ? '---' : '$price 金块 · 开启',
+                              style: TextStyle(
+                                fontSize: 11 * s,
+                                fontWeight: FontWeight.w900,
+                                color: slot.purchased
+                                    ? EndfieldColors.textMuted
+                                    : (buyable
+                                          ? bandColor
+                                          : EndfieldColors.magenta),
+                              ),
+                            )),
               ),
             ),
           ),
@@ -3853,13 +4210,20 @@ class _TriggerPlaybackCard extends StatelessWidget {
       TriggerTiming.bust => EndfieldColors.magenta,
       TriggerTiming.bustPrevention => EndfieldColors.yellow,
       _ =>
-        event.enchantment != null ? EndfieldColors.cyan : EndfieldColors.yellow,
+        event.enchantment == CardEnchantment.ember
+            ? EndfieldColors.enchantmentColor(CardEnchantment.ember)
+            : (event.modifierId != null || event.enchantment != null
+                  ? EndfieldColors.cyan
+                  : EndfieldColors.yellow),
     };
 
     final headerIcon = switch (event.timing) {
       TriggerTiming.bust => Icons.warning_amber_rounded,
       TriggerTiming.bustPrevention => Icons.shield,
-      _ => event.enchantment != null ? Icons.auto_fix_high : Icons.auto_awesome,
+      _ =>
+        event.enchantment != null
+            ? Icons.auto_fix_high
+            : (event.modifierId != null ? Icons.bolt : Icons.auto_awesome),
     };
 
     return Column(
@@ -3891,6 +4255,12 @@ class _TriggerPlaybackCard extends StatelessWidget {
                   enchantment: event.enchantment!,
                   width: 20 * s,
                   height: 26 * s,
+                )
+              else if (event.modifierId != null)
+                ModifierIconWidget(
+                  id: event.modifierId!,
+                  size: 26 * s,
+                  accentColor: accentColor,
                 )
               else
                 Container(

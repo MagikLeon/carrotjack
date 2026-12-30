@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/config/game_balance_config.dart';
+import '../../engine/models/round_modifier_model.dart';
 import '../../state/animation_timings.dart';
 import '../theme/endfield_theme.dart';
 import 'wushu_icon.dart';
@@ -22,6 +23,7 @@ class RoundStartBanner extends StatefulWidget {
     required this.config,
     this.animationSpeed = AnimationSpeed.normal,
     this.scale = 1.0,
+    this.mutatorId,
     this.mutatorBadge,
     this.mutatorNote,
     this.pinnedProgress,
@@ -34,10 +36,13 @@ class RoundStartBanner extends StatefulWidget {
   final AnimationSpeed animationSpeed;
   final double scale;
 
-  /// Optional reserved badge slot for future roguelike round mutators.
+  /// Optional active round modifier ID for rendering its dedicated icon.
+  final RoundModifierId? mutatorId;
+
+  /// Optional badge slot for active round mutators (e.g. `异变 · 火种空投`).
   final String? mutatorBadge;
 
-  /// Optional reserved subtitle note slot for future roguelike round mutators.
+  /// Optional subtitle note slot for active round mutators.
   final String? mutatorNote;
 
   /// Optional frozen animation progress (`0.0..1.0`) for deterministic tests
@@ -150,6 +155,7 @@ class _RoundStartBannerState extends State<RoundStartBanner>
     }
 
     final hasMutator =
+        widget.mutatorId != null ||
         (widget.mutatorBadge != null && widget.mutatorBadge!.isNotEmpty) ||
         (widget.mutatorNote != null && widget.mutatorNote!.isNotEmpty);
 
@@ -411,62 +417,111 @@ class _RoundStartBannerState extends State<RoundStartBanner>
                                     ],
                                   ),
 
-                                  // Reserved optional slot for future roguelike round mutators
+                                  // Active round modifier ("牌局异变") badge & summary strip
                                   if (hasMutator) ...[
-                                    SizedBox(height: 5 * s),
+                                    SizedBox(height: 5.5 * s),
                                     Container(
+                                      key: const ValueKey(
+                                        'round_start_banner_mutator',
+                                      ),
+                                      width: double.infinity,
                                       padding: EdgeInsets.symmetric(
-                                        horizontal: 7 * s,
-                                        vertical: 2.5 * s,
+                                        horizontal: 7.5 * s,
+                                        vertical: 4.5 * s,
                                       ),
                                       decoration: BoxDecoration(
                                         color: isFinalDouble
                                             ? EndfieldColors.ink.withValues(
-                                                alpha: 0.12,
+                                                alpha: 0.10,
                                               )
                                             : EndfieldColors.bgSubtle,
                                         border: Border.all(
                                           color: isFinalDouble
                                               ? EndfieldColors.ink
                                               : EndfieldColors.cyanInk,
-                                          width: 0.9,
+                                          width: 1.0,
                                         ),
                                       ),
                                       child: Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
                                         children: [
-                                          if (widget.mutatorBadge != null &&
-                                              widget
-                                                  .mutatorBadge!
-                                                  .isNotEmpty) ...[
-                                            Text(
-                                              widget.mutatorBadge!,
-                                              style: TextStyle(
-                                                fontSize: 9.0 * s,
-                                                fontWeight: FontWeight.w900,
-                                                color: isFinalDouble
-                                                    ? EndfieldColors.ink
-                                                    : EndfieldColors.cyanInk,
-                                              ),
+                                          if (widget.mutatorId != null) ...[
+                                            ModifierIconWidget(
+                                              id: widget.mutatorId!,
+                                              size: 22 * s,
+                                              accentColor: isFinalDouble
+                                                  ? EndfieldColors.ink
+                                                  : EndfieldColors.cyanInk,
                                             ),
-                                            if (widget.mutatorNote != null &&
-                                                widget.mutatorNote!.isNotEmpty)
-                                              SizedBox(width: 5 * s),
+                                            SizedBox(width: 7 * s),
                                           ],
-                                          if (widget.mutatorNote != null &&
-                                              widget.mutatorNote!.isNotEmpty)
-                                            Flexible(
-                                              child: Text(
-                                                widget.mutatorNote!,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 9.0 * s,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: EndfieldColors.ink,
-                                                ),
-                                              ),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (widget.mutatorBadge !=
+                                                        null &&
+                                                    widget
+                                                        .mutatorBadge!
+                                                        .isNotEmpty)
+                                                  Container(
+                                                    padding:
+                                                        EdgeInsets.symmetric(
+                                                          horizontal: 4.5 * s,
+                                                          vertical: 1.0 * s,
+                                                        ),
+                                                    color: isFinalDouble
+                                                        ? EndfieldColors.ink
+                                                        : EndfieldColors
+                                                              .cyanInk,
+                                                    child: Text(
+                                                      widget.mutatorBadge!,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 8.5 * s,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: isFinalDouble
+                                                            ? EndfieldColors
+                                                                  .yellow
+                                                            : Colors.white,
+                                                        height: 1.08,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                if (widget.mutatorNote !=
+                                                        null &&
+                                                    widget
+                                                        .mutatorNote!
+                                                        .isNotEmpty) ...[
+                                                  if (widget.mutatorBadge !=
+                                                          null &&
+                                                      widget
+                                                          .mutatorBadge!
+                                                          .isNotEmpty)
+                                                    SizedBox(height: 2.5 * s),
+                                                  Text(
+                                                    widget.mutatorNote!,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 8.8 * s,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: EndfieldColors.ink,
+                                                      height: 1.22,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
+                                          ),
                                         ],
                                       ),
                                     ),

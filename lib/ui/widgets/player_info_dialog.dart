@@ -66,15 +66,20 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
     final p = widget.player;
     final state = widget.gameState;
     final limit = p.pointLimit(state.config.defaultPointLimit);
+    final spadeBonus = ScoreCalculator.spadeBonusForModifier(
+      state.activeRoundModifier,
+    );
     final score = ScoreCalculator.evaluate(
       hand: p.hand,
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
       sevenTransgressionCount: p.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     );
     final isLocalSelf = widget.localPlayerId != null
         ? p.id == widget.localPlayerId
         : p.seatType == SeatType.human;
+    final isBlindOpponent = state.isBlindBoxActive && !isLocalSelf;
     final isHumanSeat = p.seatType == SeatType.human;
     final isStarter = state.startingPlayerIndex == p.seatIndex;
     final isPointsFormat = state.config.isPointsFormat;
@@ -350,10 +355,14 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                     label: '当前点数',
                                     value: p.busted
                                         ? '爆牌'
-                                        : '${score.currentPoints}',
+                                        : (isBlindOpponent
+                                              ? '??'
+                                              : '${score.currentPoints}'),
                                     valueColor: p.busted
                                         ? EndfieldColors.magenta
-                                        : EndfieldColors.ink,
+                                        : (isBlindOpponent
+                                              ? EndfieldColors.textSecondary
+                                              : EndfieldColors.ink),
                                     subValue: '/ $limit 上限',
                                   ),
                                 ),
@@ -361,13 +370,19 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                 Expanded(
                                   child: _sidebarMetric(
                                     label: '额外点数',
-                                    value: p.totalExtraPoints > 0
-                                        ? '+${p.totalExtraPoints}'
-                                        : '0',
-                                    valueColor: p.totalExtraPoints > 0
-                                        ? EndfieldColors.emerald
-                                        : EndfieldColors.textMuted,
-                                    subValue: '不计入爆牌',
+                                    value: isBlindOpponent
+                                        ? '??'
+                                        : (p.totalExtraPoints > 0
+                                              ? '+${p.totalExtraPoints}'
+                                              : '0'),
+                                    valueColor: isBlindOpponent
+                                        ? EndfieldColors.textMuted
+                                        : (p.totalExtraPoints > 0
+                                              ? EndfieldColors.emerald
+                                              : EndfieldColors.textMuted),
+                                    subValue: isBlindOpponent
+                                        ? '盲盒隐藏'
+                                        : '不计入爆牌',
                                   ),
                                 ),
                               ],
@@ -427,7 +442,11 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                   label: '牌库',
                                 ),
                                 const Spacer(),
-                                _buildRightCounter(p, state),
+                                _buildRightCounter(
+                                  p,
+                                  state,
+                                  isBlindOpponent: isBlindOpponent,
+                                ),
                               ],
                             ),
                             const Divider(height: 12),
@@ -440,12 +459,16 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
                                   maxNormal: state.config.maxNormalBlessings,
                                   isLocalSelf: isLocalSelf,
                                 ),
-                                PlayerInfoTab.hand => _HandTabView(player: p),
+                                PlayerInfoTab.hand => _HandTabView(
+                                  player: p,
+                                  hideFaces: isBlindOpponent,
+                                ),
                                 PlayerInfoTab.deck => _DeckTabView(
                                   player: p,
                                   isShopOrSettlement:
                                       state.phase == GamePhase.shop ||
                                       state.phase == GamePhase.matchOver,
+                                  hideRoundTracking: isBlindOpponent,
                                 ),
                               },
                             ),
@@ -563,7 +586,11 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
     );
   }
 
-  Widget _buildRightCounter(PlayerState p, GameState state) {
+  Widget _buildRightCounter(
+    PlayerState p,
+    GameState state, {
+    required bool isBlindOpponent,
+  }) {
     switch (_tab) {
       case PlayerInfoTab.blessings:
         final normalCount = p.blessings
@@ -597,14 +624,14 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
       case PlayerInfoTab.deck:
         final inShop =
             state.phase == GamePhase.shop || state.phase == GamePhase.matchOver;
-        final allCount = inShop
+        final allCount = (inShop || isBlindOpponent)
             ? p.permanentDeck.length
             : _collectRoundDeckCards(p).length;
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           color: EndfieldColors.dialDark,
           child: Text(
-            inShop
+            (inShop || isBlindOpponent)
                 ? '总计 $allCount 张'
                 : '总计 $allCount  ·  未抽 ${p.drawPile.length}',
             style: const TextStyle(
@@ -895,8 +922,9 @@ class _BlessingsTabView extends StatelessWidget {
 // TAB 2: 手牌 (Current Round Hand + Enchantment details)
 // ============================================================================
 class _HandTabView extends StatelessWidget {
-  const _HandTabView({required this.player});
+  const _HandTabView({required this.player, this.hideFaces = false});
   final PlayerState player;
+  final bool hideFaces;
 
   @override
   Widget build(BuildContext context) {
@@ -909,9 +937,9 @@ class _HandTabView extends StatelessWidget {
       );
     }
 
-    final enchantedCards = player.hand
-        .where((c) => c.enchantment != null)
-        .toList();
+    final enchantedCards = hideFaces
+        ? const <PlayingCard>[]
+        : player.hand.where((c) => c.enchantment != null).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -923,13 +951,41 @@ class _HandTabView extends StatelessWidget {
               for (final c in player.hand)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: PlayingCardWidget(card: c, width: 66, height: 92),
+                  child: PlayingCardWidget(
+                    card: c,
+                    faceUp: !hideFaces && !c.isBlindHidden,
+                    backEnchantment: hideFaces
+                        ? (c.enchantment == CardEnchantment.ember
+                              ? null
+                              : c.enchantment)
+                        : null,
+                    width: 66,
+                    height: 92,
+                  ),
                 ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (enchantedCards.isNotEmpty) ...[
+        if (hideFaces)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: const Border(
+                left: BorderSide(color: EndfieldColors.cyanInk, width: 3),
+              ),
+            ),
+            child: const Text(
+              '盲盒牌桌生效中：对手手牌与点数在结算前保持暗置，进入结算阶段后统一翻开。',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: EndfieldColors.textBody,
+              ),
+            ),
+          )
+        else if (enchantedCards.isNotEmpty) ...[
           const Text(
             '当前手牌附术说明',
             style: TextStyle(
@@ -946,6 +1002,9 @@ class _HandTabView extends StatelessWidget {
               itemBuilder: (_, idx) {
                 final c = enchantedCards[idx];
                 final ench = c.enchantment!;
+                final enchTitle = c.isEmber
+                    ? '${ench.label} ${c.resolvedEmberTier}阶'
+                    : ench.label;
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -953,7 +1012,7 @@ class _HandTabView extends StatelessWidget {
                   ),
                   color: Colors.white,
                   child: Text(
-                    '${c.suit.symbol}${c.displayLabel} · 附术【${ench.label}】：${ench.description}',
+                    '${c.suit.symbol}${c.displayLabel} · 附术【$enchTitle】：${ench.description}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: EndfieldColors.textBody,
@@ -973,10 +1032,15 @@ class _HandTabView extends StatelessWidget {
 // TAB 3: 牌库 (Unified Suit-Grouped Deck with Drawn/Discarded Status Overlays)
 // ============================================================================
 class _DeckTabView extends StatelessWidget {
-  const _DeckTabView({required this.player, required this.isShopOrSettlement});
+  const _DeckTabView({
+    required this.player,
+    required this.isShopOrSettlement,
+    this.hideRoundTracking = false,
+  });
 
   final PlayerState player;
   final bool isShopOrSettlement;
+  final bool hideRoundTracking;
 
   static const List<CardSuit> _suitOrder = [
     CardSuit.spade,
@@ -987,11 +1051,15 @@ class _DeckTabView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allCards = isShopOrSettlement
+    final allCards = (isShopOrSettlement || hideRoundTracking)
         ? player.permanentDeck
         : _collectRoundDeckCards(player);
-    final handIds = player.hand.map((c) => c.id).toSet();
-    final discardedIds = player.discardedThisRound.map((c) => c.id).toSet();
+    final handIds = hideRoundTracking
+        ? const <String>{}
+        : player.hand.map((c) => c.id).toSet();
+    final discardedIds = hideRoundTracking
+        ? const <String>{}
+        : player.discardedThisRound.map((c) => c.id).toSet();
 
     return Column(
       children: [
@@ -1064,9 +1132,11 @@ class _DeckTabView extends StatelessWidget {
                                 final c = suitCards[cIdx];
                                 final isDrawn =
                                     !isShopOrSettlement &&
+                                    !hideRoundTracking &&
                                     handIds.contains(c.id);
                                 final isDiscarded =
                                     !isShopOrSettlement &&
+                                    !hideRoundTracking &&
                                     discardedIds.contains(c.id);
 
                                 return _DeckCardTile(
@@ -1085,15 +1155,32 @@ class _DeckTabView extends StatelessWidget {
           ),
         ),
 
-        // Bottom-right Legend (mirrors Fig 2: 本轮已抽出 / 本轮已弃置)
+        // Bottom-right Legend (hidden under Blind Box opponent inspection)
         const SizedBox(height: 6),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            _legendItem(Icons.back_hand, '本轮已抽出'),
-            const SizedBox(width: 14),
-            _legendItem(Icons.delete_outline, '本轮已弃置'),
-          ],
+          children: hideRoundTracking
+              ? const [
+                  Icon(
+                    Icons.visibility_off_outlined,
+                    size: 12,
+                    color: EndfieldColors.cyanInk,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    '盲盒牌桌：已隐藏本轮已抽/已弃状态（牌库与火种阶数保持公开）',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: EndfieldColors.cyanInk,
+                    ),
+                  ),
+                ]
+              : [
+                  _legendItem(Icons.back_hand, '本轮已抽出'),
+                  const SizedBox(width: 14),
+                  _legendItem(Icons.delete_outline, '本轮已弃置'),
+                ],
         ),
       ],
     );

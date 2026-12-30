@@ -52,7 +52,7 @@ class PlayingCardWidget extends StatelessWidget {
         child: SizedBox(
           width: width,
           height: height,
-          child: faceUp && card != null
+          child: faceUp && card != null && !card!.isBlindHidden
               ? _CardFace(
                   card: card!,
                   width: width,
@@ -62,7 +62,12 @@ class PlayingCardWidget extends StatelessWidget {
               : _CardBack(
                   width: width,
                   height: height,
-                  enchantment: backEnchantment ?? card?.enchantment,
+                  enchantment:
+                      backEnchantment ??
+                      (card?.isBlindHidden == true &&
+                              card?.enchantment == CardEnchantment.ember
+                          ? null
+                          : card?.enchantment),
                 ),
         ),
       ),
@@ -184,10 +189,21 @@ class _CardFace extends StatelessWidget {
   final double height;
   final bool selected;
 
+  static Color emberTierColor(int tier) {
+    return switch (tier.clamp(1, 3)) {
+      1 => const Color(0xFFD9531E), // Tier 1: warm scorched orange
+      2 => const Color(0xFFC93A16), // Tier 2: blazing orange-red
+      _ => const Color(0xFFA81912), // Tier 3: deep flame crimson
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = width < 52;
     final ench = card.enchantment;
+    final isEmber = ench == CardEnchantment.ember;
+    final emberTier = card.resolvedEmberTier;
+    final emberAccent = isEmber ? emberTierColor(emberTier) : null;
     final isTwoChar = card.displayLabel.length > 1;
     final rankFontSize = (width * (isTwoChar ? 0.29 : 0.34)).clamp(9.0, 32.0);
     final cornerSuitFontSize = (width * 0.28).clamp(8.5, 26.0);
@@ -197,21 +213,33 @@ class _CardFace extends StatelessWidget {
     final suitColor = card.suit.isRed
         ? (ench == CardEnchantment.gold
               ? const Color(0xFFB5324B) // Deep crimson on matte champagne brass
-              : (ench == CardEnchantment.kingdom ||
-                        ench == CardEnchantment.multicolor
-                    ? const Color(0xFFC43D56)
-                    : EndfieldColors.magenta))
+              : (ench == CardEnchantment.ember
+                    ? const Color(
+                        0xFFBC1E3B,
+                      ) // Crisp deep crimson on warm-white ember center
+                    : (ench == CardEnchantment.kingdom ||
+                              ench == CardEnchantment.multicolor
+                          ? const Color(0xFFC43D56)
+                          : EndfieldColors.magenta)))
         : EndfieldColors.ink;
 
     final borderColor = selected
         ? EndfieldColors.ink
-        : (ench != null
-              ? EndfieldColors.enchantmentColor(ench)
-              : EndfieldColors.borderBright);
+        : (isEmber
+              ? emberAccent!
+              : (ench != null
+                    ? EndfieldColors.enchantmentColor(ench)
+                    : EndfieldColors.borderBright));
 
     final isFaceCard = card.rank.isFace;
     final isAceCard = card.rank.isAce;
     final hasSpecialEmblem = isFaceCard || isAceCard;
+    final emberGlyphSize = (width * 0.21).clamp(8.5, 17.5);
+    final emberBadgeBottom =
+        (compact ? 2.5 : 4.0) +
+        emberGlyphSize +
+        (compact ? 1.5 : 2.0) +
+        (width * 0.036).clamp(1.6, 3.0);
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -220,14 +248,23 @@ class _CardFace extends StatelessWidget {
         borderRadius: _CardBack.cardRadius,
         border: Border.all(
           color: borderColor,
-          width: selected ? 2.2 : (ench != null ? 1.4 : 1.0),
+          width: selected
+              ? 2.2
+              : (isEmber
+                    ? (emberTier >= 3 ? 1.7 : 1.5)
+                    : (ench != null ? 1.4 : 1.0)),
         ),
         boxShadow: [
           BoxShadow(
-            color: ench != null
-                ? EndfieldColors.enchantmentColor(ench).withValues(alpha: 0.18)
-                : const Color(0x22152331),
-            blurRadius: ench != null ? 6 : 5,
+            color: isEmber
+                ? emberAccent!.withValues(alpha: 0.16 + emberTier * 0.05)
+                : (ench != null
+                      ? EndfieldColors.enchantmentColor(ench)
+                            .withValues(alpha: 0.18)
+                      : const Color(0x22152331)),
+            blurRadius: isEmber
+                ? (5.0 + emberTier * 1.2)
+                : (ench != null ? 6 : 5),
             offset: const Offset(0, 2),
           ),
         ],
@@ -236,7 +273,10 @@ class _CardFace extends StatelessWidget {
         children: [
           if (ench != null)
             Positioned.fill(
-              child: _EnchantmentAnimatedSurface(enchantment: ench),
+              child: _EnchantmentAnimatedSurface(
+                enchantment: ench,
+                emberTier: emberTier,
+              ),
             ),
 
           // Precision YHMX compass reticle + oversized suit emblem for Ace (王牌)
@@ -292,11 +332,30 @@ class _CardFace extends StatelessWidget {
             ),
           ),
 
-          // Subtle top-right emblem pip on A / J / Q / K so special cards stay recognizable even in tight stacks
+          // Top-right Ember glyph + 1~3 heat tier bars (staggered below 临 if temporary)
+          if (isEmber)
+            Positioned(
+              right: compact ? 2.5 : 4.0,
+              top: card.isTemporary
+                  ? (compact ? 15.0 : 17.5)
+                  : (compact ? 2.5 : 4.0),
+              child: _EmberCornerBadge(
+                tier: emberTier,
+                color: emberAccent!,
+                glyphSize: emberGlyphSize,
+                cardWidth: width,
+                compact: compact,
+              ),
+            ),
+
+          // Subtle top-right emblem pip on A / J / Q / K so special cards stay recognizable even in tight stacks;
+          // shifts cleanly below the Ember corner badge when both are present.
           if (hasSpecialEmblem && !card.isTemporary)
             Positioned(
               right: compact ? 3 : 5,
-              top: compact ? 3 : 5,
+              top: isEmber
+                  ? emberBadgeBottom + (compact ? 2.0 : 3.5)
+                  : (compact ? 3 : 5),
               child: CustomPaint(
                 size: Size.square(compact ? 6.5 : 9.0),
                 painter: _CourtCornerPipPainter(
@@ -1357,12 +1416,67 @@ class _FaceCardRabbitPainter extends CustomPainter {
       oldDelegate.subtleLineColor != subtleLineColor;
 }
 
-/// Demand-driven animated surface for all 4 official-style enchantments.
+/// Top-right Ember glyph + 1~3 heat tier indicator bars.
+class _EmberCornerBadge extends StatelessWidget {
+  const _EmberCornerBadge({
+    required this.tier,
+    required this.color,
+    required this.glyphSize,
+    required this.cardWidth,
+    required this.compact,
+  });
+
+  final int tier;
+  final Color color;
+  final double glyphSize;
+  final double cardWidth;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final clampedTier = tier.clamp(1, 3);
+    final barW = (cardWidth * 0.068).clamp(2.5, 5.8);
+    final barH = (cardWidth * 0.036).clamp(1.6, 3.0);
+    final barGap = compact ? 1.0 : 1.5;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        ChangeGlyphIcon.enchantment(
+          CardEnchantment.ember,
+          size: glyphSize,
+          color: color,
+        ),
+        SizedBox(height: compact ? 1.2 : 2.0),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (int i = 0; i < 3; i++) ...[
+              if (i > 0) SizedBox(width: barGap),
+              Container(
+                width: barW,
+                height: barH,
+                color: i < clampedTier ? color : const Color(0x36171819),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Demand-driven animated surface for all 5 enchantments (4 official + Reverie Ember).
 /// Attaches to the single shared [EnchantmentClockScope] controller so even
 /// 60 enchanted cards on screen share only 1 repeating Ticker.
 class _EnchantmentAnimatedSurface extends StatefulWidget {
-  const _EnchantmentAnimatedSurface({required this.enchantment});
+  const _EnchantmentAnimatedSurface({
+    required this.enchantment,
+    this.emberTier = 1,
+  });
   final CardEnchantment enchantment;
+  final int emberTier;
 
   @override
   State<_EnchantmentAnimatedSurface> createState() =>
@@ -1398,6 +1512,7 @@ class _EnchantmentAnimatedSurfaceState
         painter: _EnchantmentSurfacePainter(
           enchantment: widget.enchantment,
           phase: 0.32,
+          emberTier: widget.emberTier,
         ),
       );
     }
@@ -1409,6 +1524,7 @@ class _EnchantmentAnimatedSurfaceState
           painter: _EnchantmentSurfacePainter(
             enchantment: widget.enchantment,
             phase: clock.value,
+            emberTier: widget.emberTier,
           ),
         );
       },
@@ -1420,10 +1536,12 @@ class _EnchantmentSurfacePainter extends CustomPainter {
   const _EnchantmentSurfacePainter({
     required this.enchantment,
     required this.phase,
+    this.emberTier = 1,
   });
 
   final CardEnchantment enchantment;
   final double phase;
+  final int emberTier;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1438,13 +1556,7 @@ class _EnchantmentSurfacePainter extends CustomPainter {
       case CardEnchantment.kingdom:
         _paintKingdomCrowns(canvas, size);
       case CardEnchantment.ember:
-        // Minimal T1 compile placeholder; full 1-3 tier ember rendering lands in T4.
-        canvas.drawRect(
-          Offset.zero & size,
-          Paint()
-            ..color = EndfieldColors.enchantmentColor(CardEnchantment.ember)
-                .withValues(alpha: 0.14),
-        );
+        _paintEmberHeat(canvas, size);
     }
   }
 
@@ -1896,7 +2008,231 @@ class _EnchantmentSurfacePainter extends CustomPainter {
     }
   }
 
+  /// 火种 (Tier 1..3): Ultra-light warm-white cardstock center preserving red
+  /// suit legibility, ringed by a scorched-orange radial heat halo, crisp
+  /// chamfered-diamond thermal wave lines, rising edge micro-sparks, and an
+  /// integer-frequency heartbeat pulse (3x / 4x / 6x per 12s clock = 100% seamless).
+  void _paintEmberHeat(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final w = size.width;
+    final h = size.height;
+    final tier = emberTier.clamp(1, 3);
+
+    // Integer multiples of the 12s shared clock so phase 0 -> 1 wraps seamlessly.
+    final cycles = switch (tier) {
+      1 => 3.0, // 4.0s heartbeat
+      2 => 4.0, // 3.0s heartbeat
+      _ => 6.0, // 2.0s urgent heartbeat
+    };
+    final beat = (phase * cycles) % 1.0;
+    final primaryWave = math.sin(beat * math.pi);
+    final secondaryThump = math.max(0.0, math.sin(beat * 2 * math.pi));
+    final pulse =
+        (0.58 * primaryWave * primaryWave +
+                0.42 *
+                    secondaryThump *
+                    secondaryThump *
+                    secondaryThump *
+                    secondaryThump)
+            .clamp(0.0, 1.0);
+
+    final edgeColor = _CardFace.emberTierColor(tier);
+    final warmMidColor = switch (tier) {
+      1 => const Color(0xFFF29A4B),
+      2 => const Color(0xFFE86A2C),
+      _ => const Color(0xFFDF3E1F),
+    };
+
+    // 1. Ultra-light warm-white paper base (keeps center crisp for ♥/♦ suits)
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFFFFFEFB),
+            tier >= 3 ? const Color(0xFFFFF5EA) : const Color(0xFFFFF9F0),
+            tier >= 3 ? const Color(0xFFFFE7D2) : const Color(0xFFFFF0DE),
+          ],
+          stops: const [0.0, 0.60, 1.0],
+        ).createShader(rect),
+    );
+
+    // 2. Perimeter radial scorched-orange heat halo (clear center, pulsing edges)
+    final midAlpha =
+        (switch (tier) {
+          1 => 0.08,
+          2 => 0.13,
+          _ => 0.19,
+        }) +
+        pulse * (0.04 + tier * 0.02);
+    final outerAlpha =
+        (switch (tier) {
+          1 => 0.24,
+          2 => 0.34,
+          _ => 0.46,
+        }) +
+        pulse * (0.08 + tier * 0.03);
+
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.0, -0.05),
+          radius: 0.92,
+          colors: [
+            const Color(0x00FFF8EE),
+            const Color(0x00FFF8EE),
+            warmMidColor.withValues(alpha: midAlpha.clamp(0.0, 0.55)),
+            edgeColor.withValues(alpha: outerAlpha.clamp(0.0, 0.68)),
+          ],
+          stops: const [0.0, 0.44, 0.74, 1.0],
+        ).createShader(rect),
+    );
+
+    // Subtle rising heat glow anchored along the bottom rim
+    final bottomGlowAlpha = (0.12 + tier * 0.06 + pulse * (0.06 + tier * 0.025))
+        .clamp(0.0, 0.48);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: const Alignment(0.0, 0.12),
+          colors: [
+            edgeColor.withValues(alpha: bottomGlowAlpha),
+            warmMidColor.withValues(alpha: bottomGlowAlpha * 0.35),
+            const Color(0x00FFFFFF),
+          ],
+          stops: const [0.0, 0.42, 1.0],
+        ).createShader(rect),
+    );
+
+    // 3. Sharp chamfered-diamond thermal wave lines (YHMX architectural precision)
+    final waveCount = tier == 1 ? 2 : 3;
+    final waveCenter = Offset(w * 0.52, h * 0.64);
+    final maxRx = w * 0.56;
+    final maxRy = h * 0.46;
+    final strokeBase = (w * 0.015).clamp(0.65, 1.25);
+
+    for (int i = 0; i < waveCount; i++) {
+      final p = (beat + i / waveCount) % 1.0;
+      final scale = 0.42 + p * 0.68;
+      double fade;
+      if (p < 0.18) {
+        fade = p / 0.18;
+      } else if (p > 0.72) {
+        fade = (1.0 - p) / 0.28;
+      } else {
+        fade = 1.0;
+      }
+      final lineAlpha = (fade * (0.14 + tier * 0.055)).clamp(0.0, 0.36);
+      final rx = maxRx * scale;
+      final ry = maxRy * scale;
+      final cutX = rx * 0.24;
+      final cutY = ry * 0.24;
+
+      final diamond = Path()
+        ..moveTo(waveCenter.dx - cutX, waveCenter.dy - ry)
+        ..lineTo(waveCenter.dx + cutX, waveCenter.dy - ry)
+        ..lineTo(waveCenter.dx + rx, waveCenter.dy - cutY)
+        ..lineTo(waveCenter.dx + rx, waveCenter.dy + cutY)
+        ..lineTo(waveCenter.dx + cutX, waveCenter.dy + ry)
+        ..lineTo(waveCenter.dx - cutX, waveCenter.dy + ry)
+        ..lineTo(waveCenter.dx - rx, waveCenter.dy + cutY)
+        ..lineTo(waveCenter.dx - rx, waveCenter.dy - cutY)
+        ..close();
+
+      canvas.drawPath(
+        diamond,
+        Paint()
+          ..color = edgeColor.withValues(alpha: lineAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeBase,
+      );
+    }
+
+    // 4. Rising edge micro-sparks along left/right & lower rims (seamless 12s wrap)
+    const sparkSpecs =
+        <(double xFrac, double phaseOff, double maxRise, double sizeScale)>[
+          (0.09, 0.05, 0.56, 1.00),
+          (0.91, 0.38, 0.52, 0.95),
+          (0.16, 0.68, 0.44, 0.85),
+          (0.84, 0.86, 0.48, 0.90),
+          // Tier 2+
+          (0.06, 0.22, 0.62, 0.80),
+          (0.94, 0.58, 0.60, 0.88),
+          // Tier 3
+          (0.24, 0.14, 0.36, 0.78),
+          (0.76, 0.48, 0.38, 0.86),
+          (0.50, 0.78, 0.26, 0.82),
+        ];
+    final sparkCount = switch (tier) {
+      1 => 4,
+      2 => 6,
+      _ => sparkSpecs.length,
+    };
+    final baseSparkR = (w * 0.028).clamp(1.1, 2.8);
+
+    for (int i = 0; i < sparkCount; i++) {
+      final spec = sparkSpecs[i];
+      final sp = (beat + spec.$2) % 1.0;
+      double alpha;
+      if (sp < 0.18) {
+        alpha = sp / 0.18;
+      } else if (sp > 0.68) {
+        alpha = (1.0 - sp) / 0.32;
+      } else {
+        alpha = 1.0;
+      }
+      alpha *= (0.48 + tier * 0.14 + pulse * 0.14).clamp(0.0, 0.92);
+
+      final sway = math.sin((sp * 2.0 + i * 0.6) * math.pi) * w * 0.024;
+      final cx = w * spec.$1 + sway;
+      final cy = h * (0.96 - sp * spec.$3);
+      final r = baseSparkR * spec.$4 * (0.75 + 0.35 * (1.0 - sp));
+
+      final sparkPath = Path()
+        ..moveTo(cx, cy - r * 1.25)
+        ..lineTo(cx + r * 0.85, cy)
+        ..lineTo(cx, cy + r * 1.25)
+        ..lineTo(cx - r * 0.85, cy)
+        ..close();
+
+      canvas.drawPath(
+        sparkPath,
+        Paint()..color = edgeColor.withValues(alpha: alpha),
+      );
+      if (r >= 1.5) {
+        canvas.drawCircle(
+          Offset(cx, cy),
+          r * 0.34,
+          Paint()
+            ..color = const Color(0xFFFFE599).withValues(alpha: alpha * 0.9),
+        );
+      }
+    }
+
+    // 5. Subtle technical inner thermal hairline for Tier 2 & 3
+    if (tier >= 2) {
+      final inset = (w * 0.042).clamp(2.0, 3.6);
+      canvas.drawRect(
+        rect.deflate(inset),
+        Paint()
+          ..color = edgeColor.withValues(
+            alpha: (tier == 3 ? 0.24 + pulse * 0.18 : 0.16 + pulse * 0.10)
+                .clamp(0.0, 0.48),
+          )
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (w * 0.012).clamp(0.6, 1.0),
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(covariant _EnchantmentSurfacePainter oldDelegate) =>
-      oldDelegate.enchantment != enchantment || oldDelegate.phase != phase;
+      oldDelegate.enchantment != enchantment ||
+      oldDelegate.phase != phase ||
+      oldDelegate.emberTier != emberTier;
 }

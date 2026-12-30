@@ -142,6 +142,9 @@ class InteractionOverlay extends StatelessWidget {
       case PendingInteractionKind.retrospectDiscard:
         final card = interaction.cardCandidates.first;
         final limit = player.pointLimit(gameState.config.defaultPointLimit);
+        final spadeBonus = ScoreCalculator.spadeBonusForModifier(
+          gameState.activeRoundModifier,
+        );
         final caiJunDrop =
             player.hasBlessing(BlessingId.caiJun) && player.hand.length >= 3
             ? player.hand.first
@@ -152,6 +155,7 @@ class InteractionOverlay extends StatelessWidget {
           defaultPointLimit: gameState.config.defaultPointLimit,
           includeBustHooks: false,
           cardAlreadyRevealed: true,
+          spadeBonusPerCard: spadeBonus,
         );
         final hookPreview = keepPreview.isBusted
             ? BlessingEffects.previewDrawOutcome(
@@ -160,6 +164,7 @@ class InteractionOverlay extends StatelessWidget {
                 defaultPointLimit: gameState.config.defaultPointLimit,
                 includeBustHooks: true,
                 cardAlreadyRevealed: true,
+                spadeBonusPerCard: spadeBonus,
               )
             : null;
         final savedByColossus =
@@ -169,6 +174,7 @@ class InteractionOverlay extends StatelessWidget {
           pointLimit: limit,
           pointAdjustment: player.roundPointAdjustment,
           sevenTransgressionCount: player.sevenTransgressionCount,
+          spadeBonusPerCard: spadeBonus,
         );
         final keepPreviewText = savedByColossus
             ? '若保留：点数变为 ${hookPreview!.points} / ${hookPreview.pointLimit}（触发巨像越界 · 强制停牌）'
@@ -416,14 +422,32 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
   String? _selectedOptionId;
   String? _selectedCardId;
 
+  String? _firstEnabledOptionId(List<ChangeOption> options) {
+    return options.where((o) => !o.isDisabled).firstOrNull?.id;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.interaction.changeOptions.isNotEmpty) {
-      _selectedOptionId = widget.interaction.changeOptions.first.id;
-    }
+    _selectedOptionId = _firstEnabledOptionId(widget.interaction.changeOptions);
     if (widget.interaction.cardCandidates.isNotEmpty) {
       _selectedCardId = widget.interaction.cardCandidates.first.id;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SimultaneousChangeBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final options = widget.interaction.changeOptions;
+    final currentOpt = options
+        .where((o) => o.id == _selectedOptionId)
+        .firstOrNull;
+    if (currentOpt == null || currentOpt.isDisabled) {
+      _selectedOptionId = _firstEnabledOptionId(options);
+    }
+    final cards = widget.interaction.cardCandidates;
+    if (!cards.any((c) => c.id == _selectedCardId)) {
+      _selectedCardId = cards.firstOrNull?.id;
     }
   }
 
@@ -445,19 +469,23 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
     final selectedCard = cards
         .where((c) => c.id == _selectedCardId)
         .firstOrNull;
-    final canConfirm = selectedOption != null && selectedCard != null;
+    final canConfirm =
+        selectedOption != null &&
+        !selectedOption.isDisabled &&
+        selectedCard != null;
+    final compactOptions = options.length >= 5;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left Column: 4 Change Effect Options
+        // Left Column: Change Effect Options (4 or 5 options)
         SizedBox(
-          width: 196 * widget.scale,
+          width: 212 * widget.scale,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '01 · 选择变化效果（4选1）',
+                '01 · 选择变化效果（${options.length}选1）',
                 style: TextStyle(
                   fontSize: 11 * widget.scale,
                   fontWeight: FontWeight.w900,
@@ -468,68 +496,117 @@ class _SimultaneousChangeBodyState extends State<_SimultaneousChangeBody> {
               Expanded(
                 child: ListView.separated(
                   itemCount: options.length,
-                  separatorBuilder: (_, _) =>
-                      SizedBox(height: 6 * widget.scale),
+                  separatorBuilder: (_, _) => SizedBox(
+                    height: (compactOptions ? 4.5 : 6) * widget.scale,
+                  ),
                   itemBuilder: (_, idx) {
                     final opt = options[idx];
-                    final active = opt.id == _selectedOptionId;
+                    final disabled = opt.isDisabled;
+                    final active = !disabled && opt.id == _selectedOptionId;
                     final isDelete = opt.kind == ChangeEffectKind.deleteCard;
                     return GestureDetector(
-                      onTap: () => setState(() => _selectedOptionId = opt.id),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 10 * widget.scale,
-                          vertical: 8 * widget.scale,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? (isDelete
-                                    ? EndfieldColors.magenta
-                                    : EndfieldColors.yellow)
-                              : Colors.white,
-                          border: Border.all(
-                            color: active
-                                ? EndfieldColors.ink
-                                : EndfieldColors.borderBright,
-                            width: active ? 1.5 : 1.0,
+                      key: ValueKey('change_option_${opt.id}'),
+                      onTap: disabled
+                          ? null
+                          : () => setState(() => _selectedOptionId = opt.id),
+                      child: Opacity(
+                        opacity: disabled ? 0.62 : 1.0,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 9 * widget.scale,
+                            vertical: (compactOptions ? 6 : 8) * widget.scale,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            ChangeEffectIconWidget(
-                              option: opt,
-                              size: 20 * widget.scale,
-                              color: active
-                                  ? (isDelete
-                                        ? Colors.white
-                                        : EndfieldColors.ink)
-                                  : (isDelete
-                                        ? EndfieldColors.magenta
-                                        : EndfieldColors.ink),
-                            ),
-                            SizedBox(width: 8 * widget.scale),
-                            Expanded(
-                              child: Text(
-                                opt.label,
-                                style: TextStyle(
-                                  fontSize: 12 * widget.scale,
-                                  fontWeight: FontWeight.w900,
-                                  color: active
+                          decoration: BoxDecoration(
+                            color: disabled
+                                ? EndfieldColors.bgSubtle
+                                : (active
                                       ? (isDelete
-                                            ? Colors.white
-                                            : EndfieldColors.ink)
-                                      : EndfieldColors.ink,
+                                            ? EndfieldColors.magenta
+                                            : EndfieldColors.yellow)
+                                      : Colors.white),
+                            border: Border.all(
+                              color: disabled
+                                  ? EndfieldColors.border
+                                  : (active
+                                        ? EndfieldColors.ink
+                                        : EndfieldColors.borderBright),
+                              width: active ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              ChangeEffectIconWidget(
+                                option: opt,
+                                size: (compactOptions ? 18 : 20) * widget.scale,
+                                color: disabled
+                                    ? EndfieldColors.textMuted
+                                    : (active
+                                          ? (isDelete
+                                                ? Colors.white
+                                                : EndfieldColors.ink)
+                                          : (isDelete
+                                                ? EndfieldColors.magenta
+                                                : EndfieldColors.ink)),
+                              ),
+                              SizedBox(width: 7 * widget.scale),
+                              Expanded(
+                                child: Text(
+                                  opt.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize:
+                                        (compactOptions ? 11.2 : 12) *
+                                        widget.scale,
+                                    fontWeight: FontWeight.w900,
+                                    color: disabled
+                                        ? EndfieldColors.textMuted
+                                        : (active
+                                              ? (isDelete
+                                                    ? Colors.white
+                                                    : EndfieldColors.ink)
+                                              : EndfieldColors.ink),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                              if (disabled && opt.disabledReason != null) ...[
+                                SizedBox(width: 4 * widget.scale),
+                                Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 4.5 * widget.scale,
+                                    vertical: 1.5 * widget.scale,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: EndfieldColors.dialDark,
+                                    border: Border.all(
+                                      color: EndfieldColors.magenta.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    opt.disabledReason!,
+                                    style: TextStyle(
+                                      fontSize: 8.2 * widget.scale,
+                                      fontWeight: FontWeight.w800,
+                                      color: EndfieldColors.dialMuted,
+                                      height: 1.05,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     );
                   },
                 ),
               ),
-              if (selectedOption != null && selectedCard != null)
+              if (selectedOption != null &&
+                  !selectedOption.isDisabled &&
+                  selectedCard != null)
                 Container(
                   padding: EdgeInsets.all(7 * widget.scale),
                   decoration: const BoxDecoration(

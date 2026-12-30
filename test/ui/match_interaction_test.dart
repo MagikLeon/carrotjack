@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:carrotjack/engine/catalog/round_modifier_catalog.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
 import 'package:carrotjack/engine/game_engine.dart';
@@ -9,6 +10,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/main.dart';
@@ -3686,9 +3688,9 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
 
-        // R3 top bar & roster checks
+        // R3 top bar & roster checks (compact 800x360 shortens points rule badge to '积分')
         expect(find.text('第 3 / 8 轮'), findsOneWidget);
-        expect(find.text('积分 +4/+2/+1/0'), findsOneWidget);
+        expect(find.text('积分'), findsOneWidget);
         expect(find.textContaining('本轮失败惩罚'), findsNothing);
         expect(find.text('#1'), findsOneWidget);
         expect(find.text('#2'), findsOneWidget);
@@ -4913,4 +4915,756 @@ void main() {
       },
     );
   });
+
+  group('T4 Reverie Ember, Blind Box & Round Modifiers UI', () {
+    testWidgets(
+      'PlayingCardWidget renders 1-3 tier Ember faces (incl. Ace/Court/Temporary) and Ember back cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: const Scaffold(
+              body: EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    PlayingCardWidget(
+                      card: PlayingCard(
+                        id: 'em_t1',
+                        suit: CardSuit.heart,
+                        rank: CardRank.seven,
+                        enchantment: CardEnchantment.ember,
+                        emberTier: 1,
+                      ),
+                      width: 68,
+                      height: 96,
+                    ),
+                    PlayingCardWidget(
+                      card: PlayingCard(
+                        id: 'em_t2',
+                        suit: CardSuit.diamond,
+                        rank: CardRank.ace,
+                        enchantment: CardEnchantment.ember,
+                        emberTier: 2,
+                      ),
+                      width: 68,
+                      height: 96,
+                    ),
+                    PlayingCardWidget(
+                      card: PlayingCard(
+                        id: 'em_t3',
+                        suit: CardSuit.spade,
+                        rank: CardRank.king,
+                        enchantment: CardEnchantment.ember,
+                        emberTier: 3,
+                        isTemporary: true,
+                      ),
+                      width: 44,
+                      height: 58,
+                    ),
+                    PlayingCardWidget(
+                      card: PlayingCard(
+                        id: 'em_back',
+                        suit: CardSuit.club,
+                        rank: CardRank.five,
+                        enchantment: CardEnchantment.ember,
+                        emberTier: 2,
+                      ),
+                      faceUp: false,
+                      width: 44,
+                      height: 58,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ChangeGlyphIcon), findsNWidgets(3));
+        expect(find.text('临'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'InteractionOverlay disables capped Ember change option and applies Spade Assassin in retrospect preview',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        String? chosenOption;
+        final deck = const [
+          PlayingCard(id: 'c1', suit: CardSuit.spade, rank: CardRank.eight),
+          PlayingCard(id: 'c2', suit: CardSuit.heart, rank: CardRank.seven),
+        ];
+
+        final changeInteraction = PendingInteraction(
+          id: 'inter_ench_cap',
+          kind: PendingInteractionKind.chooseChangeCardAndEffect,
+          title: '附术变化：同时选择变化效果与卡牌',
+          subtitle: '左侧选择 1 项附术效果，右侧选择 1 张牌库卡牌。',
+          cardCandidates: deck,
+          changePackType: ChangePackType.enchantment,
+          changeOptions: const [
+            ChangeOption(
+              id: 'opt_ember',
+              kind: ChangeEffectKind.toEnchantment,
+              label: '赋予附术·火种',
+              enchantment: CardEnchantment.ember,
+              disabledReason: '全桌已满 2 颗',
+            ),
+            ChangeOption(
+              id: 'opt_gold',
+              kind: ChangeEffectKind.toEnchantment,
+              label: '赋予附术·黄金',
+              enchantment: CardEnchantment.gold,
+            ),
+            ChangeOption(
+              id: 'opt_kingdom',
+              kind: ChangeEffectKind.toEnchantment,
+              label: '赋予附术·王国',
+              enchantment: CardEnchantment.kingdom,
+            ),
+            ChangeOption(
+              id: 'opt_multicolor',
+              kind: ChangeEffectKind.toEnchantment,
+              label: '赋予附术·多彩',
+              enchantment: CardEnchantment.multicolor,
+            ),
+            ChangeOption(
+              id: 'opt_retro',
+              kind: ChangeEffectKind.toEnchantment,
+              label: '赋予附术·回溯',
+              enchantment: CardEnchantment.retrospect,
+            ),
+          ],
+        );
+
+        final baseState = GameState(
+          config: const GameBalanceConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.shop,
+          players: [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 6,
+              permanentDeck: deck,
+              blessings: const [],
+              pendingInteractions: [changeInteraction],
+            ),
+            const PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        final spyCtrl = _ChangeSpyController(
+          baseState,
+          onResolveChange: (_, optId) => chosenOption = optId,
+        );
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => spyCtrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: Scaffold(
+                body: InteractionOverlay(
+                  interaction: changeInteraction,
+                  player: baseState.players[0],
+                  gameState: baseState,
+                  controller: spyCtrl,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('01 · 选择变化效果（5选1）'), findsOneWidget);
+        expect(find.text('全桌已满 2 颗'), findsOneWidget);
+
+        // Initial selection skips disabled first option (opt_ember) and picks opt_gold.
+        await tester.tap(find.byKey(const ValueKey('change_option_opt_ember')));
+        await tester.pump();
+        await tester.tap(find.text('确认选择'));
+        await tester.pump();
+        expect(chosenOption, 'opt_gold');
+
+        // Retrospect preview under 《黑桃刺客》: ♠8 (10) + ♠10 (12) = 22 > 21 -> bust warning!
+        const retroCard = PlayingCard(
+          id: 'retro_spade10',
+          suit: CardSuit.spade,
+          rank: CardRank.ten,
+          enchantment: CardEnchantment.retrospect,
+        );
+        const retroInter = PendingInteraction(
+          id: 'inter_retro_spade',
+          kind: PendingInteractionKind.retrospectDiscard,
+          title: '附术·回溯',
+          subtitle: '选择保留或丢弃这张牌',
+          cardCandidates: [retroCard],
+        );
+        final retroPlayer = baseState.players[0].copyWith(
+          hand: const [
+            PlayingCard(id: 'h_s8', suit: CardSuit.spade, rank: CardRank.eight),
+          ],
+          pendingInteractions: const [retroInter],
+        );
+        final spadeState = baseState.copyWith(
+          phase: GamePhase.resolvingStep,
+          activeRoundModifier: RoundModifierId.spadeAssassin,
+          players: [retroPlayer, ...baseState.players.skip(1)],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: Scaffold(
+                body: EnchantmentClockScope(
+                  pinnedPhase: 0.2,
+                  child: InteractionOverlay(
+                    interaction: retroInter,
+                    player: retroPlayer,
+                    gameState: spadeState,
+                    controller: spyCtrl,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('若保留：点数变为 22 / 21（将触发爆牌！）'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Blind Box table hides opponent cards/scores on tabletop and PlayerInfoDialog until settlingEffects',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const oppDeck = [
+          PlayingCard(
+            id: 'opp_c1',
+            suit: CardSuit.heart,
+            rank: CardRank.nine,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          PlayingCard(
+            id: 'opp_c2',
+            suit: CardSuit.spade,
+            rank: CardRank.king,
+            enchantment: CardEnchantment.gold,
+          ),
+        ];
+
+        final blindState = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.stepDecision,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          players: [
+            const PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 8,
+              permanentDeck: [
+                PlayingCard(
+                  id: 'h_c1',
+                  suit: CardSuit.club,
+                  rank: CardRank.ten,
+                ),
+              ],
+              hand: [
+                PlayingCard(
+                  id: 'h_c1',
+                  suit: CardSuit.club,
+                  rank: CardRank.ten,
+                ),
+              ],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 4,
+              permanentDeck: oppDeck,
+              drawPile: const [
+                PlayingCard(
+                  id: 'blind_draw_ai_1_0',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+              hand: const [
+                PlayingCard(
+                  id: 'opp_c2',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  enchantment: CardEnchantment.gold,
+                  isBlindHidden: true,
+                ),
+              ],
+              permanentExtraPoints: 5,
+              blessings: const [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 4,
+              permanentDeck: [],
+              hand: [
+                PlayingCard(
+                  id: 'opp2_c1',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+              busted: true,
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 4,
+              permanentDeck: [],
+              hand: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        final ctrl = _ShopAnimTestController(blindState);
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        // Dial displays ?? and +?? for non-busted opponents, 爆 for busted opponent, and real score 10 for human
+        expect(find.text('??'), findsNWidgets(2));
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_1')),
+          findsOneWidget,
+        );
+        expect(find.text('爆'), findsWidgets);
+
+        // Opponent cards on tabletop are forced face-down (even ai_2 who busted!)
+        final oppCardWidget = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_opp_c2')),
+        );
+        expect(oppCardWidget.faceUp, isFalse);
+        expect(oppCardWidget.backEnchantment, CardEnchantment.gold);
+        final bustedOppCard = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_2_opp2_c1')),
+        );
+        expect(bustedOppCard.faceUp, isFalse);
+
+        // Tap ai_1 in right roster -> opens PlayerInfoDialog with hidden scores/hand/deck tracking
+        await tester.tap(find.text('塞什卡信使'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(find.text('玩家信息 // PLAYER DOSSIER'), findsOneWidget);
+        expect(find.text('盲盒隐藏'), findsOneWidget);
+
+        // Switch to 手牌 tab -> card stays face-down & hides enchantment text spoiler
+        await tester.tap(find.text('手牌 (1)'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.text('当前手牌附术说明'), findsNothing);
+        expect(find.textContaining('结算前保持暗置'), findsOneWidget);
+
+        // Switch to 牌库 tab -> hides 未抽 X and 本轮已抽出/已弃置 legends, keeps permanentDeck visible
+        await tester.tap(find.text('牌库'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.textContaining('未抽'), findsNothing);
+        expect(find.text('本轮已抽出'), findsNothing);
+        expect(find.text('总计 2 张'), findsOneWidget);
+
+        // Close dialog & move to settlingEffects -> Blind Box lifts and cards flip face-up!
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final revealedPlayers = [...blindState.players];
+        revealedPlayers[1] = revealedPlayers[1].copyWith(
+          hand: const [
+            PlayingCard(
+              id: 'opp_c2',
+              suit: CardSuit.spade,
+              rank: CardRank.king,
+              enchantment: CardEnchantment.gold,
+            ),
+          ],
+        );
+        ctrl.pushState(
+          blindState.copyWith(
+            phase: GamePhase.settlingEffects,
+            players: revealedPlayers,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        final revealedCard = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_opp_c2')),
+        );
+        expect(revealedCard.faceUp, isTrue);
+      },
+    );
+
+    testWidgets(
+      'Top bar modifier badge (800x360 compact points + detail dialog), RoundStartBanner mutator, Spade Assassin bust%, modifier trigger icon, and Night Market shop',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final baseState = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.stepDecision,
+          activeRoundModifier: RoundModifierId.spadeAssassin,
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [
+                PlayingCard(
+                  id: 's9_a',
+                  suit: CardSuit.spade,
+                  rank: CardRank.nine,
+                ),
+                PlayingCard(
+                  id: 's9_b',
+                  suit: CardSuit.spade,
+                  rank: CardRank.nine,
+                ),
+              ],
+              hand: [
+                PlayingCard(
+                  id: 's9_a',
+                  suit: CardSuit.spade,
+                  rank: CardRank.nine,
+                ),
+              ],
+              drawPile: [
+                PlayingCard(
+                  id: 's9_b',
+                  suit: CardSuit.spade,
+                  rank: CardRank.nine,
+                ),
+              ],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+
+        final ctrl = _ShopAnimTestController(baseState);
+        final container = ProviderContainer(
+          overrides: [
+            matchControllerProvider.overrideWith(() => ctrl),
+            matchUiMetaProvider.overrideWith(
+              () => _FixedUiMetaTestNotifier(
+                MatchUiMeta(
+                  localPlayerId: 'human',
+                  phaseDeadline: DateTime.now().add(
+                    const Duration(seconds: 20),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.2,
+                child: MatchScreen(pinnedRoundStartBannerProgress: 0.5),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        // Compact 800x360 top bar shortens points badge to '积分' and shows modifier badge cleanly
+        expect(find.text('积分'), findsOneWidget);
+        expect(find.text('积分 +4/+2/+1/0'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('top_bar_round_modifier_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('黑桃刺客'), findsOneWidget);
+
+        // RoundStartBanner mutator slot lit up with icon + badge + shortSummary
+        expect(
+          find.byKey(const ValueKey('round_start_banner_mutator')),
+          findsOneWidget,
+        );
+        expect(find.text('异变 · 黑桃刺客'), findsOneWidget);
+        expect(
+          find.text(
+            RoundModifierCatalog.byId(RoundModifierId.spadeAssassin)
+                .shortSummary,
+          ),
+          findsOneWidget,
+        );
+
+        // Bust probability under 《黑桃刺客》: ♠9 (11) + ♠9 (11) = 22 > 21 -> 100%!
+        expect(find.text('100%'), findsOneWidget);
+
+        // Tap top bar modifier badge -> opens detail dialog
+        await tester.tap(
+          find.byKey(const ValueKey('top_bar_round_modifier_badge')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        expect(find.text('牌局异变 // ROUND MODIFIER'), findsOneWidget);
+        expect(find.text('本轮生效中'), findsOneWidget);
+        expect(
+          find.text(
+            RoundModifierCatalog.byId(RoundModifierId.spadeAssassin)
+                .description,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('知道了'));
+        await tester.pump();
+
+        // Trigger playback card with modifierId displays ModifierIconWidget
+        const modEvent = TriggerEvent(
+          id: 'ev_mod_goldtide',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '异变 · 黄金潮汐',
+          sourceSubtitle: '牌局异变触发',
+          modifierId: RoundModifierId.goldTide,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +1'),
+          ],
+        );
+        ctrl.pushState(
+          baseState.copyWith(
+            activeRoundModifier: RoundModifierId.goldTide,
+            activePlaybackEvent: modEvent,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('异变 · 黄金潮汐'), findsWidgets);
+
+        // Switch to Night Market shop overlay (0 gold, 3 free refreshes, 1g change pack)
+        final nightMarketPlayers = [...baseState.players];
+        nightMarketPlayers[0] = nightMarketPlayers[0].copyWith(
+          gold: 1,
+          shopState: const ShopState(
+            blessingDiscountActive: false,
+            refreshesDone: 0,
+            ready: false,
+            freeRefreshesRemaining: 3,
+            changePackPriceOverride: 1,
+            slots: [
+              ShopSlot(
+                slotIndex: 0,
+                kind: ShopItemKind.blessing,
+                basePrice: 6,
+                purchased: false,
+                blessingId: BlessingId.baoJun,
+              ),
+              ShopSlot(
+                slotIndex: 1,
+                kind: ShopItemKind.changePack,
+                basePrice: 1,
+                purchased: false,
+                changePackType: ChangePackType.enchantment,
+              ),
+            ],
+          ),
+        );
+        ctrl.pushState(
+          baseState.copyWith(
+            phase: GamePhase.shop,
+            activeRoundModifier: RoundModifierId.nightMarket,
+            clearActivePlaybackEvent: true,
+            players: nightMarketPlayers,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('shop_night_market_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('刷新（免费×3）'), findsOneWidget);
+        expect(find.text('1 金块 · 夜市特价'), findsOneWidget);
+      },
+    );
+  });
+}
+
+class _ChangeSpyController extends MatchController {
+  _ChangeSpyController(this._initial, {required this.onResolveChange});
+  final GameState _initial;
+  final void Function(String? cardId, String? optionId) onResolveChange;
+
+  @override
+  GameState? build() => _initial;
+
+  @override
+  void resolveChange({
+    String? targetCardId,
+    String? optionId,
+    bool skip = false,
+  }) {
+    onResolveChange(targetCardId, optionId);
+  }
+}
+
+class _FixedUiMetaTestNotifier extends MatchUiMetaNotifier {
+  _FixedUiMetaTestNotifier(this._meta);
+  final MatchUiMeta _meta;
+
+  @override
+  MatchUiMeta build() => _meta;
 }
