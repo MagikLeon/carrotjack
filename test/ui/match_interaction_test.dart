@@ -13,6 +13,7 @@ import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/engine/projection/state_projector.dart';
 import 'package:carrotjack/main.dart';
 import 'package:carrotjack/state/animation_timings.dart';
 import 'package:carrotjack/state/match_controller.dart';
@@ -5856,6 +5857,236 @@ void main() {
           } finally {
             FlutterError.onError = prevHandler;
             tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'TabletopBoard renders Ember tier badges on corner draw decks without leaking top-deck card back (standard & Blind Box)',
+      (tester) async {
+        const emberT1 = PlayingCard(
+          id: 'emb_t1',
+          suit: CardSuit.heart,
+          rank: CardRank.seven,
+          enchantment: CardEnchantment.ember,
+          emberTier: 1,
+        );
+        const emberT2 = PlayingCard(
+          id: 'emb_t2',
+          suit: CardSuit.spade,
+          rank: CardRank.nine,
+          enchantment: CardEnchantment.ember,
+          emberTier: 2,
+        );
+        const emberT3 = PlayingCard(
+          id: 'emb_t3',
+          suit: CardSuit.diamond,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.ember,
+          emberTier: 3,
+        );
+        const plainCard = PlayingCard(
+          id: 'plain_1',
+          suit: CardSuit.club,
+          rank: CardRank.four,
+        );
+
+        final pHuman = const PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 6,
+          permanentDeck: [emberT1, plainCard],
+          drawPile: [emberT1, plainCard],
+          hand: [plainCard],
+          blessings: [],
+        );
+        final pLeft = const PlayerState(
+          id: 'ai_1',
+          name: '左席',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 6,
+          // Ember only in permanentDeck while drawPile is empty (deferred pass)
+          permanentDeck: [emberT2],
+          drawPile: [],
+          hand: [plainCard],
+          blessings: [],
+        );
+        final pTop = const PlayerState(
+          id: 'ai_2',
+          name: '上席',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 6,
+          permanentDeck: [emberT3, plainCard],
+          drawPile: [emberT3, plainCard],
+          hand: [plainCard],
+          blessings: [],
+        );
+        final pRightElim = const PlayerState(
+          id: 'ai_3',
+          name: '右席',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 0,
+          gold: 0,
+          eliminated: true,
+          permanentDeck: [emberT1],
+          drawPile: [emberT1],
+          hand: [],
+          blessings: [],
+        );
+
+        expect(TabletopBoard.heldEmberTierFor(pHuman), 1);
+        expect(TabletopBoard.heldEmberTierFor(pLeft), 2);
+        expect(TabletopBoard.heldEmberTierFor(pTop), 3);
+        expect(TabletopBoard.heldEmberTierFor(pRightElim), isNull);
+        expect(
+          TabletopBoard.heldEmberTierFor(
+            pHuman.copyWith(
+              permanentDeck: const [plainCard],
+              drawPile: const [plainCard],
+            ),
+          ),
+          isNull,
+        );
+
+        final standardRaw = GameState(
+          config: const GameBalanceConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 2,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.stepDecision,
+          players: [pHuman, pLeft, pTop, pRightElim],
+        );
+
+        final blindProjected = StateProjector.projectForViewer(
+          standardRaw.copyWith(
+            activeRoundModifier: RoundModifierId.blindBoxTable,
+          ),
+          'human',
+        );
+
+        for (final (label, state) in [
+          ('standard', standardRaw),
+          ('blind_box_projected', blindProjected),
+        ]) {
+          for (final size in const [Size(800, 360), Size(915, 412)]) {
+            final errors = <FlutterErrorDetails>[];
+            final prevHandler = FlutterError.onError;
+            FlutterError.onError = errors.add;
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1.0;
+
+            try {
+              final container = ProviderContainer(
+                overrides: [
+                  matchControllerProvider.overrideWith(
+                    () => _FixedMatchController(state),
+                  ),
+                ],
+              );
+              addTearDown(container.dispose);
+
+              await tester.pumpWidget(
+                UncontrolledProviderScope(
+                  container: container,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const MatchScreen(),
+                  ),
+                ),
+              );
+              await tester.pump(const Duration(milliseconds: 250));
+
+              for (final (id, tier) in const [
+                ('human', 1),
+                ('ai_1', 2),
+                ('ai_2', 3),
+              ]) {
+                final badgeFinder = find.byKey(
+                  ValueKey('deck_ember_badge_$id'),
+                );
+                expect(
+                  badgeFinder,
+                  findsOneWidget,
+                  reason:
+                      '$label ${size.width.toInt()}x${size.height.toInt()} missing badge for $id',
+                );
+                expect(
+                  find.descendant(
+                    of: badgeFinder,
+                    matching: find.text('$tier'),
+                  ),
+                  findsOneWidget,
+                );
+                expect(
+                  find.descendant(
+                    of: badgeFinder,
+                    matching: find.byType(ChangeGlyphIcon),
+                  ),
+                  findsOneWidget,
+                );
+                final containerWidget = tester.widget<Container>(
+                  find
+                      .descendant(
+                        of: badgeFinder,
+                        matching: find.byType(Container),
+                      )
+                      .first,
+                );
+                final deco = containerWidget.decoration! as BoxDecoration;
+                expect(deco.color, EndfieldColors.emberTierColor(tier));
+              }
+
+              // Eliminated seat renders no badge at all
+              expect(
+                find.byKey(const ValueKey('deck_ember_badge_ai_3')),
+                findsNothing,
+              );
+
+              // Top-of-deck Ember cards must NEVER leak ember.webp card back on any corner deck
+              final deckImages = tester.widgetList<Image>(
+                find.descendant(
+                  of: find.byType(TabletopBoard),
+                  matching: find.byType(Image),
+                ),
+              );
+              for (final img in deckImages) {
+                final provider = img.image;
+                if (provider is AssetImage) {
+                  expect(
+                    provider.assetName,
+                    isNot(contains('enchantments/ember.webp')),
+                    reason:
+                        'Corner draw deck must keep normal_back.jpg and never leak ember.webp ($label)',
+                  );
+                }
+              }
+
+              expect(
+                errors,
+                isEmpty,
+                reason:
+                    'Unexpected FlutterError on $label ${size.width.toInt()}x${size.height.toInt()}: '
+                    '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+              );
+            } finally {
+              FlutterError.onError = prevHandler;
+              tester.view.resetPhysicalSize();
+            }
           }
         }
       },

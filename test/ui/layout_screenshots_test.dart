@@ -2983,5 +2983,133 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Four-seat corner deck Ember tier badges (standard 15-card & Blind Box) on 915x412 and 800x360',
+      (tester) async {
+        const emberT1 = PlayingCard(
+          id: 'deck_emb_1',
+          suit: CardSuit.heart,
+          rank: CardRank.seven,
+          enchantment: CardEnchantment.ember,
+          emberTier: 1,
+        );
+        const emberT2 = PlayingCard(
+          id: 'deck_emb_2',
+          suit: CardSuit.spade,
+          rank: CardRank.eight,
+          enchantment: CardEnchantment.ember,
+          emberTier: 2,
+        );
+        const emberT3 = PlayingCard(
+          id: 'deck_emb_3',
+          suit: CardSuit.diamond,
+          rank: CardRank.six,
+          enchantment: CardEnchantment.ember,
+          emberTier: 3,
+        );
+        const emberT2Alt = PlayingCard(
+          id: 'deck_emb_4',
+          suit: CardSuit.club,
+          rank: CardRank.nine,
+          enchantment: CardEnchantment.ember,
+          emberTier: 2,
+        );
+
+        const reverieConfig = GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        );
+
+        // 1. 15-card stress table with all 4 corner decks carrying Ember badges (T1 / T2 empty pile / T3 / T2)
+        final stressBase = _buildStressState(
+          handCount: 15,
+          config: reverieConfig,
+        );
+        final stressPlayers = [
+          stressBase.players[0].copyWith(
+            permanentDeck: [...stressBase.players[0].permanentDeck, emberT1],
+            drawPile: [emberT1, ...stressBase.players[0].drawPile],
+          ),
+          stressBase.players[1].copyWith(
+            permanentDeck: [...stressBase.players[1].permanentDeck, emberT2],
+            drawPile: const [],
+          ),
+          stressBase.players[2].copyWith(
+            permanentDeck: [...stressBase.players[2].permanentDeck, emberT3],
+            drawPile: [emberT3, ...stressBase.players[2].drawPile],
+          ),
+          stressBase.players[3].copyWith(
+            permanentDeck: [...stressBase.players[3].permanentDeck, emberT2Alt],
+            drawPile: [emberT2Alt, ...stressBase.players[3].drawPile],
+          ),
+        ];
+        final stressState = stressBase.copyWith(players: stressPlayers);
+
+        // 2. Blind Box table with all 4 corner decks displaying public Ember badges (T1 / T2 / T3 / T1)
+        final blindBase = _buildStressState(
+          handCount: 4,
+          config: reverieConfig,
+        );
+        final blindState = blindBase.copyWith(
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          players: [
+            blindBase.players[0].copyWith(
+              permanentDeck: [...blindBase.players[0].permanentDeck, emberT1],
+              drawPile: [emberT1, ...blindBase.players[0].drawPile],
+            ),
+            blindBase.players[1].copyWith(
+              permanentDeck: [...blindBase.players[1].permanentDeck, emberT2],
+              drawPile: [
+                const PlayingCard(
+                  id: 'blind_d1',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+            ),
+            blindBase.players[2].copyWith(
+              permanentDeck: [...blindBase.players[2].permanentDeck, emberT3],
+              drawPile: [
+                const PlayingCard(
+                  id: 'blind_d2',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+            ),
+            blindBase.players[3].copyWith(
+              permanentDeck: [...blindBase.players[3].permanentDeck, emberT1],
+              drawPile: [
+                const PlayingCard(
+                  id: 'blind_d3',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+            ),
+          ],
+        );
+
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: stressState,
+            outputFileName: 'preview_ember_deck_badges_stress_$tag.png',
+          );
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: blindState,
+            outputFileName: 'preview_ember_deck_badges_blind_$tag.png',
+          );
+        }
+      },
+    );
   });
 }

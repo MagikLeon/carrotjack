@@ -78,6 +78,16 @@ class EndfieldColors {
     };
   }
 
+  /// Progressive heat-tier accent for 「附术·火种」 (1: warm scorched orange,
+  /// 2: blazing orange-red, 3: deep flame crimson).
+  static Color emberTierColor(int tier) {
+    return switch (tier.clamp(1, 3)) {
+      1 => const Color(0xFFD9531E),
+      2 => const Color(0xFFC93A16),
+      _ => const Color(0xFFA81912),
+    };
+  }
+
   static Color archetypeColor(BlessingArchetype arch) {
     return switch (arch) {
       BlessingArchetype.general => ink,

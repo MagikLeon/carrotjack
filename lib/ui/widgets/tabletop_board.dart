@@ -58,6 +58,27 @@ class TabletopBoard extends StatefulWidget {
     ('04', EndfieldColors.magenta), // Seat 3
   ];
 
+  /// Resolves the highest 「附术·火种」 tier (`1..3`) currently held by an alive
+  /// [player] across `drawPile` and `permanentDeck` (public in both standard
+  /// and Blind Box rounds). Returns `null` when eliminated or holding no ember.
+  static int? heldEmberTierFor(PlayerState player) {
+    if (!player.isAlive) return null;
+    int? maxTier;
+    for (final c in player.drawPile) {
+      if (c.isEmber) {
+        final t = c.resolvedEmberTier;
+        if (maxTier == null || t > maxTier) maxTier = t;
+      }
+    }
+    for (final c in player.permanentDeck) {
+      if (c.isEmber) {
+        final t = c.resolvedEmberTier;
+        if (maxTier == null || t > maxTier) maxTier = t;
+      }
+    }
+    return maxTier;
+  }
+
   @override
   State<TabletopBoard> createState() => _TabletopBoardState();
 }
@@ -1220,6 +1241,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               left: tableLeft + topDeckRect.left,
               top: tableTop + topDeckRect.top,
               child: _CornerDeckStack(
+                playerId: topAi.id,
                 count: topAi.drawPile.length,
                 alive: topAi.isAlive,
                 quarterTurns: 2,
@@ -1228,6 +1250,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: topAi.visibleTopDrawEnchantment,
+                emberTier: TabletopBoard.heldEmberTierFor(topAi),
                 onTap: () => openInfo(topAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1235,6 +1258,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               left: tableLeft + rightDeckRect.left,
               top: tableTop + rightDeckRect.top,
               child: _CornerDeckStack(
+                playerId: rightAi.id,
                 count: rightAi.drawPile.length,
                 alive: rightAi.isAlive,
                 quarterTurns: 3,
@@ -1243,6 +1267,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: rightAi.visibleTopDrawEnchantment,
+                emberTier: TabletopBoard.heldEmberTierFor(rightAi),
                 onTap: () => openInfo(rightAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1250,6 +1275,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               left: tableLeft + leftDeckRect.left,
               top: tableTop + leftDeckRect.top,
               child: _CornerDeckStack(
+                playerId: leftAi.id,
                 count: leftAi.drawPile.length,
                 alive: leftAi.isAlive,
                 quarterTurns: 1,
@@ -1258,6 +1284,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: leftAi.visibleTopDrawEnchantment,
+                emberTier: TabletopBoard.heldEmberTierFor(leftAi),
                 onTap: () => openInfo(leftAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1265,6 +1292,7 @@ class _TabletopBoardState extends State<TabletopBoard>
               left: tableLeft + humanDeckRect.left,
               top: tableTop + humanDeckRect.top,
               child: _CornerDeckStack(
+                playerId: human.id,
                 count: human.drawPile.length,
                 alive: human.isAlive,
                 isHuman: true,
@@ -1274,6 +1302,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: human.visibleTopDrawEnchantment,
+                emberTier: TabletopBoard.heldEmberTierFor(human),
                 onTap: () => openInfo(human, PlayerInfoTab.deck),
               ),
             ),
@@ -3634,6 +3663,7 @@ class _BlessingIconChip extends StatelessWidget {
 
 class _CornerDeckStack extends StatefulWidget {
   const _CornerDeckStack({
+    required this.playerId,
     required this.count,
     required this.alive,
     required this.quarterTurns,
@@ -3643,9 +3673,11 @@ class _CornerDeckStack extends StatefulWidget {
     this.isHuman = false,
     this.animationSpeed = AnimationSpeed.normal,
     this.topEnchantment,
+    this.emberTier,
     this.onTap,
   });
 
+  final String playerId;
   final int count;
   final bool alive;
   final int quarterTurns;
@@ -3655,6 +3687,7 @@ class _CornerDeckStack extends StatefulWidget {
   final bool isHuman;
   final AnimationSpeed animationSpeed;
   final CardEnchantment? topEnchantment;
+  final int? emberTier;
   final VoidCallback? onTap;
 
   @override
@@ -3707,147 +3740,223 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
         : null;
     final deckW = widget.deckWidth;
     final deckH = widget.deckHeight;
+    final s = widget.uiScale;
+    final emberTier = widget.alive ? widget.emberTier : null;
+    final deckOpacity = !widget.alive ? 0.3 : (widget.count == 0 ? 0.52 : 1.0);
 
     return GestureDetector(
       onTap: widget.onTap,
-      child: Opacity(
-        opacity: !widget.alive ? 0.3 : (widget.count == 0 ? 0.52 : 1.0),
-        child: AnimatedBuilder(
-          animation: _recoilController,
-          builder: (context, child) {
-            final t = _recoilController.value;
-            final pulse = t == 0 ? 0.0 : math.sin(math.pi * t);
-            final scale = t == 0
-                ? 1.0
-                : (t < 0.35
-                      ? 1.0 - (t / 0.35) * 0.10
-                      : 0.90 + ((t - 0.35) / 0.65) * 0.10);
-            final flashYellow = pulse > 0.25;
-            final activeBorder = flashYellow
-                ? EndfieldColors.yellow
-                : (enchColor ?? EndfieldColors.ink);
+      child: AnimatedBuilder(
+        animation: _recoilController,
+        builder: (context, child) {
+          final t = _recoilController.value;
+          final pulse = t == 0 ? 0.0 : math.sin(math.pi * t);
+          final scale = t == 0
+              ? 1.0
+              : (t < 0.35
+                    ? 1.0 - (t / 0.35) * 0.10
+                    : 0.90 + ((t - 0.35) / 0.65) * 0.10);
+          final flashYellow = pulse > 0.25;
+          final activeBorder = flashYellow
+              ? EndfieldColors.yellow
+              : (enchColor ?? EndfieldColors.ink);
 
-            return Transform.scale(
-              scale: scale,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Transform.translate(
-                    offset: Offset(2.5 - pulse * 1.5, 2.5 - pulse * 1.5),
-                    child: Container(
-                      width: deckW,
-                      height: deckH,
-                      decoration: BoxDecoration(
-                        color: EndfieldColors.bgSubtle,
-                        borderRadius: BorderRadius.circular(3.0),
-                        border: Border.all(
-                          color:
-                              enchColor?.withValues(alpha: 0.55) ??
-                              EndfieldColors.borderBright,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: deckW,
-                    height: deckH,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: isHuman ? EndfieldColors.dialDark : Colors.white,
-                      borderRadius: BorderRadius.circular(3.0),
-                      border: Border.all(
-                        color: activeBorder,
-                        width: (flashYellow || ench != null)
-                            ? 1.8
-                            : (isHuman ? 1.5 : 1.0),
-                      ),
-                      boxShadow: (flashYellow || ench != null)
-                          ? [
-                              BoxShadow(
-                                color:
-                                    (flashYellow
-                                            ? EndfieldColors.yellow
-                                            : enchColor!)
-                                        .withValues(
-                                          alpha: flashYellow
-                                              ? 0.45 * pulse
-                                              : 0.35,
-                                        ),
-                                blurRadius: flashYellow ? 8 : 6,
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Official card back texture rotated radially outward per seat
-                        // (enchantment back when top card is enchanted, normal_back otherwise)
-                        if (widget.count > 0)
-                          Positioned.fill(
-                            child: RotatedBox(
-                              quarterTurns: widget.quarterTurns,
-                              child: Image.asset(
-                                ench != null
-                                    ? EnchantmentIconWidget.assetPath(ench)
-                                    : 'assets/cards/normal_back.jpg',
-                                fit: BoxFit.fill,
-                                filterQuality: FilterQuality.medium,
-                                errorBuilder: (_, _, _) =>
-                                    const SizedBox.shrink(),
-                              ),
+          return Transform.scale(
+            scale: scale,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Opacity(
+                  opacity: deckOpacity,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Transform.translate(
+                        offset: Offset(2.5 - pulse * 1.5, 2.5 - pulse * 1.5),
+                        child: Container(
+                          width: deckW,
+                          height: deckH,
+                          decoration: BoxDecoration(
+                            color: EndfieldColors.bgSubtle,
+                            borderRadius: BorderRadius.circular(3.0),
+                            border: Border.all(
+                              color:
+                                  enchColor?.withValues(alpha: 0.55) ??
+                                  EndfieldColors.borderBright,
                             ),
                           ),
-                        child!,
-                      ],
+                        ),
+                      ),
+                      Container(
+                        width: deckW,
+                        height: deckH,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: isHuman
+                              ? EndfieldColors.dialDark
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(3.0),
+                          border: Border.all(
+                            color: activeBorder,
+                            width: (flashYellow || ench != null)
+                                ? 1.8
+                                : (isHuman ? 1.5 : 1.0),
+                          ),
+                          boxShadow: (flashYellow || ench != null)
+                              ? [
+                                  BoxShadow(
+                                    color:
+                                        (flashYellow
+                                                ? EndfieldColors.yellow
+                                                : enchColor!)
+                                            .withValues(
+                                              alpha: flashYellow
+                                                  ? 0.45 * pulse
+                                                  : 0.35,
+                                            ),
+                                    blurRadius: flashYellow ? 8 : 6,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            // Official card back texture rotated radially outward per seat
+                            // (enchantment back when top card is enchanted, normal_back otherwise)
+                            if (widget.count > 0)
+                              Positioned.fill(
+                                child: RotatedBox(
+                                  quarterTurns: widget.quarterTurns,
+                                  child: Image.asset(
+                                    ench != null
+                                        ? EnchantmentIconWidget.assetPath(ench)
+                                        : 'assets/cards/normal_back.jpg',
+                                    fit: BoxFit.fill,
+                                    filterQuality: FilterQuality.medium,
+                                    errorBuilder: (_, _, _) =>
+                                        const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                            child!,
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (emberTier != null)
+                  Positioned(
+                    top: -5.0 * s,
+                    right: -4.5 * s,
+                    child: _DeckEmberBadge(
+                      key: ValueKey('deck_ember_badge_${widget.playerId}'),
+                      tier: emberTier,
+                      scale: s,
                     ),
                   ),
-                ],
-              ),
-            );
-          },
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: (widget.count > 0 ? 4.5 : 4.0) * widget.uiScale,
-              vertical: (widget.count > 0 ? 1.5 : 1.0) * widget.uiScale,
+              ],
             ),
-            decoration: widget.count > 0
-                ? BoxDecoration(
-                    color: const Color(0xD9181C21),
-                    border: Border.all(
-                      color: enchColor ?? const Color(0x88E7F2FF),
-                      width: 0.8,
-                    ),
-                  )
-                : null,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${widget.count}',
-                    style: TextStyle(
-                      fontSize: (isHuman ? 11.0 : 9.0) * widget.uiScale,
-                      fontWeight: FontWeight.w900,
-                      color: (isHuman || widget.count > 0)
-                          ? EndfieldColors.yellow
-                          : EndfieldColors.ink,
-                    ),
+          );
+        },
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: (widget.count > 0 ? 4.5 : 4.0) * s,
+            vertical: (widget.count > 0 ? 1.5 : 1.0) * s,
+          ),
+          decoration: widget.count > 0
+              ? BoxDecoration(
+                  color: const Color(0xD9181C21),
+                  border: Border.all(
+                    color: enchColor ?? const Color(0x88E7F2FF),
+                    width: 0.8,
                   ),
-                  SizedBox(width: 2 * widget.uiScale),
-                  Icon(
-                    Icons.style,
-                    size: (isHuman ? 9.5 : 8.0) * widget.uiScale,
+                )
+              : null,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${widget.count}',
+                  style: TextStyle(
+                    fontSize: (isHuman ? 11.0 : 9.0) * s,
+                    fontWeight: FontWeight.w900,
                     color: (isHuman || widget.count > 0)
-                        ? Colors.white
-                        : EndfieldColors.textSecondary,
+                        ? EndfieldColors.yellow
+                        : EndfieldColors.ink,
                   ),
-                ],
-              ),
+                ),
+                SizedBox(width: 2 * s),
+                Icon(
+                  Icons.style,
+                  size: (isHuman ? 9.5 : 8.0) * s,
+                  color: (isHuman || widget.count > 0)
+                      ? Colors.white
+                      : EndfieldColors.textSecondary,
+                ),
+              ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Compact upright badge pinned to the upper-right corner of a seat's draw deck
+/// whenever that alive player currently holds an Ember card (`1..3` tier).
+class _DeckEmberBadge extends StatelessWidget {
+  const _DeckEmberBadge({super.key, required this.tier, this.scale = 1.0});
+
+  final int tier;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final clampedTier = tier.clamp(1, 3);
+    final bg = EndfieldColors.emberTierColor(clampedTier);
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 2.8 * s, vertical: 1.1 * s),
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border.all(
+          color: EndfieldColors.ink,
+          width: clampedTier >= 3 ? 1.15 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: bg.withValues(alpha: 0.25 + clampedTier * 0.10),
+            blurRadius: (3.2 + clampedTier * 1.1) * s,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ChangeGlyphIcon.enchantment(
+            CardEnchantment.ember,
+            size: 8.8 * s,
+            color: Colors.white,
+          ),
+          SizedBox(width: 1.2 * s),
+          Text(
+            '$clampedTier',
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 8.5 * s,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              height: 1.0,
+            ),
+          ),
+        ],
       ),
     );
   }
