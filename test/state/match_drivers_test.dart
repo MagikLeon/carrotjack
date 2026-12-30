@@ -192,7 +192,7 @@ void main() {
         subjectCardId: 'c1',
         enchantment: CardEnchantment.ember,
         seatDeltas: const [
-          TriggerSeatDelta(seatIndex: 0, playerId: 'p0', limitDelta: -2),
+          TriggerSeatDelta(seatIndex: 0, playerId: 'p0', limitDelta: -3),
         ],
       );
       expect(MatchAnimationTimings.isTwoPhaseEvent(consumeEmber), isTrue);

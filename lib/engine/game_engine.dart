@@ -451,7 +451,12 @@ class GameEngine {
     if (players[seatIdx].isAlive &&
         !players[seatIdx].stood &&
         !players[seatIdx].busted) {
-      players = _beginDrawForPlayer(players, seatIdx, stepLogs);
+      players = _beginDrawForPlayer(
+        players,
+        seatIdx,
+        stepLogs,
+        pendingRevealDrawSeats: remainingQueue.toSet(),
+      );
     }
 
     _state = _state.copyWith(
@@ -469,8 +474,9 @@ class GameEngine {
   List<PlayerState> _beginDrawForPlayer(
     List<PlayerState> players,
     int idx,
-    List<String> stepLogs,
-  ) {
+    List<String> stepLogs, {
+    Set<int> pendingRevealDrawSeats = const {},
+  }) {
     final all = [...players];
     final p = all[idx];
 
@@ -513,7 +519,13 @@ class GameEngine {
     final drawn = nextPile.removeAt(0);
     nextPlayers[idx] = current.copyWith(drawPile: nextPile);
 
-    return _processDrawnCard(nextPlayers, idx, drawn, stepLogs);
+    return _processDrawnCard(
+      nextPlayers,
+      idx,
+      drawn,
+      stepLogs,
+      pendingRevealDrawSeats: pendingRevealDrawSeats,
+    );
   }
 
   List<PlayerState> _processDrawnCard(
@@ -522,6 +534,7 @@ class GameEngine {
     PlayingCard drawn,
     List<String> stepLogs, {
     String actionLabel = '抽牌',
+    Set<int> pendingRevealDrawSeats = const {},
   }) {
     // Stage 2: On-card-revealed hooks (drawn from drawPile, before entering hand/scoring, e.g. 附术·回溯)
     final isActiveDraw = _state.stepNumber >= 2;
@@ -560,6 +573,7 @@ class GameEngine {
       rt: _runtime,
       isActiveDraw: isActiveDraw,
       activeRoundModifier: _state.activeRoundModifier,
+      pendingRevealDrawSeats: pendingRevealDrawSeats,
     );
     _recordCardEnteredLogs(
       afterPlayers: after,
@@ -597,7 +611,14 @@ class GameEngine {
     );
 
     final stepLogs = <String>[];
-    all = _processDrawnCard(all, idx, chosen, stepLogs, actionLabel: '入伍检查选抽');
+    all = _processDrawnCard(
+      all,
+      idx,
+      chosen,
+      stepLogs,
+      actionLabel: '入伍检查选抽',
+      pendingRevealDrawSeats: _state.revealDrawQueue.toSet(),
+    );
     _state = _state.copyWith(
       players: all,
       battleLog: stepLogs.isEmpty

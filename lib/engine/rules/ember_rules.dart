@@ -10,12 +10,33 @@ import 'score_calculator.dart';
 /// Pure Dart rules for the Reverie-exclusive 「附术·火种」 (`CardEnchantment.ember`).
 ///
 /// Covers:
+/// - Tier-to-limit-penalty bidirectional mapping (`-1 / -3 / -5`)
 /// - Global (<= 2) & per-player (<= 1) deduplicated ember counting across alive seats
 /// - Round-start anti-bury shuffle placing ember cards within the top 6 of drawPile
-/// - Post-bust resolution: non-bust reward + 3-tier fallback pass / tier-3 defuse,
-///   and bust explosion destruction + opponent gold compensation
+/// - Post-bust resolution: non-bust reward + 3-tier fallback pass (skipping top
+///   draw card of opponents still pending in `revealDrawQueue` this step) / tier-3
+///   defuse, and bust explosion destruction + opponent gold compensation
 class EmberRules {
   EmberRules._();
+
+  /// Returns the round point-limit penalty magnitude for an ember of [tier] (`1..3`):
+  /// Tier 1 -> `1` (`-1`), Tier 2 -> `3` (`-3`), Tier 3 -> `5` (`-5`).
+  static int limitPenaltyForTier(int tier) {
+    return switch (tier.clamp(1, 3)) {
+      1 => 1,
+      2 => 3,
+      _ => 5,
+    };
+  }
+
+  /// Maps a negative ember consume event [limitDelta] back to its tier (`1..3`):
+  /// `-1` -> `1`, `-3` -> `2`, `-5` -> `3`.
+  static int tierFromLimitDelta(int limitDelta) {
+    final penalty = -limitDelta;
+    if (penalty >= 5) return 3;
+    if (penalty >= 3) return 2;
+    return 1;
+  }
 
   /// Collects unique card IDs carrying [CardEnchantment.ember] held by [player]
   /// across permanentDeck, hand, drawPile, and discardedThisRound.
@@ -142,6 +163,7 @@ class EmberRules {
     required int emberTier,
     required BlessingRuntime rt,
     bool emberAirdropActive = false,
+    Set<int> pendingRevealDrawSeats = const {},
   }) {
     final tier = emberTier.clamp(1, 3);
     final all = [...players];
@@ -230,6 +252,7 @@ class EmberRules {
       carrierIndex: carrierIndex,
       nextTier: nextTier,
       rt: rt,
+      pendingRevealDrawSeats: pendingRevealDrawSeats,
     );
 
     if (passRes.targetIndex == null) {
@@ -329,12 +352,17 @@ class EmberRules {
 
   /// Passes a [nextTier] ember onto a random eligible opponent using 3-tier
   /// fallback card selection without ever overwriting existing enchantments.
+  ///
+  /// Opponents still pending in [pendingRevealDrawSeats] this step have their
+  /// imminent top draw card (`drawPile[0]`) excluded from both eligibility and
+  /// card selection to prevent same-step clockwise chain detonations.
   static ({List<PlayerState> players, int? targetIndex, String? cardId})
   _passEmberToOpponent({
     required List<PlayerState> players,
     required int carrierIndex,
     required int nextTier,
     required BlessingRuntime rt,
+    Set<int> pendingRevealDrawSeats = const {},
   }) {
     if (globalEmberCount(players) >= rt.config.maxGlobalEmbers) {
       return (players: players, targetIndex: null, cardId: null);
@@ -346,7 +374,8 @@ class EmberRules {
       final other = players[i];
       if (other.id == carrierId || !other.isAlive) continue;
       if (playerEmberCount(other) >= rt.config.maxPlayerEmbers) continue;
-      if (!other.permanentDeck.any((c) => c.enchantment == null)) continue;
+      final skipTop = _shouldSkipPendingTopDraw(other, pendingRevealDrawSeats);
+      if (!_hasEligiblePassCard(other, skipTopDrawCard: skipTop)) continue;
       eligibleIndices.add(i);
     }
 
@@ -356,7 +385,12 @@ class EmberRules {
 
     final targetIndex = eligibleIndices[rt.rng.nextInt(eligibleIndices.length)];
     final target = players[targetIndex];
-    final chosenCardId = pickPassTargetCardId(target, rt.rng);
+    final skipTop = _shouldSkipPendingTopDraw(target, pendingRevealDrawSeats);
+    final chosenCardId = pickPassTargetCardId(
+      target,
+      rt.rng,
+      skipTopDrawCard: skipTop,
+    );
     if (chosenCardId == null) {
       return (players: players, targetIndex: null, cardId: null);
     }
@@ -374,41 +408,79 @@ class EmberRules {
     );
   }
 
-  /// 3-tier fallback card selection on [target] (strictly `enchantment == null`):
-  /// 1. Random unenchanted non-temporary card within `drawPile[0..2]`
-  /// 2. Random unenchanted non-temporary card within `drawPile[3..]`
-  /// 3. Random unenchanted card within `permanentDeck` (deferred to next round)
-  static String? pickPassTargetCardId(PlayerState target, Random rng) {
-    final permIds = target.permanentDeck.map((c) => c.id).toSet();
+  static bool _shouldSkipPendingTopDraw(
+    PlayerState target,
+    Set<int> pendingRevealDrawSeats,
+  ) {
+    return !target.stood &&
+        !target.busted &&
+        pendingRevealDrawSeats.contains(target.seatIndex);
+  }
 
-    // Tier 1: top 3 of drawPile
-    final topLimit = min(3, target.drawPile.length);
+  static bool _hasEligiblePassCard(
+    PlayerState target, {
+    required bool skipTopDrawCard,
+  }) {
+    final excludedTopId = skipTopDrawCard && target.drawPile.isNotEmpty
+        ? target.drawPile.first.id
+        : null;
+    return target.permanentDeck.any(
+      (c) => c.enchantment == null && c.id != excludedTopId,
+    );
+  }
+
+  /// 3-tier fallback card selection on [target] (strictly `enchantment == null`):
+  /// - When [skipTopDrawCard] is `false` (already drew / stood this step):
+  ///   1. Random unenchanted non-temporary card within `drawPile[0..2]`
+  ///   2. Random unenchanted non-temporary card within `drawPile[3..]`
+  ///   3. Random unenchanted card within `permanentDeck` (deferred to next round)
+  /// - When [skipTopDrawCard] is `true` (still queued in `revealDrawQueue` to
+  ///   flip `drawPile[0]` later this same step):
+  ///   1. Random unenchanted non-temporary card within `drawPile[1..3]`
+  ///   2. Random unenchanted non-temporary card within `drawPile[4..]`
+  ///   3. Random unenchanted card within `permanentDeck` excluding `drawPile.first.id`
+  static String? pickPassTargetCardId(
+    PlayerState target,
+    Random rng, {
+    bool skipTopDrawCard = false,
+  }) {
+    final permIds = target.permanentDeck.map((c) => c.id).toSet();
+    final excludedTopId = skipTopDrawCard && target.drawPile.isNotEmpty
+        ? target.drawPile.first.id
+        : null;
+    final startIdx = excludedTopId != null ? 1 : 0;
+
+    // Tier 1: top 3 eligible slots (`drawPile[0..2]` or `drawPile[1..3]`)
+    final topLimit = min(startIdx + 3, target.drawPile.length);
     final tier1 = <PlayingCard>[
-      for (int i = 0; i < topLimit; i++)
+      for (int i = startIdx; i < topLimit; i++)
         if (target.drawPile[i].enchantment == null &&
             !target.drawPile[i].isTemporary &&
-            permIds.contains(target.drawPile[i].id))
+            permIds.contains(target.drawPile[i].id) &&
+            target.drawPile[i].id != excludedTopId)
           target.drawPile[i],
     ];
     if (tier1.isNotEmpty) {
       return tier1[rng.nextInt(tier1.length)].id;
     }
 
-    // Tier 2: remainder of drawPile (index >= 3)
+    // Tier 2: remainder of drawPile (`drawPile[3..]` or `drawPile[4..]`)
     final tier2 = <PlayingCard>[
       for (int i = topLimit; i < target.drawPile.length; i++)
         if (target.drawPile[i].enchantment == null &&
             !target.drawPile[i].isTemporary &&
-            permIds.contains(target.drawPile[i].id))
+            permIds.contains(target.drawPile[i].id) &&
+            target.drawPile[i].id != excludedTopId)
           target.drawPile[i],
     ];
     if (tier2.isNotEmpty) {
       return tier2[rng.nextInt(tier2.length)].id;
     }
 
-    // Tier 3: remaining unenchanted cards in permanentDeck (takes effect next round)
+    // Tier 3: remaining unenchanted cards in permanentDeck (takes effect next round,
+    // still excluding the pending top draw card so it cannot loop back onto drawPile[0]).
     final tier3 = target.permanentDeck
-        .where((c) => c.enchantment == null)
+        .where((c) => c.enchantment == null && c.id != excludedTopId)
         .toList(growable: false);
     if (tier3.isNotEmpty) {
       return tier3[rng.nextInt(tier3.length)].id;

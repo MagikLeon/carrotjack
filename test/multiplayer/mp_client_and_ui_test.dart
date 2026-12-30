@@ -13,6 +13,7 @@ import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/projection/state_projector.dart';
+import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/multiplayer/client/local_server_config.dart';
 import 'package:carrotjack/multiplayer/client/mp_client.dart';
 import 'package:carrotjack/multiplayer/lan/lan_discovery.dart';
@@ -1095,7 +1096,8 @@ void main() {
           for (final tier in const [1, 2, 3]) {
             if (find.text('附术·火种 $tier阶').evaluate().isNotEmpty) {
               seenTiers.add(tier);
-              expect(find.textContaining('本轮上限 -$tier'), findsOneWidget);
+              final penalty = EmberRules.limitPenaltyForTier(tier);
+              expect(find.textContaining('本轮上限 -$penalty'), findsOneWidget);
             }
           }
           expect(tester.takeException(), isNull);

@@ -8,6 +8,7 @@ import '../models/game_state.dart';
 import '../models/player_model.dart';
 import '../models/shop_model.dart';
 import '../rules/blessing_effects.dart';
+import '../rules/ember_rules.dart';
 import '../rules/score_calculator.dart';
 import '../rules/shop_generator.dart';
 
@@ -447,7 +448,8 @@ class AiStrategy {
           var s = _scoreCardForAi(ai, c, prefArch);
           if (isNonEmberEnchant && c.isEmber) {
             // Overwriting an ember card is a paid defuse + upgrade.
-            s += 8.0 + c.resolvedEmberTier * 2.0;
+            s +=
+                8.0 + EmberRules.limitPenaltyForTier(c.resolvedEmberTier) * 2.0;
           }
           if (isNonEmberEnchant ? (s > targetScore) : (s < targetScore)) {
             targetScore = s;
@@ -603,7 +605,11 @@ class AiStrategy {
         CardEnchantment.retrospect => 3.5,
         CardEnchantment.multicolor || CardEnchantment.kingdom => 3.0,
         CardEnchantment.ember =>
-          emberSafeBuild ? 0.5 : (-2.5 - card.resolvedEmberTier * 0.5),
+          emberSafeBuild
+              ? 0.5
+              : (-2.0 -
+                    EmberRules.limitPenaltyForTier(card.resolvedEmberTier) *
+                        0.8),
       };
     }
     if (card.isAce) score += 2.5;

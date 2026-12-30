@@ -1423,6 +1423,7 @@ class BlessingEffects {
     required BlessingRuntime rt,
     bool isActiveDraw = false,
     RoundModifierId? activeRoundModifier,
+    Set<int> pendingRevealDrawSeats = const {},
   }) {
     final prevMod = rt.activeRoundModifier;
     if (activeRoundModifier != null) {
@@ -1495,6 +1496,7 @@ class BlessingEffects {
           rt: rt,
           emberAirdropActive:
               rt.activeRoundModifier == RoundModifierId.emberAirdrop,
+          pendingRevealDrawSeats: pendingRevealDrawSeats,
         );
         p = afterBlessings[playerIndex];
       }
@@ -1662,8 +1664,9 @@ class BlessingEffects {
       );
     } else if (rawEnchantment == CardEnchantment.ember) {
       final tier = drawnCard.resolvedEmberTier;
-      p = p.copyWith(roundLimitBonus: p.roundLimitBonus - tier);
-      p = _appendLog(p, '附术·火种（$tier 阶）：本轮上限 -$tier');
+      final penalty = EmberRules.limitPenaltyForTier(tier);
+      p = p.copyWith(roundLimitBonus: p.roundLimitBonus - penalty);
+      p = _appendLog(p, '附术·火种（$tier 阶）：本轮上限 -$penalty');
       card = card.copyWith(clearEnchantment: true);
       p = _mutateCardById(
         p,
@@ -1681,10 +1684,10 @@ class BlessingEffects {
         effects: [
           TriggerEffectItem(
             icon: TriggerEffectIcon.limitDown,
-            label: '$tier 阶火种消耗：本轮点数上限 -$tier',
+            label: '$tier 阶火种消耗：本轮点数上限 -$penalty',
           ),
         ],
-        limitDelta: -tier,
+        limitDelta: -penalty,
         overrideBusted: false,
       );
     }
@@ -2755,9 +2758,11 @@ class BlessingEffects {
         extraLimitDelta += 3;
       }
 
-      // 附术·火种：本轮上限 -1/-2/-3
+      // 附术·火种：本轮上限 -1/-3/-5
       if (simCard.isEmber) {
-        extraLimitDelta -= simCard.resolvedEmberTier;
+        extraLimitDelta -= EmberRules.limitPenaltyForTier(
+          simCard.resolvedEmberTier,
+        );
       }
 
       // 换血：≥5 的数字牌点数 -1（早于夺城、7的僭越判定与最终点数计算）

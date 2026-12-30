@@ -96,7 +96,7 @@ enum CardEnchantment {
   kingdom('王国', '抽到这张牌时，该牌失去附术·王国，本轮点数上限 +3。', isPermanent: false),
   ember(
     '火种',
-    '抽到时消耗：本轮上限 -1/-2/-3；未爆立即获赏并升阶传出（3 阶拆弹销毁）；爆牌原地炸膛。',
+    '抽到时消耗：本轮上限 -1/-3/-5；未爆立即获赏并升阶传出（3 阶拆弹销毁）；爆牌原地炸膛。',
     isPermanent: false,
     isExpanded: true,
   );

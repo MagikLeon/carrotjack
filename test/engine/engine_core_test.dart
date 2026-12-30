@@ -5573,20 +5573,20 @@ void main() {
         ],
         blessings: [],
       );
-      // Raw bust prob: 13 + 7 = 20 <= 21 -> 0% (does NOT leak -3 ember penalty!)
+      // Raw bust prob: 13 + 7 = 20 <= 21 -> 0% (does NOT leak -5 ember penalty!)
       final rawProb = ScoreCalculator.calculateRawBustProbability(
         hand: pRisk.hand,
         drawPile: pRisk.drawPile,
         pointLimit: 21,
       );
       expect(rawProb.percent, 0);
-      // Deterministic draw preview accounts for -3 limit -> 20 > 18 -> busted
+      // Deterministic draw preview accounts for -5 limit -> 20 > 16 -> busted
       final preview = BlessingEffects.previewDrawOutcome(
         player: pRisk,
         card: emberSeven,
         defaultPointLimit: 21,
       );
-      expect(preview.pointLimit, 18);
+      expect(preview.pointLimit, 16);
       expect(preview.isBusted, isTrue);
     });
   });

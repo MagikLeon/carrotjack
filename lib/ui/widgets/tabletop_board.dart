@@ -7,6 +7,7 @@ import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
 import '../../engine/models/trigger_event.dart';
+import '../../engine/rules/ember_rules.dart';
 import '../../engine/rules/points_standings.dart';
 import '../../engine/rules/score_calculator.dart';
 import '../../state/animation_timings.dart';
@@ -176,7 +177,7 @@ class _TabletopBoardState extends State<TabletopBoard>
   static int _resolveEventEmberTier(TriggerEvent ev) {
     final limitDelta = ev.deltaForPlayer(ev.playerId)?.limitDelta;
     if (limitDelta != null && limitDelta < 0) {
-      return limitDelta.abs().clamp(1, 3);
+      return EmberRules.tierFromLimitDelta(limitDelta);
     }
     return 1;
   }

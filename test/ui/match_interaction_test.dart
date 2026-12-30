@@ -5758,6 +5758,7 @@ void main() {
               const ValueKey('codex_ench_card_ember'),
             );
             expect(emberCardFinder, findsOneWidget);
+            expect(find.textContaining('本轮上限 -1/-3/-5'), findsOneWidget);
             final emberTagRect = tester.getRect(find.text('一次性附术'));
             final emberReverieRect = tester.getRect(
               find.byKey(const ValueKey('codex_ench_reverie_ember')),

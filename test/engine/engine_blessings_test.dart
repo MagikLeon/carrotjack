@@ -4423,7 +4423,14 @@ void main() {
       );
     }
 
-    test('Tier 1/2 non-bust consume (-1/-2 limit), reward, and escalate-pass to opponent; Tier 3 defuses & destroys', () {
+    test('Tier 1/2 non-bust consume (-1/-3 limit), reward, and escalate-pass to opponent; Tier 3 (-5 limit) defuses & destroys', () {
+      expect(EmberRules.limitPenaltyForTier(1), 1);
+      expect(EmberRules.limitPenaltyForTier(2), 3);
+      expect(EmberRules.limitPenaltyForTier(3), 5);
+      expect(EmberRules.tierFromLimitDelta(-1), 1);
+      expect(EmberRules.tierFromLimitDelta(-3), 2);
+      expect(EmberRules.tierFromLimitDelta(-5), 3);
+
       final rt = makeReverieRt(11);
       const emberT1 = PlayingCard(
         id: 'e1',
@@ -4516,16 +4523,21 @@ void main() {
       );
       expect(passEv.sourceSubtitle, contains('2 阶'));
 
-      // Tier 2 draw by Opp: 6 <= 19 (21 - 2) -> +3 gold, +3 extra, pass Tier 3 back to p0
+      // Tier 2 draw by Opp: 6 <= 18 (21 - 3) -> +3 gold, +3 extra, pass Tier 3 back to p0
       final afterT2 = BlessingEffects.onCardEnteredHand(
         players: afterT1,
         playerIndex: 1,
         drawnCard: passedPileCard,
         rt: rt,
       );
-      rt.drainEvents();
+      final eventsT2 = rt.drainEvents();
       expect(afterT2[1].busted, isFalse);
-      expect(afterT2[1].pointLimit(21), 19);
+      expect(afterT2[1].pointLimit(21), 18); // 21 - 3
+      final consumeEvT2 = eventsT2.firstWhere(
+        (e) =>
+            e.enchantment == CardEnchantment.ember && e.subjectCardId != null,
+      );
+      expect(consumeEvT2.seatDeltas.first.limitDelta, -3);
       expect(afterT2[1].gold, 3);
       expect(afterT2[1].roundExtraPoints, 3);
       expect(EmberRules.playerHasEmber(afterT2[1]), isFalse);
@@ -4548,12 +4560,44 @@ void main() {
         rt: rt,
         activeRoundModifier: RoundModifierId.emberAirdrop,
       );
-      rt.drainEvents();
+      final eventsT3 = rt.drainEvents();
       expect(afterT3[0].busted, isFalse);
-      expect(afterT3[0].pointLimit(21), 18); // 21 - 3
+      expect(afterT3[0].pointLimit(21), 16); // 21 - 5
+      final consumeEvT3 = eventsT3.firstWhere(
+        (e) =>
+            e.enchantment == CardEnchantment.ember && e.subjectCardId != null,
+      );
+      expect(consumeEvT3.seatDeltas.first.limitDelta, -5);
       expect(afterT3[0].gold, 6); // 4 base + 2 airdrop
       expect(afterT3[0].roundExtraPoints, 8);
       expect(EmberRules.globalEmberCount(afterT3), 0);
+
+      // previewDrawOutcome mirrors -1 / -3 / -5 limit penalties
+      const previewPlayer = PlayerState(
+        id: 'pv',
+        name: 'PV',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        hand: [PlayingCard(id: 'h10', suit: CardSuit.club, rank: CardRank.ten)],
+        blessings: [],
+      );
+      for (final entry in [(1, 20), (2, 18), (3, 16)]) {
+        final pv = BlessingEffects.previewDrawOutcome(
+          player: previewPlayer,
+          card: PlayingCard(
+            id: 'pv_e${entry.$1}',
+            suit: CardSuit.heart,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.ember,
+            emberTier: entry.$1,
+          ),
+          defaultPointLimit: 21,
+        );
+        expect(pv.pointLimit, entry.$2);
+      }
     });
 
     test('Bust-prevention saves (复生 / 命结 / 巨像越界) count as non-bust for ember reward & pass/defuse', () {
@@ -4571,7 +4615,7 @@ void main() {
         rank: CardRank.three,
       );
 
-      // 1. 复生 saves 10 + 10 = 20 against limit 19 (21 - 2) -> 复生 raises limit to 21 -> NOT busted!
+      // 1. 复生 saves 10 + 10 = 20 against limit 18 (21 - 3, overflow = 2) -> 复生 raises limit to 20 -> NOT busted!
       const carrierFuSheng = PlayerState(
         id: 'p0',
         name: 'FuSheng',
@@ -4908,6 +4952,359 @@ void main() {
       );
       // Active tabletop hand must remain unmutated!
       expect(applied.hand.first.enchantment, isNull);
+    });
+
+    test('Pending revealDrawQueue opponent skips drawPile[0] across all 3 tiers (drawPile[1..3] -> drawPile[4..] -> permanentDeck excluding top) and safely extinguishes when only top card is unenchanted', () {
+      final rng = Random(77);
+      const topCard = PlayingCard(
+        id: 'top0',
+        suit: CardSuit.spade,
+        rank: CardRank.two,
+      );
+      const c1 = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.heart,
+        rank: CardRank.three,
+        enchantment: CardEnchantment.gold,
+      );
+      const c2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+      );
+      const c3 = PlayingCard(
+        id: 'c3',
+        suit: CardSuit.diamond,
+        rank: CardRank.five,
+        enchantment: CardEnchantment.kingdom,
+      );
+      const c4 = PlayingCard(
+        id: 'c4',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+      );
+      const cHand = PlayingCard(
+        id: 'cH',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+
+      // Tier 1 (skipTopDrawCard: true): skips top0, picks c2 from drawPile[1..3]
+      const targetSkipT1 = PlayerState(
+        id: 't1',
+        name: 'T1',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [topCard, c1, c2, c3, c4, cHand],
+        drawPile: [topCard, c1, c2, c3, c4],
+        hand: [cHand],
+        blessings: [],
+      );
+      for (int i = 0; i < 20; i++) {
+        expect(
+          EmberRules.pickPassTargetCardId(
+            targetSkipT1,
+            rng,
+            skipTopDrawCard: true,
+          ),
+          'c2',
+        );
+      }
+
+      // Tier 2 (skipTopDrawCard: true): drawPile[1..3] all enchanted -> falls back to drawPile[4] (c4), never top0
+      final targetSkipT2 = targetSkipT1.copyWith(
+        permanentDeck: [
+          topCard,
+          c1,
+          c2.copyWith(enchantment: CardEnchantment.retrospect),
+          c3,
+          c4,
+          cHand,
+        ],
+        drawPile: [
+          topCard,
+          c1,
+          c2.copyWith(enchantment: CardEnchantment.retrospect),
+          c3,
+          c4,
+        ],
+      );
+      for (int i = 0; i < 20; i++) {
+        expect(
+          EmberRules.pickPassTargetCardId(
+            targetSkipT2,
+            rng,
+            skipTopDrawCard: true,
+          ),
+          'c4',
+        );
+      }
+
+      // Tier 3 (skipTopDrawCard: true): drawPile[1..] all enchanted -> falls back to permanentDeck (cHand), still excluding top0!
+      final targetSkipT3 = targetSkipT2.copyWith(
+        permanentDeck: [
+          topCard,
+          c1,
+          c2.copyWith(enchantment: CardEnchantment.retrospect),
+          c3,
+          c4.copyWith(enchantment: CardEnchantment.multicolor),
+          cHand,
+        ],
+        drawPile: [
+          topCard,
+          c1,
+          c2.copyWith(enchantment: CardEnchantment.retrospect),
+          c3,
+          c4.copyWith(enchantment: CardEnchantment.multicolor),
+        ],
+      );
+      for (int i = 0; i < 20; i++) {
+        expect(
+          EmberRules.pickPassTargetCardId(
+            targetSkipT3,
+            rng,
+            skipTopDrawCard: true,
+          ),
+          'cH',
+        );
+      }
+
+      // Only top0 is unenchanted -> skipTopDrawCard returns null (never wraps back via permanentDeck!)
+      final targetOnlyTop = targetSkipT3.copyWith(
+        permanentDeck: [
+          topCard,
+          c1,
+          c2.copyWith(enchantment: CardEnchantment.retrospect),
+          c3,
+          c4.copyWith(enchantment: CardEnchantment.multicolor),
+          cHand.copyWith(enchantment: CardEnchantment.gold),
+        ],
+        hand: [cHand.copyWith(enchantment: CardEnchantment.gold)],
+      );
+      expect(
+        EmberRules.pickPassTargetCardId(
+          targetOnlyTop,
+          rng,
+          skipTopDrawCard: true,
+        ),
+        isNull,
+      );
+      // Contrast: when NOT pending (already drew/stood), top0 IS still eligible
+      expect(
+        EmberRules.pickPassTargetCardId(
+          targetOnlyTop,
+          rng,
+          skipTopDrawCard: false,
+        ),
+        'top0',
+      );
+
+      // Opponent selection excludes a pending opponent whose only unenchanted card is drawPile[0],
+      // extinguishing safely while carrier keeps survival reward.
+      final rt = makeReverieRt(78);
+      const emberT1 = PlayingCard(
+        id: 'em_pass',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const carrier = PlayerState(
+        id: 'p0',
+        name: 'Carrier',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 1,
+        permanentDeck: [emberT1],
+        blessings: [],
+      );
+      final afterExtinguish = BlessingEffects.onCardEnteredHand(
+        players: [carrier, targetOnlyTop],
+        playerIndex: 0,
+        drawnCard: emberT1,
+        rt: rt,
+        pendingRevealDrawSeats: const {1},
+      );
+      final extEvents = rt.drainEvents();
+      expect(afterExtinguish[0].gold, 3); // carrier still receives +2 gold
+      expect(EmberRules.globalEmberCount(afterExtinguish), 0);
+      expect(afterExtinguish[1].drawPile.first.enchantment, isNull);
+      expect(
+        extEvents.any(
+          (e) => e.effects.any((it) => it.label.contains('无合适目标，火种安全熄灭')),
+        ),
+        isTrue,
+      );
+
+      // If another eligible opponent exists (e.g. already drew/stood with only top0 unenchanted),
+      // opponent selection skips the ineligible pending seat and passes to the eligible seat.
+      final stoodOpp = PlayerState(
+        id: 't2',
+        name: 'T2Stood',
+        seatIndex: 2,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        stood: true,
+        permanentDeck: targetOnlyTop.permanentDeck,
+        drawPile: targetOnlyTop.drawPile,
+        hand: targetOnlyTop.hand,
+        blessings: const [],
+      );
+      final afterFallbackOpp = BlessingEffects.onCardEnteredHand(
+        players: [carrier, targetOnlyTop, stoodOpp],
+        playerIndex: 0,
+        drawnCard: emberT1,
+        rt: rt,
+        pendingRevealDrawSeats: const {1},
+      );
+      rt.drainEvents();
+      expect(EmberRules.playerHasEmber(afterFallbackOpp[1]), isFalse);
+      expect(EmberRules.playerHasEmber(afterFallbackOpp[2]), isTrue);
+      expect(afterFallbackOpp[2].drawPile.first.isEmber, isTrue);
+      expect(afterFallbackOpp[2].drawPile.first.resolvedEmberTier, 2);
+    });
+
+    test('GameEngine same-step clockwise reveal never chains ember onto next queued seat drawPile[0] (normal draw & 入伍检查)', () {
+      const p0Ember = PlayingCard(
+        id: 'p0_e1',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const p0Plain = PlayingCard(
+        id: 'p0_p2',
+        suit: CardSuit.club,
+        rank: CardRank.three,
+      );
+      const p1Top = PlayingCard(
+        id: 'p1_top',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
+      const p1Next = PlayingCard(
+        id: 'p1_next',
+        suit: CardSuit.diamond,
+        rank: CardRank.six,
+      );
+
+      const config = GameBalanceConfig(cardPoolMode: CardPoolMode.reverie);
+      final state = GameState(
+        config: config,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0, 1],
+        players: const [
+          PlayerState(
+            id: 'p0',
+            name: 'P0',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [p0Ember, p0Plain],
+            drawPile: [p0Ember, p0Plain],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p1',
+            name: 'P1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [p1Top, p1Next],
+            drawPile: [p1Top, p1Next],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p2',
+            name: 'P2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 0,
+            eliminated: true,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p3',
+            name: 'P3',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 0,
+            eliminated: true,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(state, seed: 99);
+      // Seat 0 draws Tier 1 ember while Seat 1 is still in revealDrawQueue ->
+      // Tier 2 ember must land on p1_next (drawPile[1]), NEVER p1_top (drawPile[0]).
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[0].pointLimit(21), 20);
+      expect(engine.state.players[0].gold, 2);
+      expect(engine.state.revealDrawQueue, const [1]);
+      expect(engine.state.players[1].drawPile[0].id, 'p1_top');
+      expect(engine.state.players[1].drawPile[0].enchantment, isNull);
+      expect(engine.state.players[1].drawPile[1].id, 'p1_next');
+      expect(engine.state.players[1].drawPile[1].isEmber, isTrue);
+      expect(engine.state.players[1].drawPile[1].resolvedEmberTier, 2);
+
+      // Next reveal pops Seat 1: flips clean p1_top, NO same-step ember detonation!
+      engine.dispatch(const AdvanceStepRevealAction());
+      expect(engine.state.players[1].hand.last.id, 'p1_top');
+      expect(engine.state.players[1].pointLimit(21), 21);
+      expect(engine.state.players[1].gold, 0);
+      expect(EmberRules.playerHasEmber(engine.state.players[1]), isTrue);
+
+      // Also verify 入伍检查 (enlistmentInspect) preserves remaining revealDrawQueue guard!
+      final p0LargeDeck = <PlayingCard>[
+        p0Ember,
+        for (int i = 0; i < 11; i++)
+          PlayingCard(id: 'p0_d$i', suit: CardSuit.club, rank: CardRank.two),
+      ];
+      final enlistState = state.copyWith(
+        revealDrawQueue: const [0, 1],
+        players: [
+          state.players[0].copyWith(
+            permanentDeck: p0LargeDeck,
+            drawPile: p0LargeDeck,
+            blessings: const [OwnedBlessing(id: BlessingId.ruWuJianCha)],
+          ),
+          state.players[1],
+          state.players[2],
+          state.players[3],
+        ],
+      );
+      final enlistEngine = GameEngine.fromState(enlistState, seed: 101);
+      enlistEngine.dispatch(const AdvanceStepRevealAction());
+      expect(enlistEngine.state.revealDrawQueue, const [1]);
+      expect(
+        enlistEngine.state.players[0].currentInteraction?.kind,
+        PendingInteractionKind.enlistmentInspect,
+      );
+      enlistEngine.dispatch(
+        const ResolveEnlistmentAction(playerId: 'p0', chosenCardId: 'p0_e1'),
+      );
+      // Even after enlistment interaction, Seat 1's p1_top was still skipped!
+      expect(enlistEngine.state.players[1].drawPile[0].id, 'p1_top');
+      expect(enlistEngine.state.players[1].drawPile[0].enchantment, isNull);
+      expect(enlistEngine.state.players[1].drawPile[1].id, 'p1_next');
+      expect(enlistEngine.state.players[1].drawPile[1].isEmber, isTrue);
+      expect(enlistEngine.state.players[1].drawPile[1].resolvedEmberTier, 2);
     });
 
     test('扩军 strips ember on duplicated card, 玫瑰回应 strips ember on opponent copy, and 裁军 discard never triggers/consumes ember', () {

@@ -2325,7 +2325,7 @@ void main() {
                 0.15,
               ),
               (
-                '2 阶火种 · 上限-2 / 炽橙红',
+                '2 阶火种 · 上限-3 / 炽橙红',
                 const PlayingCard(
                   id: 'em2_d',
                   suit: CardSuit.diamond,
@@ -2343,7 +2343,7 @@ void main() {
                 0.18,
               ),
               (
-                '3 阶火种 · 上限-3 / 深焰朱红',
+                '3 阶火种 · 上限-5 / 深焰朱红',
                 const PlayingCard(
                   id: 'em3_h',
                   suit: CardSuit.heart,
