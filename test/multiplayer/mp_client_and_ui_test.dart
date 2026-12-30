@@ -262,22 +262,29 @@ void main() {
         final hostUpdated = host.messages.firstWhere(
           (m) =>
               m is RoomSnapshotServerMessage &&
-              m.room.config.cardPoolMode == CardPoolMode.reverie,
+              m.room.config.cardPoolMode == CardPoolMode.reverie &&
+              m.room.config.enableRoundModifiers,
         );
         final guestUpdated = guest.messages.firstWhere(
           (m) =>
               m is RoomSnapshotServerMessage &&
-              m.room.config.cardPoolMode == CardPoolMode.reverie,
+              m.room.config.cardPoolMode == CardPoolMode.reverie &&
+              m.room.config.enableRoundModifiers,
         );
         host.send(
           const UpdateRoomConfigClientMessage(
-            config: RoomConfig(cardPoolMode: CardPoolMode.reverie),
+            config: RoomConfig(
+              cardPoolMode: CardPoolMode.reverie,
+              enableRoundModifiers: true,
+            ),
           ),
         );
         final hostSnap = (await hostUpdated) as RoomSnapshotServerMessage;
         final guestSnap = (await guestUpdated) as RoomSnapshotServerMessage;
         expect(hostSnap.room.config.cardPoolMode, CardPoolMode.reverie);
+        expect(hostSnap.room.config.enableRoundModifiers, isTrue);
         expect(guestSnap.room.config.cardPoolMode, CardPoolMode.reverie);
+        expect(guestSnap.room.config.enableRoundModifiers, isTrue);
 
         final guestReadySnap = host.messages.firstWhere(
           (m) => m is RoomSnapshotServerMessage && m.room.allNonHostHumansReady,
@@ -291,6 +298,7 @@ void main() {
         host.send(const StartMatchClientMessage());
         final matchMsg = (await guestMatchUpdate) as MatchUpdateServerMessage;
         expect(matchMsg.state.config.cardPoolMode, CardPoolMode.reverie);
+        expect(matchMsg.state.config.enableRoundModifiers, isTrue);
       },
     );
   });
@@ -399,6 +407,7 @@ void main() {
             timerPreset: TurnTimerPreset.standard,
             cardPoolMode: CardPoolMode.reverie,
             matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
           ),
           seats: [
             RoomSeat(
@@ -642,7 +651,8 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // 4. RulesSettingsScreen clearly labels match format, card pool mode,
-        //    AI difficulty, animation speed, archetype boost, and fastAi as host-managed
+        //    round modifiers, AI difficulty, animation speed, archetype boost,
+        //    and fastAi as host-managed
         await tester.pumpWidget(
           ProviderScope(
             key: const ValueKey('mp_settings_scope'),
@@ -656,6 +666,7 @@ void main() {
                       archetypeBoostPreset: ArchetypeBoostPreset.strong,
                       cardPoolMode: CardPoolMode.reverie,
                       matchFormat: MatchFormat.points,
+                      enableRoundModifiers: true,
                     ),
                   ),
                 ),
@@ -669,11 +680,13 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('仅单机生效'), findsNothing);
-        expect(find.text('房主统一控制'), findsNWidgets(5));
+        expect(find.text('房主统一控制'), findsNWidgets(6));
         expect(find.text('赛制模式'), findsOneWidget);
         expect(find.textContaining('当前 定轮积分'), findsOneWidget);
         expect(find.text('卡池模式'), findsOneWidget);
         expect(find.textContaining('当前 狂想'), findsOneWidget);
+        expect(find.text('牌局异变'), findsOneWidget);
+        expect(find.textContaining('当前 开启'), findsOneWidget);
         expect(find.text('商店体系偏好'), findsOneWidget);
         expect(find.textContaining('当前 强定向'), findsOneWidget);
         expect(find.text('AI 极速演算（仅单机生效）'), findsOneWidget);
@@ -711,14 +724,18 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Scroll left-side rules ListView down to verify Section 05 is rendered.
+        // Scroll left-side rules ListView down to verify Sections 05, 06, 07 are rendered.
         await tester.drag(find.byType(ListView), const Offset(0, -500));
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('定轮积分赛制（8 轮）'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('狂想附术·火种'), findsOneWidget);
+        expect(find.text('牌局异变（9 种全局事件）'), findsOneWidget);
 
         // Scroll right-side settings down to dial HP badge toggle.
         final rightScroll = find.byType(SingleChildScrollView).first;
-        await tester.drag(rightScroll, const Offset(0, -500));
+        await tester.drag(rightScroll, const Offset(0, -560));
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text('表盘数字血量徽章'), findsOneWidget);
@@ -802,21 +819,35 @@ void main() {
         expect(find.text(MatchFormat.survival.description), findsOneWidget);
         expect(find.text('卡池模式'), findsOneWidget);
         expect(find.text(CardPoolMode.classic.description), findsOneWidget);
+        expect(find.text('牌局异变'), findsOneWidget);
 
         await tester.tap(find.text('定轮积分'));
         await tester.pump();
         expect(hostCtrl.updatedConfigs, hasLength(1));
         expect(hostCtrl.updatedConfigs.last.matchFormat, MatchFormat.points);
+        expect(hostCtrl.updatedConfigs.last.enableRoundModifiers, isFalse);
         expect(find.text(MatchFormat.points.description), findsOneWidget);
 
+        // Switching to Reverie auto-enables round modifiers
         await tester.tap(find.text('狂想'));
         await tester.pump();
         expect(hostCtrl.updatedConfigs, hasLength(2));
         expect(hostCtrl.updatedConfigs.last.cardPoolMode, CardPoolMode.reverie);
         expect(hostCtrl.updatedConfigs.last.matchFormat, MatchFormat.points);
+        expect(hostCtrl.updatedConfigs.last.enableRoundModifiers, isTrue);
         expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
 
-        // Non-host guest sees synced Points + Reverie config and cannot mutate it
+        // Host can manually override round modifiers independently of Reverie
+        final lobbyModRow = find.byKey(const Key('lobby_round_modifiers_row'));
+        await tester.tap(
+          find.descendant(of: lobbyModRow, matching: find.text('关闭')),
+        );
+        await tester.pump();
+        expect(hostCtrl.updatedConfigs, hasLength(3));
+        expect(hostCtrl.updatedConfigs.last.cardPoolMode, CardPoolMode.reverie);
+        expect(hostCtrl.updatedConfigs.last.enableRoundModifiers, isFalse);
+
+        // Non-host guest sees synced Points + Reverie + Modifiers config and cannot mutate it
         final guestCtrl = _StubMultiplayerController(
           MultiplayerSessionState(
             mode: MultiplayerMode.cloud,
@@ -829,6 +860,7 @@ void main() {
               config: baseRoom.config.copyWith(
                 matchFormat: MatchFormat.points,
                 cardPoolMode: CardPoolMode.reverie,
+                enableRoundModifiers: true,
               ),
               seats: baseRoom.seats,
             ),
@@ -850,8 +882,16 @@ void main() {
 
         expect(find.text(MatchFormat.points.description), findsOneWidget);
         expect(find.text(CardPoolMode.reverie.description), findsOneWidget);
+        expect(find.text('第 2 轮起触发异变（积分 3 次 / 生存间隔 1～2 轮）'), findsOneWidget);
         await tester.tap(find.text('生存淘汰'), warnIfMissed: false);
         await tester.tap(find.text('经典'), warnIfMissed: false);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('lobby_round_modifiers_row')),
+            matching: find.text('关闭'),
+          ),
+          warnIfMissed: false,
+        );
         await tester.pump();
         expect(guestCtrl.updatedConfigs, isEmpty);
         expect(find.text(MatchFormat.points.description), findsOneWidget);
@@ -891,6 +931,10 @@ void main() {
           CardPoolMode.classic,
         );
         expect(
+          container.read(appSettingsProvider).enableRoundModifiers,
+          isFalse,
+        );
+        expect(
           find.byKey(const Key('home_match_format_survival')),
           findsOneWidget,
         );
@@ -904,10 +948,14 @@ void main() {
         expect(find.text('狂想'), findsOneWidget);
         expect(find.text('简单'), findsNothing);
         expect(find.text('困难'), findsNothing);
+        expect(
+          find.textContaining('55+5 祝福 · 11 卡包变化 · 4+1 附术 · 9 异变'),
+          findsOneWidget,
+        );
         expect(find.text('经典 · 淘汰 · AI普通'), findsOneWidget);
         expect(find.text('赛制 · AI 难度 · 音效'), findsOneWidget);
 
-        // Toggle to Points + Reverie on HomeScreen -> updates sublabel & AppSettings
+        // Toggle to Points + Reverie on HomeScreen -> auto-enables round modifiers & updates sublabel
         await tester.tap(find.byKey(const Key('home_match_format_points')));
         await tester.pump();
         await tester.tap(find.byKey(const Key('home_card_pool_reverie')));
@@ -920,7 +968,11 @@ void main() {
           container.read(appSettingsProvider).cardPoolMode,
           CardPoolMode.reverie,
         );
-        expect(find.text('狂想 · 积分 · AI普通'), findsOneWidget);
+        expect(
+          container.read(appSettingsProvider).enableRoundModifiers,
+          isTrue,
+        );
+        expect(find.text('狂想 · 积分 · 异变 · AI普通'), findsOneWidget);
 
         await tester.tap(find.text('规则与设置'));
         await tester.pump();
@@ -935,32 +987,27 @@ void main() {
           find.text('${CardPoolMode.reverie.description} · 单机修改于下局生效'),
           findsOneWidget,
         );
+        expect(find.text('牌局异变'), findsOneWidget);
 
-        // Adjust AI difficulty + revert card pool inside RulesSettingsScreen -> reflects on HomeScreen
+        // Adjust AI difficulty + revert card pool inside RulesSettingsScreen,
+        // then manually override enableRoundModifiers -> reflects on HomeScreen
         final settingsScope = find.byType(RulesSettingsScreen);
-        await tester.drag(
-          find.descendant(
-            of: settingsScope,
-            matching: find.byType(SingleChildScrollView),
-          ),
-          const Offset(0, -120),
+        final hardFinder = find.descendant(
+          of: settingsScope,
+          matching: find.text('困难'),
         );
+        await tester.ensureVisible(hardFinder);
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(
-          find.descendant(of: settingsScope, matching: find.text('困难')),
-        );
+        await tester.tap(hardFinder);
         await tester.pump();
-        await tester.drag(
-          find.descendant(
-            of: settingsScope,
-            matching: find.byType(SingleChildScrollView),
-          ),
-          const Offset(0, 120),
+
+        final classicFinder = find.descendant(
+          of: settingsScope,
+          matching: find.text('经典'),
         );
+        await tester.ensureVisible(classicFinder);
         await tester.pump(const Duration(milliseconds: 100));
-        await tester.tap(
-          find.descendant(of: settingsScope, matching: find.text('经典')),
-        );
+        await tester.tap(classicFinder);
         await tester.pump();
         expect(
           container.read(appSettingsProvider).aiDifficulty,
@@ -970,19 +1017,93 @@ void main() {
           container.read(appSettingsProvider).cardPoolMode,
           CardPoolMode.classic,
         );
+        expect(
+          container.read(appSettingsProvider).enableRoundModifiers,
+          isFalse,
+        );
+
+        // Manual override: enable round modifiers while staying on classic pool
+        final modRow = find.byKey(const Key('settings_round_modifiers_row'));
+        final enableModBtn = find.descendant(
+          of: modRow,
+          matching: find.text('开启'),
+        );
+        await tester.ensureVisible(enableModBtn);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(enableModBtn);
+        await tester.pump();
+        expect(
+          container.read(appSettingsProvider).cardPoolMode,
+          CardPoolMode.classic,
+        );
+        expect(
+          container.read(appSettingsProvider).enableRoundModifiers,
+          isTrue,
+        );
 
         await tester.tap(find.text('返回'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('经典 · 积分 · AI困难'), findsOneWidget);
+        expect(find.text('经典 · 积分 · 异变 · AI困难'), findsOneWidget);
 
-        // Starting single-player match passes MatchFormat.points to MatchController
+        // Starting single-player match passes MatchFormat.points & enableRoundModifiers=true
         container.read(matchControllerProvider.notifier).startNewMatch();
         expect(
           container.read(matchControllerProvider)?.config.matchFormat,
           MatchFormat.points,
         );
+        expect(
+          container.read(matchControllerProvider)?.config.enableRoundModifiers,
+          isTrue,
+        );
         container.read(matchControllerProvider.notifier).quitMatch();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'HomeScreen card-back easter egg reveals 1-3 tier Ember cards with 2-line tier summaries on 800x360',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 360));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.12,
+                child: HomeScreen(heroRandomSeed: 42),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Rotate from Golden King (index 2) to ENDFIELD card back (index 0)
+        await tester.tap(find.byKey(const Key('hero_prev')));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byKey(const Key('hero_prev')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('ENDFIELD 卡背'), findsOneWidget);
+
+        final seenTiers = <int>{};
+        for (int attempt = 0; attempt < 40 && seenTiers.length < 3; attempt++) {
+          // Flip open
+          await tester.tap(find.byKey(const Key('hero_tap_back')));
+          await tester.pump(const Duration(milliseconds: 500));
+          for (final tier in const [1, 2, 3]) {
+            if (find.text('附术·火种 $tier阶').evaluate().isNotEmpty) {
+              seenTiers.add(tier);
+              expect(find.textContaining('本轮上限 -$tier'), findsOneWidget);
+            }
+          }
+          expect(tester.takeException(), isNull);
+          // Flip closed
+          await tester.tap(find.byKey(const Key('hero_tap_back')));
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        expect(seenTiers, containsAll(const [1, 2, 3]));
         expect(tester.takeException(), isNull);
       },
     );
@@ -1617,8 +1738,14 @@ void main() {
 
         final notifier = c1.read(appSettingsProvider.notifier);
         await Future<void>.delayed(Duration.zero);
+        expect(c1.read(appSettingsProvider).enableRoundModifiers, isFalse);
         notifier.setMatchFormat(MatchFormat.points);
         notifier.setCardPoolMode(CardPoolMode.reverie);
+        expect(c1.read(appSettingsProvider).enableRoundModifiers, isTrue);
+        // Manual override persists independently of CardPoolMode
+        notifier.setEnableRoundModifiers(false);
+        expect(c1.read(appSettingsProvider).enableRoundModifiers, isFalse);
+        notifier.setEnableRoundModifiers(true);
         notifier.setDifficulty(AiDifficulty.hard);
         notifier.setAnimationSpeed(AnimationSpeed.fast);
         notifier.setArchetypeBoostPreset(ArchetypeBoostPreset.off);
@@ -1638,6 +1765,7 @@ void main() {
         final restored = c2.read(appSettingsProvider);
         expect(restored.matchFormat, MatchFormat.points);
         expect(restored.cardPoolMode, CardPoolMode.reverie);
+        expect(restored.enableRoundModifiers, isTrue);
         expect(restored.aiDifficulty, AiDifficulty.hard);
         expect(restored.animationSpeed, AnimationSpeed.fast);
         expect(restored.archetypeBoostPreset, ArchetypeBoostPreset.off);

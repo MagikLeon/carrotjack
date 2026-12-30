@@ -98,6 +98,16 @@ class RulesSettingsScreen extends ConsumerWidget {
                                 title: '定轮积分赛制（8 轮）',
                                 body: '固定进行 8 轮且全程不淘汰（不扣萝卜点），第 8 轮结算后跳过商店直接决出最终排名。\n名次积分按未爆牌最终点数降序采用标准并列跳号发放：第 1 名 +4｜第 2 名 +2｜第 3 名 +1｜第 4 名 +0；爆牌席位一律 +0（全员爆牌则均不加分）。第 7、8 轮为决胜轮，名次积分翻倍（+8 / +4 / +2 / 0）。\n回血祝福（如「复生」「三位魔王」）在积分模式下无上限限制，单次触发至多转化 +1 萝卜积分（不享受决胜轮 ×2），溢出每点折算 +3 巫术金块（受「孤注一掷」约束）。\n终局破平顺序：总积分 → 单轮第 1 名胜场数 → 最高单轮未爆牌点数 → 第 8 轮未爆牌点数，四项全同则并列夺冠。',
                               ),
+                              _RuleSection(
+                                code: '06',
+                                title: '狂想附术·火种',
+                                body: '仅狂想卡池产出（全桌同时至多 2 颗、单人至多 1 颗；仅经附术牌包、随机变化、附术变化及「火种空投」入库，随机附术祝福不会产出）。牌堆顶伪装普通卡背，开轮防沉底洗入前 6 张。\n抽到火种立即消耗，按 1/2/3 阶使本轮点数上限 -1/-2/-3：防爆判定后若未爆牌，立即获赏并升阶随机传给其他无火种对手（1 阶 +2 金→2 阶；2 阶 +3 金/+3 额外点数→3 阶；3 阶极限拆弹 +4 金/+8 额外点数并销毁）；若爆牌则原地炸膛销毁（2/3 阶炸膛使其余存活对手各 +1/+2 金）。',
+                              ),
+                              _RuleSection(
+                                code: '07',
+                                title: '牌局异变（9 种全局事件）',
+                                body: '开启「牌局异变」后，第 1 轮固定常规起手，第 2 轮起触发全局异变规则（单局不背靠背、尽量不重复）：定轮积分在 [R2~3]、[R4~5]、[R6~8] 区间各触发 1 次（共 3 次）；生存淘汰每间隔 1～2 轮常规局保底触发 1 次。\n含火种空投、盲盒牌桌、黄金潮汐、薄牌竞速、踩线狂欢、高压牌桌、黑桃刺客、附术狂欢、狂欢夜市共 9 种异变；切换卡池时自动联动（经典关 / 狂想开），亦可在右侧手动独立覆写。',
+                              ),
                             ],
                           ),
                         ),
@@ -112,7 +122,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                           color: Colors.white,
                           borderColor: EndfieldColors.ink,
                           accentStripeColor: EndfieldColors.yellow,
-                          padding: const EdgeInsets.fromLTRB(16, 10, 14, 10),
+                          padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
                           child: SingleChildScrollView(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -131,7 +141,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                                       ? '联机赛制模式由房主在大厅统一设定（当前 ${effectiveRules.matchFormat.label}）'
                                       : '${settings.matchFormat.description} · 单机修改于下局生效',
                                 ),
-                                const Divider(height: 14),
+                                const Divider(height: 6),
                                 PresetOptionRow<CardPoolMode>(
                                   title: '卡池模式',
                                   badgeText: isHostManaged ? '房主统一控制' : null,
@@ -145,7 +155,26 @@ class RulesSettingsScreen extends ConsumerWidget {
                                       ? '联机卡池模式由房主在大厅统一设定（当前 ${effectiveRules.cardPoolMode.label}）'
                                       : '${settings.cardPoolMode.description} · 单机修改于下局生效',
                                 ),
-                                const Divider(height: 14),
+                                const Divider(height: 6),
+                                PresetOptionRow<bool>(
+                                  key: const Key(
+                                    'settings_round_modifiers_row',
+                                  ),
+                                  title: '牌局异变',
+                                  badgeText: isHostManaged ? '房主统一控制' : null,
+                                  values: const [false, true],
+                                  selected: effectiveRules.enableRoundModifiers,
+                                  labelOf: (enabled) => enabled ? '开启' : '关闭',
+                                  enabled: !isHostManaged,
+                                  dimWhenDisabled: true,
+                                  onSelected: notifier.setEnableRoundModifiers,
+                                  description: isHostManaged
+                                      ? '联机牌局异变由房主在大厅统一设定（当前 ${effectiveRules.enableRoundModifiers ? '开启' : '关闭'}）'
+                                      : effectiveRules.enableRoundModifiers
+                                      ? '第 2 轮起触发 9 种全局异变（积分 3 次 / 生存 1～2 轮间隔）'
+                                      : '关闭牌局异变（切狂想自动开启，可覆写） · 下局生效',
+                                ),
+                                const Divider(height: 6),
                                 PresetOptionRow<AiDifficulty>(
                                   title: 'AI 对手难度',
                                   badgeText: isHostManaged ? '房主统一控制' : null,
@@ -159,7 +188,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                                       ? '联机对局中 AI 难度由房主在房间大厅统一设定'
                                       : settings.aiDifficulty.description,
                                 ),
-                                const Divider(height: 14),
+                                const Divider(height: 6),
                                 PresetOptionRow<AnimationSpeed>(
                                   title: '动画速率',
                                   badgeText: isHostManaged ? '房主统一控制' : null,
@@ -173,7 +202,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                                       ? '联机对局速率由房主在大厅统一设定（当前 ${effectiveSpeed.label}）'
                                       : '${settings.animationSpeed.description} · 统一调节全员发牌、翻牌、指针与效果播报速度',
                                 ),
-                                const Divider(height: 14),
+                                const Divider(height: 6),
                                 PresetOptionRow<ArchetypeBoostPreset>(
                                   title: '商店体系偏好',
                                   badgeText: isHostManaged ? '房主统一控制' : null,
@@ -187,14 +216,14 @@ class RulesSettingsScreen extends ConsumerWidget {
                                       ? '联机体系偏好由房主在大厅统一设定（当前 ${effectiveRules.archetypeBoostPreset.label}）'
                                       : '${settings.archetypeBoostPreset.description} · 单机修改于下局生效',
                                 ),
-                                const Divider(height: 14),
+                                const Divider(height: 6),
                                 _switchRow(
                                   title: '触觉反馈（震动）',
                                   subtitle: '抽牌、停牌、爆牌与购买触发触觉反馈',
                                   value: settings.hapticsEnabled,
                                   onChanged: notifier.setHaptics,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 2),
                                 Opacity(
                                   opacity: isHostManaged ? 0.45 : 1.0,
                                   child: _switchRow(
@@ -210,14 +239,14 @@ class RulesSettingsScreen extends ConsumerWidget {
                                         : notifier.setFastAi,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 2),
                                 _switchRow(
                                   title: '音效开关',
                                   subtitle: '发牌 / 翻牌 / 金币 / 锁扣 / 祝福触发 / 爆牌警示音效',
                                   value: settings.sfxEnabled,
                                   onChanged: notifier.setSfx,
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 2),
                                 Opacity(
                                   opacity: isInPointsMatch ? 0.45 : 1.0,
                                   child: _switchRow(
@@ -232,7 +261,7 @@ class RulesSettingsScreen extends ConsumerWidget {
                                         : notifier.setShowDialHpBadge,
                                   ),
                                 ),
-                                const Divider(height: 16),
+                                const Divider(height: 8),
                                 _AboutProjectCard(
                                   sfxEnabled: settings.sfxEnabled,
                                 ),
@@ -299,18 +328,27 @@ class RulesSettingsScreen extends ConsumerWidget {
               Text(
                 subtitle,
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 10,
+                  height: 1.22,
                   color: EndfieldColors.textMuted,
                 ),
               ),
             ],
           ),
         ),
-        Switch(
-          value: value,
-          activeThumbColor: EndfieldColors.ink,
-          activeTrackColor: EndfieldColors.yellow,
-          onChanged: onChanged,
+        SizedBox(
+          height: 32,
+          child: Transform.scale(
+            scale: 0.86,
+            alignment: Alignment.centerRight,
+            child: Switch(
+              value: value,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              activeThumbColor: EndfieldColors.ink,
+              activeTrackColor: EndfieldColors.yellow,
+              onChanged: onChanged,
+            ),
+          ),
         ),
       ],
     );
@@ -455,10 +493,10 @@ class _AboutProjectCard extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: EndfieldColors.bgPanelLight,
             border: Border.all(color: EndfieldColors.borderBright),
@@ -488,7 +526,7 @@ class _AboutProjectCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   Expanded(

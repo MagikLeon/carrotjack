@@ -1225,6 +1225,95 @@ void main() {
             tester.view.resetPhysicalSize();
           }
         }
+
+        // Capture HomeScreen with the card-back easter egg flipped to an Ember card
+        // on both 915x412 and 800x360 to verify 2-line dynamic tier summary & zero overflow.
+        for (final entry in const [
+          (Size(915, 412), 'preview_home_ember_egg_915x412.png'),
+          (Size(800, 360), 'preview_home_ember_egg_800x360.png'),
+        ]) {
+          final size = entry.$1;
+          final outputFileName = entry.$2;
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer();
+            addTearDown(container.dispose);
+            container
+                .read(appSettingsProvider.notifier)
+                .setCardPoolMode(CardPoolMode.reverie);
+            container
+                .read(appSettingsProvider.notifier)
+                .setMatchFormat(MatchFormat.points);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.14,
+                      child: HomeScreen(heroRandomSeed: 42),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 350));
+            // Rotate from Golden King (index 2) to ENDFIELD card back (index 0)
+            await tester.tap(find.byKey(const Key('hero_prev')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 380));
+            await tester.tap(find.byKey(const Key('hero_prev')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 380));
+
+            // Deterministically flip until an Ember card (1-3 tier) is revealed
+            var revealedEmber = false;
+            for (int i = 0; i < 30; i++) {
+              await tester.tap(find.byKey(const Key('hero_tap_back')));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 520));
+              if (find.textContaining('附术·火种').evaluate().isNotEmpty) {
+                revealedEmber = true;
+                break;
+              }
+              await tester.tap(find.byKey(const Key('hero_tap_back')));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 520));
+            }
+            expect(revealedEmber, isTrue);
+
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Found FlutterError(s) on ${size.width.toInt()}x${size.height.toInt()} ($outputFileName): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: outputFileName,
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
       },
     );
 

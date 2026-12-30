@@ -43,6 +43,7 @@ class AppSettings {
       matchRules.archetypeBoostPreset;
   CardPoolMode get cardPoolMode => matchRules.cardPoolMode;
   MatchFormat get matchFormat => matchRules.matchFormat;
+  bool get enableRoundModifiers => matchRules.enableRoundModifiers;
 
   AppSettings copyWith({
     MatchRulesConfig? matchRules,
@@ -151,8 +152,24 @@ class AppSettingsNotifier extends Notifier<AppSettings> {
   }
 
   void setCardPoolMode(CardPoolMode mode) {
+    final poolChanged = mode != state.cardPoolMode;
     _update(
-      state.copyWith(matchRules: state.matchRules.copyWith(cardPoolMode: mode)),
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(
+          cardPoolMode: mode,
+          enableRoundModifiers: poolChanged
+              ? mode == CardPoolMode.reverie
+              : state.enableRoundModifiers,
+        ),
+      ),
+    );
+  }
+
+  void setEnableRoundModifiers(bool enabled) {
+    _update(
+      state.copyWith(
+        matchRules: state.matchRules.copyWith(enableRoundModifiers: enabled),
+      ),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../audio/sound_service.dart';
 import '../../config/app_info.dart';
 import '../../engine/catalog/blessing_catalog.dart';
+import '../../engine/catalog/round_modifier_catalog.dart';
 import '../../engine/config/game_balance_config.dart';
 import '../../engine/models/card_model.dart';
 import '../../state/match_controller.dart';
@@ -17,7 +18,11 @@ import 'multiplayer_entry_screen.dart';
 import 'rules_settings_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.heroRandomSeed});
+
+  /// Optional deterministic RNG seed for the hero card-back easter egg
+  /// (used by widget/screenshot tests; defaults to unseeded randomness).
+  final int? heroRandomSeed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -112,13 +117,18 @@ class HomeScreen extends ConsumerWidget {
                                 vertical: 2.5,
                               ),
                               color: EndfieldColors.bgSubtle,
-                              child: Text(
-                                'CARROTJACK ${AppInfo.versionTag} · ${BlessingCatalog.officialBlessings.length}+${BlessingCatalog.expandedBlessings.length} 祝福 · 11 卡包变化 · 4 附术',
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  color: EndfieldColors.textBody,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.3,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'CARROTJACK ${AppInfo.versionTag} · ${BlessingCatalog.officialBlessings.length}+${BlessingCatalog.expandedBlessings.length} 祝福 · 11 卡包变化 · ${CardEnchantment.basicValues.length}+${CardEnchantment.values.length - CardEnchantment.basicValues.length} 附术 · ${RoundModifierCatalog.all.length} 异变',
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: EndfieldColors.textBody,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.3,
+                                  ),
                                 ),
                               ),
                             ),
@@ -256,7 +266,7 @@ class HomeScreen extends ConsumerWidget {
                                   child: EndfieldButton(
                                     label: '开始 4 人对局',
                                     sublabel:
-                                        '${settings.cardPoolMode.label} · ${settings.matchFormat.shortLabel} · AI${settings.aiDifficulty.label}',
+                                        '${settings.cardPoolMode.label} · ${settings.matchFormat.shortLabel}${settings.enableRoundModifiers ? ' · 异变' : ''} · AI${settings.aiDifficulty.label}',
                                     icon: Icons.play_arrow_rounded,
                                     onPressed: () {
                                       ref
@@ -308,8 +318,7 @@ class HomeScreen extends ConsumerWidget {
                                   child: _CompactNavTile(
                                     code: '01 // CODEX',
                                     title: '图鉴百科',
-                                    subtitle:
-                                        '${BlessingCatalog.officialBlessings.length}+${BlessingCatalog.expandedBlessings.length} 祝福 · 卡包 · 附术',
+                                    subtitle: '祝福 · 卡包 · 附术 · 异变',
                                     accent: EndfieldColors.cyan,
                                     icon: Icons.menu_book,
                                     onTap: () {
@@ -358,7 +367,10 @@ class HomeScreen extends ConsumerWidget {
                     // Right Live Hero Card Showcase Stage
                     Expanded(
                       flex: 48,
-                      child: _HeroCardStage(sfxEnabled: settings.sfxEnabled),
+                      child: _HeroCardStage(
+                        sfxEnabled: settings.sfxEnabled,
+                        randomSeed: heroRandomSeed,
+                      ),
                     ),
                   ],
                 );
@@ -375,8 +387,9 @@ class HomeScreen extends ConsumerWidget {
 /// rotates so the chosen card always lands upright in the center. The card-back
 /// slot is an easter egg — tap it while centered to flip out a random card.
 class _HeroCardStage extends StatefulWidget {
-  const _HeroCardStage({required this.sfxEnabled});
+  const _HeroCardStage({required this.sfxEnabled, this.randomSeed});
   final bool sfxEnabled;
+  final int? randomSeed;
 
   @override
   State<_HeroCardStage> createState() => _HeroCardStageState();
@@ -439,7 +452,9 @@ class _HeroCardStageState extends State<_HeroCardStage> {
   static const List<double> _opacities = [1.0, 1.0, 0.86];
   static const double _degPerStep = 11.0;
 
-  final math.Random _rng = math.Random();
+  late final math.Random _rng = widget.randomSeed != null
+      ? math.Random(widget.randomSeed)
+      : math.Random();
   int _selected = 2; // Golden King Rabbit sits center by default
   bool _centerFlipped =
       false; // Flips card-back easter egg OR enchanted back preview
@@ -504,17 +519,28 @@ class _HeroCardStageState extends State<_HeroCardStage> {
 
   PlayingCard _randomCard() {
     final enchanted = _rng.nextDouble() < 0.7;
+    final ench = enchanted
+        ? CardEnchantment.values[_rng.nextInt(CardEnchantment.values.length)]
+        : null;
     return PlayingCard(
       id: 'hero_egg_$_revealSerial',
       suit: CardSuit.values[_rng.nextInt(CardSuit.values.length)],
       rank: CardRank.values[_rng.nextInt(CardRank.values.length)],
-      enchantment: enchanted
-          ? CardEnchantment.values[_rng.nextInt(CardEnchantment.values.length)]
-          : null,
+      enchantment: ench,
+      emberTier: ench == CardEnchantment.ember ? 1 + _rng.nextInt(3) : null,
     );
   }
 
-  ({String tag, String title, String body, String hint}) _infoFor(int i) {
+  static String _emberTierSummary(int tier) {
+    return switch (tier.clamp(1, 3)) {
+      1 => '抽到消耗：本轮上限 -1；未爆 +2 金并升至 2 阶传出；爆牌销毁。',
+      2 => '抽到消耗：本轮上限 -2；未爆 +3 金/+3 额外并升 3 阶传出；爆牌对手各 +1 金。',
+      _ => '抽到消耗：本轮上限 -3；未爆拆弹 +4 金/+8 额外并销毁；爆牌对手各 +2 金。',
+    };
+  }
+
+  ({String tag, String title, String body, String hint, bool isReverieTag})
+  _infoFor(int i) {
     final slot = _slots[i];
     final isFlipped = i == _selected && _centerFlipped;
 
@@ -525,6 +551,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
           title: 'ENDFIELD 卡背',
           body: '点击翻开，随机抽出一张牌。',
           hint: '点击翻牌',
+          isReverieTag: false,
         );
       }
       final c = _revealedCard!;
@@ -538,13 +565,30 @@ class _HeroCardStageState extends State<_HeroCardStage> {
       final title = '${c.suit.label}${c.rank.label}$rankTag';
       final ench = c.enchantment;
       if (ench == null) {
-        return (tag: '普通牌', title: title, body: '没有附术的普通牌。', hint: '点击盖回');
+        return (
+          tag: '普通牌',
+          title: title,
+          body: '没有附术的普通牌。',
+          hint: '点击盖回',
+          isReverieTag: false,
+        );
+      }
+      if (ench == CardEnchantment.ember) {
+        final tier = c.resolvedEmberTier;
+        return (
+          tag: '附术·火种 $tier阶',
+          title: title,
+          body: _emberTierSummary(tier),
+          hint: '点击盖回',
+          isReverieTag: true,
+        );
       }
       return (
         tag: '附术·${ench.label}',
         title: title,
         body: ench.description,
         hint: '点击盖回',
+        isReverieTag: false,
       );
     }
 
@@ -556,6 +600,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
         title: '附术·${ench.label} 卡背',
         body: '牌堆顶为${ench.label}牌时显示此卡背。',
         hint: '点击翻回',
+        isReverieTag: false,
       );
     }
     final rankTag = switch (c.rank) {
@@ -570,6 +615,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
       title: '${c.suit.label}${c.rank.label}$rankTag',
       body: ench.description,
       hint: '点击看卡背',
+      isReverieTag: false,
     );
   }
 
@@ -579,7 +625,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        const infoH = 46.0;
+        const infoH = 56.0;
         const dotsH = 14.0;
         final stageH = math.max(120.0, h - infoH - dotsH - 4);
         // Balanced 1.44 ratio matching enchanted backs (380x550 = 1.447) closely
@@ -749,8 +795,8 @@ class _HeroCardStageState extends State<_HeroCardStage> {
 
               // Info strip: tag + title + effect, with prev/next arrows
               Positioned(
-                left: 6,
-                right: 6,
+                left: 4,
+                right: 4,
                 bottom: 0,
                 height: infoH,
                 child: Container(
@@ -766,7 +812,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                         onTap: () => _step(-1),
                       ),
                       Container(width: 3, color: EndfieldColors.yellow),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 180),
@@ -784,30 +830,34 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                                       horizontal: 5,
                                       vertical: 1,
                                     ),
-                                    color: EndfieldColors.ink,
+                                    color: info.isReverieTag
+                                        ? EndfieldColors.cyanInk
+                                        : EndfieldColors.ink,
                                     child: Text(
                                       info.tag,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 9,
                                         fontWeight: FontWeight.w900,
-                                        color: EndfieldColors.yellow,
+                                        color: info.isReverieTag
+                                            ? Colors.white
+                                            : EndfieldColors.yellow,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 5),
                                   Flexible(
                                     child: Text(
                                       info.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 11.5,
                                         fontWeight: FontWeight.w900,
                                         color: EndfieldColors.ink,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 5),
                                   Text(
                                     info.hint,
                                     style: const TextStyle(
@@ -818,13 +868,14 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 2.5),
                               Text(
                                 info.body,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 9.5,
+                                  height: 1.22,
                                   color: EndfieldColors.textSecondary,
                                 ),
                               ),
@@ -832,6 +883,7 @@ class _HeroCardStageState extends State<_HeroCardStage> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 4),
                       _HeroArrowButton(
                         key: const Key('hero_next'),
                         icon: Icons.chevron_right,
@@ -860,9 +912,9 @@ class _HeroArrowButton extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 34,
+        width: 28,
         height: double.infinity,
-        child: Icon(icon, size: 20, color: EndfieldColors.ink),
+        child: Icon(icon, size: 19, color: EndfieldColors.ink),
       ),
     );
   }

@@ -510,9 +510,45 @@ class _RoomLobbyScreenState extends ConsumerState<RoomLobbyScreen> {
                                               .description,
                                           onSelected: (mode) {
                                             _playClick();
+                                            final poolChanged =
+                                                mode !=
+                                                room.config.cardPoolMode;
                                             mpCtrl.updateRoomConfig(
                                               room.config.copyWith(
                                                 cardPoolMode: mode,
+                                                enableRoundModifiers:
+                                                    poolChanged
+                                                    ? mode ==
+                                                          CardPoolMode.reverie
+                                                    : room
+                                                          .config
+                                                          .enableRoundModifiers,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
+                                        PresetOptionRow<bool>(
+                                          key: const Key(
+                                            'lobby_round_modifiers_row',
+                                          ),
+                                          title: '牌局异变',
+                                          values: const [false, true],
+                                          selected:
+                                              room.config.enableRoundModifiers,
+                                          labelOf: (enabled) =>
+                                              enabled ? '开启' : '关闭',
+                                          enabled: isHost,
+                                          style: PresetOptionStyle.lobby,
+                                          description:
+                                              room.config.enableRoundModifiers
+                                              ? '第 2 轮起触发异变（积分 3 次 / 生存间隔 1～2 轮）'
+                                              : '关闭异变（切至狂想自动开启，房主可独立覆写）',
+                                          onSelected: (enabled) {
+                                            _playClick();
+                                            mpCtrl.updateRoomConfig(
+                                              room.config.copyWith(
+                                                enableRoundModifiers: enabled,
                                               ),
                                             );
                                           },
