@@ -5411,10 +5411,27 @@ void main() {
         expect(find.text('本轮已抽出'), findsNothing);
         expect(find.text('总计 2 张'), findsOneWidget);
 
-        // Close dialog & move to settlingEffects -> Blind Box lifts and cards flip face-up!
+        // Close dialog & move to settlingEffects -> unrevealed opponents stay hidden until their seat reveals!
         await tester.tap(find.byIcon(Icons.close));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 150));
+        ctrl.pushState(
+          blindState.copyWith(
+            phase: GamePhase.settlingEffects,
+            blindRevealedPlayerIds: const [],
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_opp_c2')),
+              )
+              .faceUp,
+          isFalse,
+        );
+
+        // Once ai_1 enters blindRevealedPlayerIds, ai_1 flips face-up while unrevealed ai_2 stays face-down
         final revealedPlayers = [...blindState.players];
         revealedPlayers[1] = revealedPlayers[1].copyWith(
           hand: const [
@@ -5429,6 +5446,7 @@ void main() {
         ctrl.pushState(
           blindState.copyWith(
             phase: GamePhase.settlingEffects,
+            blindRevealedPlayerIds: const ['ai_1'],
             players: revealedPlayers,
           ),
         );
@@ -5437,6 +5455,14 @@ void main() {
           find.byKey(const ValueKey('ai_1_opp_c2')),
         );
         expect(revealedCard.faceUp, isTrue);
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_2_opp2_c1')),
+              )
+              .faceUp,
+          isFalse,
+        );
       },
     );
 
@@ -6396,6 +6422,1136 @@ void main() {
           ((pts21Box.decoration! as BoxDecoration).border! as Border).top.color,
           EndfieldColors.magenta,
         );
+      },
+    );
+  });
+
+  group('T3b Blind Box Per-Seat Wave Reveal & UI Coexistence', () {
+    TriggerEvent makeBlindRevealEvent({
+      required String id,
+      required PlayerState player,
+      required int basePoints,
+      required int limit,
+      int extraPoints = 0,
+    }) {
+      return TriggerEvent(
+        id: id,
+        seatIndex: player.seatIndex,
+        playerId: player.id,
+        playerName: player.name,
+        timing: TriggerTiming.settlement,
+        sourceName: '盲盒揭晓',
+        sourceSubtitle: '异变 · 逐席亮牌',
+        modifierId: RoundModifierId.blindBoxTable,
+        effects: player.busted
+            ? [
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.bust,
+                  label: '本轮已爆牌 · 翻开 ${player.hand.length} 张手牌',
+                ),
+              ]
+            : [
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.scoreSet,
+                  label: '亮牌基础点数 $basePoints / 上限 $limit',
+                ),
+                if (extraPoints > 0)
+                  TriggerEffectItem(
+                    icon: TriggerEffectIcon.extraUp,
+                    label: '已有额外点数 +$extraPoints',
+                  ),
+              ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: player.seatIndex,
+            playerId: player.id,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: player.busted ? 0 : basePoints,
+              pointLimit: limit,
+              extraPoints: player.busted ? 0 : extraPoints,
+              busted: player.busted,
+            ),
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'Opponent blind reveal plays Phase 1 staggered wave (ember disguised back, anti-spoiler dial/feed) then Phase 2 real points while next seat stays hidden',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const ai1Hand = [
+          PlayingCard(id: 'r1_c0', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(
+            id: 'r1_c1',
+            suit: CardSuit.spade,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          PlayingCard(
+            id: 'r1_c2',
+            suit: CardSuit.diamond,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'r1_c3',
+            suit: CardSuit.club,
+            rank: CardRank.three,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ];
+        const ai2MaskedHand = [
+          PlayingCard(
+            id: 'r2_c0',
+            suit: CardSuit.spade,
+            rank: CardRank.two,
+            enchantment: CardEnchantment.kingdom,
+            isBlindHidden: true,
+          ),
+        ];
+        const humanHand = [
+          PlayingCard(id: 'rh_c0', suit: CardSuit.club, rank: CardRank.ten),
+          PlayingCard(id: 'rh_c1', suit: CardSuit.heart, rank: CardRank.eight),
+        ];
+
+        final ai1 = PlayerState(
+          id: 'ai_1',
+          name: '塞什卡信使',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: ai1Hand,
+          hand: ai1Hand,
+          stood: true,
+          permanentExtraPoints: 3,
+          blessings: const [],
+        );
+        final ai2 = const PlayerState(
+          id: 'ai_2',
+          name: '卡兹戴尔巫师',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 4,
+          permanentDeck: [
+            PlayingCard(
+              id: 'r2_c0',
+              suit: CardSuit.heart,
+              rank: CardRank.king,
+              enchantment: CardEnchantment.kingdom,
+            ),
+          ],
+          hand: ai2MaskedHand,
+          stood: true,
+          blessings: [],
+        );
+        final human = const PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 6,
+          permanentDeck: humanHand,
+          hand: humanHand,
+          stood: true,
+          blessings: [],
+        );
+        final ai3 = const PlayerState(
+          id: 'ai_3',
+          name: '佩丽卡助手',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 4,
+          permanentDeck: [],
+          hand: [],
+          stood: true,
+          blessings: [],
+        );
+
+        final revealEv = makeBlindRevealEvent(
+          id: 'ev_blind_ai1',
+          player: ai1,
+          basePoints: 19,
+          limit: 21,
+          extraPoints: 3,
+        );
+
+        final phase1State = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 4,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 1,
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const ['human', 'ai_1'],
+          settleQueue: const [2, 3],
+          settledScores: const {
+            'human': SettledScoreSnapshot(
+              basePoints: 18,
+              extraPoints: 0,
+              finalPoints: 18,
+              triggeredNotes: [],
+            ),
+          },
+          lastDispatchEvents: [revealEv],
+          activePlaybackEvent: revealEv,
+          playbackEffectApplied: false,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 18,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+            'ai_1': VisualSeatSnapshot(
+              currentPoints: 0,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          },
+          players: [human, ai1, ai2, ai3],
+        );
+
+        final ctrl = _ShopAnimTestController(phase1State);
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+
+        // Frame 0 (Phase 1 start): all 4 cards start face-down with proper blind backs (ember disguised as normal!)
+        final c0Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c0')),
+        );
+        final c1Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c1')),
+        );
+        final c2Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c2')),
+        );
+        final c3Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c3')),
+        );
+        expect(c0Start.faceUp, isFalse);
+        expect(c0Start.backEnchantment, isNull);
+        expect(c1Start.faceUp, isFalse);
+        expect(
+          c1Start.backEnchantment,
+          isNull,
+          reason: 'Ember card must disguise as normal card back before flip',
+        );
+        // Verify the rendered Image inside Ember's disguised back is normal_back.jpg (never ember.webp!)
+        final c1BackImage = tester.widget<Image>(
+          find.descendant(
+            of: find.byKey(const ValueKey('ai_1_r1_c1')),
+            matching: find.byType(Image),
+          ),
+        );
+        expect(
+          (c1BackImage.image as AssetImage).assetName,
+          'assets/cards/normal_back.jpg',
+        );
+        expect(c2Start.faceUp, isFalse);
+        expect(c2Start.backEnchantment, CardEnchantment.gold);
+        expect(c3Start.faceUp, isFalse);
+        expect(c3Start.backEnchantment, CardEnchantment.multicolor);
+
+        // Phase 1 dial & right-rail anti-spoiler checks
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_2')),
+          findsOneWidget,
+        );
+        expect(find.text('盲盒揭晓'), findsOneWidget);
+        expect(find.text('翻开暗置手牌，揭晓真实点数...'), findsOneWidget);
+        expect(find.text('亮牌基础点数 19 / 上限 21'), findsNothing);
+
+        // Mid-wave (260ms at 1x = 50% of 520ms): staggered left-to-right split!
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(tester.takeException(), isNull);
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_r1_c0')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_r1_c1')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        final c2Mid = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c2')),
+        );
+        final c3Mid = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_r1_c3')),
+        );
+        expect(c2Mid.faceUp, isFalse);
+        expect(c2Mid.backEnchantment, CardEnchantment.gold);
+        expect(c3Mid.faceUp, isFalse);
+        expect(c3Mid.backEnchantment, CardEnchantment.multicolor);
+        // Dial & feed remain unspoiled mid-wave
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_1')),
+          findsOneWidget,
+        );
+        expect(find.text('翻开暗置手牌，揭晓真实点数...'), findsOneWidget);
+
+        // End of Phase 1 animation (550ms): all 4 cards face-up, dial still holds ?? until Phase 2
+        await tester.pump(const Duration(milliseconds: 290));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_r1_c3')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_1')),
+          findsOneWidget,
+        );
+
+        // Phase 2 applied: dial lifts ??/+?? to real 19/+3, feed shows real score, ai_2 stays hidden!
+        ctrl.pushState(
+          phase1State.copyWith(
+            playbackEffectApplied: true,
+            playbackSeatSnapshots: const {
+              'human': VisualSeatSnapshot(
+                currentPoints: 18,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: false,
+              ),
+              'ai_1': VisualSeatSnapshot(
+                currentPoints: 19,
+                pointLimit: 21,
+                extraPoints: 3,
+                busted: false,
+              ),
+            },
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_1')),
+          findsNothing,
+        );
+        expect(find.text('19'), findsWidgets);
+        expect(find.text('+3'), findsOneWidget);
+        expect(find.text('亮牌基础点数 19 / 上限 21'), findsOneWidget);
+        expect(find.text('已有额外点数 +3'), findsOneWidget);
+
+        // Next unrevealed seat ai_2 remains face-down & ??
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_2_r2_c0')),
+              )
+              .faceUp,
+          isFalse,
+        );
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_2')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Busted opponent keeps red 爆 without flashing digits, self seat stays face-up, and 0-card/1-card seats flip safely',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const human = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [
+            PlayingCard(id: 'sh_0', suit: CardSuit.heart, rank: CardRank.ten),
+            PlayingCard(id: 'sh_1', suit: CardSuit.spade, rank: CardRank.nine),
+          ],
+          hand: [
+            PlayingCard(id: 'sh_0', suit: CardSuit.heart, rank: CardRank.ten),
+            PlayingCard(id: 'sh_1', suit: CardSuit.spade, rank: CardRank.nine),
+          ],
+          stood: true,
+          blessings: [],
+        );
+        const ai1Single = PlayerState(
+          id: 'ai_1',
+          name: '塞什卡信使',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [
+            PlayingCard(id: 's1_0', suit: CardSuit.club, rank: CardRank.king),
+          ],
+          hand: [
+            PlayingCard(id: 's1_0', suit: CardSuit.club, rank: CardRank.king),
+          ],
+          stood: true,
+          blessings: [],
+        );
+        const ai2Busted = PlayerState(
+          id: 'ai_2',
+          name: '卡兹戴尔巫师',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [
+            PlayingCard(id: 's2_0', suit: CardSuit.heart, rank: CardRank.king),
+            PlayingCard(
+              id: 's2_1',
+              suit: CardSuit.diamond,
+              rank: CardRank.queen,
+            ),
+            PlayingCard(id: 's2_2', suit: CardSuit.spade, rank: CardRank.five),
+          ],
+          hand: [
+            PlayingCard(id: 's2_0', suit: CardSuit.heart, rank: CardRank.king),
+            PlayingCard(
+              id: 's2_1',
+              suit: CardSuit.diamond,
+              rank: CardRank.queen,
+            ),
+            PlayingCard(id: 's2_2', suit: CardSuit.spade, rank: CardRank.five),
+          ],
+          busted: true,
+          blessings: [],
+        );
+        const ai3Empty = PlayerState(
+          id: 'ai_3',
+          name: '佩丽卡助手',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [],
+          hand: [],
+          stood: true,
+          blessings: [],
+        );
+
+        final selfRevealEv = makeBlindRevealEvent(
+          id: 'ev_self_reveal',
+          player: human,
+          basePoints: 19,
+          limit: 21,
+        );
+
+        final baseState = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 2,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const ['human'],
+          lastDispatchEvents: [selfRevealEv],
+          activePlaybackEvent: selfRevealEv,
+          playbackEffectApplied: false,
+          players: const [human, ai1Single, ai2Busted, ai3Empty],
+        );
+
+        final ctrl = _ShopAnimTestController(baseState);
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+
+        // 1. Self reveal wave: cards stay face-up throughout and feed shows self copy in Phase 1
+        expect(find.text('向全桌公开本轮手牌'), findsOneWidget);
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('human_sh_0')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('human_sh_1')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+
+        // 2. Single-card opponent seat: flips cleanly from back -> front without division by zero
+        final singleEv = makeBlindRevealEvent(
+          id: 'ev_single_ai1',
+          player: ai1Single,
+          basePoints: 10,
+          limit: 21,
+        );
+        ctrl.pushState(
+          baseState.copyWith(
+            activePointerSeatIndex: 1,
+            blindRevealedPlayerIds: const ['human', 'ai_1'],
+            lastDispatchEvents: [singleEv],
+            activePlaybackEvent: singleEv,
+            playbackEffectApplied: false,
+          ),
+        );
+        await tester.pump();
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_s1_0')),
+              )
+              .faceUp,
+          isFalse,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_s1_0')),
+              )
+              .faceUp,
+          isTrue,
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        // 3. Busted opponent seat: dial stays red 爆 throughout Phase 1 & Phase 2 (never flashes ?? or 25)
+        final bustedEv = makeBlindRevealEvent(
+          id: 'ev_busted_ai2',
+          player: ai2Busted,
+          basePoints: 0,
+          limit: 21,
+        );
+        ctrl.pushState(
+          baseState.copyWith(
+            activePointerSeatIndex: 2,
+            blindRevealedPlayerIds: const ['human', 'ai_1', 'ai_2'],
+            lastDispatchEvents: [bustedEv],
+            activePlaybackEvent: bustedEv,
+            playbackEffectApplied: false,
+            playbackSeatSnapshots: const {
+              'ai_2': VisualSeatSnapshot(
+                currentPoints: 0,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: true,
+              ),
+            },
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('dial_blind_extra_ai_2')),
+          findsNothing,
+        );
+        expect(find.text('爆'), findsWidgets);
+        expect(find.text('25'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(find.text('爆'), findsWidgets);
+        expect(find.text('25'), findsNothing);
+
+        ctrl.pushState(
+          baseState.copyWith(
+            activePointerSeatIndex: 2,
+            blindRevealedPlayerIds: const ['human', 'ai_1', 'ai_2'],
+            lastDispatchEvents: [bustedEv],
+            activePlaybackEvent: bustedEv,
+            playbackEffectApplied: true,
+            playbackSeatSnapshots: const {
+              'ai_2': VisualSeatSnapshot(
+                currentPoints: 0,
+                pointLimit: 21,
+                extraPoints: 0,
+                busted: true,
+              ),
+            },
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('爆'), findsWidgets);
+        expect(find.text('本轮已爆牌 · 翻开 3 张手牌'), findsOneWidget);
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_2_s2_2')),
+              )
+              .faceUp,
+          isTrue,
+        );
+
+        // 4. Empty 0-card opponent seat: runs cleanly with zero bounds/divide-by-zero errors
+        final emptyEv = makeBlindRevealEvent(
+          id: 'ev_empty_ai3',
+          player: ai3Empty,
+          basePoints: 0,
+          limit: 21,
+        );
+        ctrl.pushState(
+          baseState.copyWith(
+            activePointerSeatIndex: 3,
+            blindRevealedPlayerIds: const ['human', 'ai_1', 'ai_2', 'ai_3'],
+            lastDispatchEvents: [emptyEv],
+            activePlaybackEvent: emptyEv,
+            playbackEffectApplied: false,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 260));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Blind reveal preserves pre-delete/pre-mutation original hand when coexisting with 7的膨胀 and 众魂',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // Original cards before 7的膨胀 & 众魂
+        const cSevenOrig = PlayingCard(
+          id: 'co_c0',
+          suit: CardSuit.spade,
+          rank: CardRank.seven,
+        );
+        const cNonSeven1 = PlayingCard(
+          id: 'co_c1',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+        );
+        const cNonSeven2 = PlayingCard(
+          id: 'co_c2',
+          suit: CardSuit.diamond,
+          rank: CardRank.four,
+        );
+        const cSevenMutated = PlayingCard(
+          id: 'co_c0',
+          suit: CardSuit.spade,
+          rank: CardRank.seven,
+          enchantment: CardEnchantment.gold,
+        );
+        const cNonSeven2Mutated = PlayingCard(
+          id: 'co_c2',
+          suit: CardSuit.diamond,
+          rank: CardRank.four,
+          enchantment: CardEnchantment.multicolor,
+        );
+
+        // Authoritative player.hand post-onSettlePlayer still carries non-7 cards
+        // (until 7的膨胀 destroy event plays) and post-众魂 mutations (masked by cardMutations.before!)
+        const ai1 = PlayerState(
+          id: 'ai_1',
+          name: '塞什卡信使',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: [cSevenMutated],
+          hand: [cSevenMutated, cNonSeven1, cNonSeven2Mutated],
+          stood: true,
+          blessings: [
+            OwnedBlessing(id: BlessingId.qiDePengZhang),
+            OwnedBlessing(id: BlessingId.zhongHun),
+          ],
+        );
+
+        final evReveal = makeBlindRevealEvent(
+          id: 'ev_co_reveal',
+          player: ai1,
+          basePoints: 16,
+          limit: 21,
+        );
+        final evExpand = TriggerEvent(
+          id: 'ev_co_expand',
+          seatIndex: 1,
+          playerId: 'ai_1',
+          playerName: '塞什卡信使',
+          timing: TriggerTiming.settlement,
+          sourceName: '7的膨胀',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.qiDePengZhang,
+          removedCardIds: const ['co_c1', 'co_c2'],
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.card,
+              label: '删除 2 张非 7 手牌',
+            ),
+          ],
+        );
+        final evZhongHun = TriggerEvent(
+          id: 'ev_co_zhonghun',
+          seatIndex: 1,
+          playerId: 'ai_1',
+          playerName: '塞什卡信使',
+          timing: TriggerTiming.settlement,
+          sourceName: '众魂',
+          sourceSubtitle: '结算祝福效果触发',
+          blessingId: BlessingId.zhongHun,
+          cardMutations: const [
+            CardMutationRecord(before: cSevenOrig, after: cSevenMutated),
+            CardMutationRecord(before: cNonSeven2, after: cNonSeven2Mutated),
+          ],
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '为手牌随机赋予附术',
+            ),
+          ],
+        );
+
+        final state = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 4,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 1,
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const ['human', 'ai_1'],
+          lastDispatchEvents: [evReveal, evExpand, evZhongHun],
+          activePlaybackEvent: evReveal,
+          playbackEffectApplied: false,
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              hand: [],
+              stood: true,
+              blessings: [],
+            ),
+            ai1,
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              hand: [],
+              stood: true,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              hand: [],
+              stood: true,
+              blessings: [],
+            ),
+          ],
+        );
+
+        final ctrl = _ShopAnimTestController(state);
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+
+        // During blind reveal Phase 1 start: all 3 original cards present & pre-mutation plain backs (no premature gold/multicolor!)
+        final c0Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_co_c0')),
+        );
+        final c1Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_co_c1')),
+        );
+        final c2Start = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_co_c2')),
+        );
+        expect(c0Start.faceUp, isFalse);
+        expect(c0Start.backEnchantment, isNull);
+        expect(c0Start.card?.enchantment, isNull);
+        expect(c1Start.faceUp, isFalse);
+        expect(c2Start.faceUp, isFalse);
+        expect(c2Start.backEnchantment, isNull);
+        expect(c2Start.card?.enchantment, isNull);
+
+        // After blind reveal flip finishes: all 3 cards face-up and STILL pre-mutation & undeleted!
+        await tester.pump(const Duration(milliseconds: 560));
+        final c0Revealed = tester.widget<PlayingCardWidget>(
+          find.byKey(const ValueKey('ai_1_co_c0')),
+        );
+        expect(c0Revealed.faceUp, isTrue);
+        expect(c0Revealed.card?.enchantment, isNull);
+        expect(find.byKey(const ValueKey('ai_1_co_c1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ai_1_co_c2')), findsOneWidget);
+
+        // Next: 7的膨胀 plays -> deletes non-7 cards while c0 still stays pre-mutation plain
+        ctrl.pushState(
+          state.copyWith(
+            activePlaybackEvent: evExpand,
+            playbackEffectApplied: true,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('ai_1_co_c1')), findsNothing);
+        expect(find.byKey(const ValueKey('ai_1_co_c2')), findsNothing);
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_co_c0')),
+              )
+              .card
+              ?.enchantment,
+          isNull,
+        );
+
+        // Finally: 众魂 morph plays and finishes -> c0 reveals its gold enchantment!
+        ctrl.pushState(
+          state.copyWith(
+            activePlaybackEvent: evZhongHun,
+            playbackEffectApplied: true,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_co_c0')),
+              )
+              .card
+              ?.enchantment,
+          CardEnchantment.gold,
+        );
+      },
+    );
+
+    testWidgets(
+      'Switching animationSpeed updates _blindRevealController duration and PlayerInfoDialog distinguishes revealed vs unrevealed seats during settlingEffects',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const ai1Hand = [
+          PlayingCard(id: 'sp_0', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(id: 'sp_1', suit: CardSuit.club, rank: CardRank.five),
+          PlayingCard(id: 'sp_2', suit: CardSuit.diamond, rank: CardRank.six),
+          PlayingCard(id: 'sp_3', suit: CardSuit.spade, rank: CardRank.three),
+        ];
+        const ai2Deck = [
+          PlayingCard(id: 'sp2_0', suit: CardSuit.spade, rank: CardRank.king),
+          PlayingCard(id: 'sp2_1', suit: CardSuit.heart, rank: CardRank.nine),
+        ];
+
+        final ai1 = const PlayerState(
+          id: 'ai_1',
+          name: '塞什卡信使',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: ai1Hand,
+          drawPile: [
+            PlayingCard(id: 'sp_d0', suit: CardSuit.club, rank: CardRank.two),
+          ],
+          hand: ai1Hand,
+          stood: true,
+          blessings: [],
+        );
+        final ai2Unrevealed = const PlayerState(
+          id: 'ai_2',
+          name: '卡兹戴尔巫师',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 5,
+          permanentDeck: ai2Deck,
+          drawPile: [
+            PlayingCard(
+              id: 'blind_draw_ai_2_0',
+              suit: CardSuit.spade,
+              rank: CardRank.two,
+              isBlindHidden: true,
+            ),
+          ],
+          hand: [
+            PlayingCard(
+              id: 'sp2_0',
+              suit: CardSuit.spade,
+              rank: CardRank.two,
+              isBlindHidden: true,
+            ),
+          ],
+          stood: true,
+          blessings: [],
+        );
+
+        final settlingIdle = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 1,
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const ['human', 'ai_1'],
+          players: [
+            const PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              hand: [],
+              stood: true,
+              blessings: [],
+            ),
+            ai1,
+            ai2Unrevealed,
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [],
+              hand: [],
+              stood: true,
+              blessings: [],
+            ),
+          ],
+        );
+
+        // 1. Test TabletopBoard animationSpeed hot-switch (normal -> fast) updates _blindRevealController.duration
+        final revealEvFast = makeBlindRevealEvent(
+          id: 'ev_speed_fast',
+          player: ai1,
+          basePoints: 18,
+          limit: 21,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: TabletopBoard(
+                gameState: settlingIdle,
+                animationSpeed: AnimationSpeed.normal,
+                localPlayerId: 'human',
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Switch to fast (2x -> 260ms total) and start reveal wave
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: TabletopBoard(
+                gameState: settlingIdle.copyWith(
+                  lastDispatchEvents: [revealEvFast],
+                  activePlaybackEvent: revealEvFast,
+                  playbackEffectApplied: false,
+                ),
+                animationSpeed: AnimationSpeed.fast,
+                localPlayerId: 'human',
+              ),
+            ),
+          ),
+        );
+        // At 280ms under 2x (260ms total), ALL 4 cards must have finished flipping (at 1x 520ms, sp_3 would still be face-down!)
+        await tester.pump(const Duration(milliseconds: 280));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_sp_3')),
+              )
+              .faceUp,
+          isTrue,
+        );
+
+        // Switch to slow (0.5x -> 1040ms total) and trigger a fresh reveal event
+        final revealEvSlow = makeBlindRevealEvent(
+          id: 'ev_speed_slow',
+          player: ai1,
+          basePoints: 18,
+          limit: 21,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: Scaffold(
+              body: TabletopBoard(
+                gameState: settlingIdle.copyWith(
+                  lastDispatchEvents: [revealEvSlow],
+                  activePlaybackEvent: revealEvSlow,
+                  playbackEffectApplied: false,
+                ),
+                animationSpeed: AnimationSpeed.slow,
+                localPlayerId: 'human',
+              ),
+            ),
+          ),
+        );
+        // At 300ms under 0.5x (1040ms total, progress ≈ 0.288), card 3 hasn't even started flipping yet!
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester
+              .widget<PlayingCardWidget>(
+                find.byKey(const ValueKey('ai_1_sp_3')),
+              )
+              .faceUp,
+          isFalse,
+        );
+
+        // 2. Test PlayerInfoDialog distinguishes revealed (ai_1) vs unrevealed (ai_2) during settlingEffects
+        final ctrl = _ShopAnimTestController(settlingIdle);
+        final container = ProviderContainer(
+          overrides: [matchControllerProvider.overrideWith(() => ctrl)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const EnchantmentClockScope(
+                pinnedPhase: 0.25,
+                child: MatchScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+
+        // Tap revealed ai_1 -> real score 18, no 盲盒隐藏, deck tab shows 未抽 1
+        await tester.tap(find.text('塞什卡信使'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(find.text('盲盒隐藏'), findsNothing);
+        expect(find.text('18'), findsWidgets);
+        await tester.tap(find.text('牌库'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.textContaining('未抽 1'), findsOneWidget);
+
+        // Close & tap unrevealed ai_2 -> still redacted (盲盒隐藏, hand face-down, deck hides 未抽)
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tap(find.text('卡兹戴尔巫师'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(find.text('盲盒隐藏'), findsOneWidget);
+        await tester.tap(find.text('手牌 (1)'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.textContaining('结算前保持暗置'), findsOneWidget);
+        await tester.tap(find.text('牌库'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.textContaining('未抽'), findsNothing);
+        expect(find.text('总计 2 张'), findsOneWidget);
       },
     );
   });

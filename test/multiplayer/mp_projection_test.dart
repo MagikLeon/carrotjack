@@ -1295,10 +1295,26 @@ void main() {
       expect(view.battleLog[6], '  ↳ 对手乙：忌惮：全体本轮上限 +2');
       expect(view.battleLog[7], '[R2·S2] 对手乙 选择停牌（盲盒隐藏）');
 
-      // 2. Entering settlingEffects lifts redaction completely so all real hands & points reveal
-      final settling = raw.copyWith(phase: GamePhase.settlingEffects);
-      expect(settling.isBlindBoxActive, isFalse);
-      final settlingView = StateProjector.projectForViewer(settling, 'p0');
+      // 2. Entering settlingEffects keeps unrevealed seats redacted until their ID enters blindRevealedPlayerIds
+      final settlingUnrevealed = raw.copyWith(phase: GamePhase.settlingEffects);
+      expect(settlingUnrevealed.isBlindBoxActive, isFalse);
+      expect(settlingUnrevealed.isPlayerBlindHiddenFor('p1', 'p0'), isTrue);
+      final unrevealedView = StateProjector.projectForViewer(
+        settlingUnrevealed,
+        'p0',
+      );
+      expect(unrevealedView.playerById('p1').hand[0].isBlindHidden, isTrue);
+      expect(unrevealedView.playerById('p1').roundPointAdjustment, 0);
+
+      // Once p1 is revealed during settlingEffects, p1's real hand & points lift redaction
+      final settlingRevealed = settlingUnrevealed.copyWith(
+        blindRevealedPlayerIds: const ['p1'],
+      );
+      expect(settlingRevealed.isPlayerBlindHiddenFor('p1', 'p0'), isFalse);
+      final settlingView = StateProjector.projectForViewer(
+        settlingRevealed,
+        'p0',
+      );
       expect(settlingView.playerById('p1').hand[0].rank, CardRank.king);
       expect(settlingView.playerById('p1').hand[0].isBlindHidden, isFalse);
       expect(settlingView.playerById('p1').roundPointAdjustment, 10);

@@ -4165,6 +4165,8 @@ Widget _buildRightRailFeed({
       child: _TriggerPlaybackCard(
         key: ValueKey(activeEvent.id),
         event: activeEvent,
+        playbackEffectApplied: state.playbackEffectApplied,
+        isLocalSelf: activeEvent.playerId == human.id,
         scale: s,
       ),
     );
@@ -4249,16 +4251,31 @@ class _TriggerPlaybackCard extends StatelessWidget {
   const _TriggerPlaybackCard({
     super.key,
     required this.event,
+    this.playbackEffectApplied = true,
+    this.isLocalSelf = false,
     this.scale = 1.0,
   });
 
   final TriggerEvent event;
+  final bool playbackEffectApplied;
+  final bool isLocalSelf;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
     final s = scale;
     final station = TabletopBoard.stationMeta[event.seatIndex % 4];
+    final hideBlindRevealEffects =
+        MatchAnimationTimings.isBlindSeatRevealEvent(event) &&
+        !playbackEffectApplied;
+    final visibleEffects = hideBlindRevealEffects
+        ? <TriggerEffectItem>[
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.card,
+              label: isLocalSelf ? '向全桌公开本轮手牌' : '翻开暗置手牌，揭晓真实点数...',
+            ),
+          ]
+        : event.effects;
     final accentColor = switch (event.timing) {
       TriggerTiming.bust => EndfieldColors.magenta,
       TriggerTiming.bustPrevention => EndfieldColors.yellow,
@@ -4387,7 +4404,7 @@ class _TriggerPlaybackCard extends StatelessWidget {
         ),
 
         // 2. Separated Sub-Effect Rows (each concrete stat/action on its own line)
-        for (final item in event.effects) ...[
+        for (final item in visibleEffects) ...[
           SizedBox(height: 2 * s),
           _TriggerEffectRow(item: item, scale: s),
         ],

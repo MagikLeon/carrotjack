@@ -16,10 +16,10 @@ class RoundModifierCatalog {
     RoundModifierDef(
       id: RoundModifierId.blindBoxTable,
       name: '盲盒牌桌',
-      shortSummary: '结算前对手手牌与点数全程暗置，结算统一翻开',
+      shortSummary: '结算前对手手牌与点数全程暗置，结算逐席翻开',
       description:
-          '本轮结算前，其他玩家的手牌、抽牌、弃牌与实时点数均保持暗置隐藏（仅可看到附术卡背与状态变化），进入结算阶段时全员统一翻开揭晓。',
-      conditionTag: '结算统一揭晓',
+          '本轮结算前，其他玩家的手牌、抽牌、弃牌与实时点数均保持暗置隐藏（仅可看到附术卡背与状态变化），进入结算阶段时逐席翻开揭晓。',
+      conditionTag: '结算逐席揭晓',
     ),
     RoundModifierDef(
       id: RoundModifierId.goldTide,

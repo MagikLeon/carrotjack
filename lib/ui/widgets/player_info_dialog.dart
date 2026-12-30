@@ -76,10 +76,18 @@ class _PlayerInfoDialogState extends State<_PlayerInfoDialog> {
       sevenTransgressionCount: p.sevenTransgressionCount,
       spadeBonusPerCard: spadeBonus,
     );
-    final isLocalSelf = widget.localPlayerId != null
-        ? p.id == widget.localPlayerId
+    final resolvedLocalId =
+        widget.localPlayerId ??
+        state.players
+            .where((x) => x.seatType == SeatType.human)
+            .map((x) => x.id)
+            .firstOrNull;
+    final isLocalSelf = resolvedLocalId != null
+        ? p.id == resolvedLocalId
         : p.seatType == SeatType.human;
-    final isBlindOpponent = state.isBlindBoxActive && !isLocalSelf;
+    final isBlindOpponent = resolvedLocalId != null
+        ? state.isPlayerBlindHiddenFor(p.id, resolvedLocalId)
+        : (state.isBlindBoxActive && !isLocalSelf);
     final isHumanSeat = p.seatType == SeatType.human;
     final isStarter = state.startingPlayerIndex == p.seatIndex;
     final isPointsFormat = state.config.isPointsFormat;
@@ -977,7 +985,7 @@ class _HandTabView extends StatelessWidget {
               ),
             ),
             child: const Text(
-              '盲盒牌桌生效中：对手手牌与点数在结算前保持暗置，进入结算阶段后统一翻开。',
+              '盲盒牌桌生效中：对手手牌与点数在结算前保持暗置，进入结算阶段后逐席翻开。',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,

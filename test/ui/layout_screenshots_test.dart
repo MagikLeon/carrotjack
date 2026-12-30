@@ -3111,5 +3111,286 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Blind Box per-seat settlement wave reveal (Phase 1 mid-wave & Phase 2 applied) on 915x412 and 800x360',
+      (tester) async {
+        const humanHand = [
+          PlayingCard(id: 'bb_h0', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'bb_h1', suit: CardSuit.spade, rank: CardRank.eight),
+        ];
+        const ai1Hand = [
+          PlayingCard(id: 'bb_1_0', suit: CardSuit.club, rank: CardRank.nine),
+          PlayingCard(
+            id: 'bb_1_1',
+            suit: CardSuit.diamond,
+            rank: CardRank.ten,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ];
+        // Top seat (ai_2) currently flipping: 4 cards spanning face-up un-mirrored (0, 1) & backs turning (2 ember disguised, 3 multicolor)
+        const ai2Hand = [
+          PlayingCard(id: 'bb_2_0', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(
+            id: 'bb_2_1',
+            suit: CardSuit.spade,
+            rank: CardRank.king,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'bb_2_2',
+            suit: CardSuit.diamond,
+            rank: CardRank.seven,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          PlayingCard(
+            id: 'bb_2_3',
+            suit: CardSuit.club,
+            rank: CardRank.ace,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ];
+        // Right seat (ai_3) still unrevealed (masked blind cards)
+        const ai3MaskedHand = [
+          PlayingCard(
+            id: 'bb_3_0',
+            suit: CardSuit.spade,
+            rank: CardRank.two,
+            isBlindHidden: true,
+          ),
+          PlayingCard(
+            id: 'bb_3_1',
+            suit: CardSuit.spade,
+            rank: CardRank.two,
+            enchantment: CardEnchantment.kingdom,
+            isBlindHidden: true,
+          ),
+          PlayingCard(
+            id: 'bb_3_2',
+            suit: CardSuit.spade,
+            rank: CardRank.two,
+            isBlindHidden: true,
+          ),
+        ];
+
+        final revealEv = const TriggerEvent(
+          id: 'ev_ss_blind_reveal_ai2',
+          seatIndex: 2,
+          playerId: 'ai_2',
+          playerName: '卡兹戴尔巫师',
+          timing: TriggerTiming.settlement,
+          sourceName: '盲盒揭晓',
+          sourceSubtitle: '异变 · 逐席亮牌',
+          modifierId: RoundModifierId.blindBoxTable,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '亮牌基础点数 20 / 上限 21',
+            ),
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '已有额外点数 +3',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 2,
+              playerId: 'ai_2',
+              snapshot: VisualSeatSnapshot(
+                currentPoints: 20,
+                pointLimit: 21,
+                extraPoints: 3,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        final baseBlindRevealState = GameState(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.points,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 4,
+          stepNumber: 5,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 2,
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const ['human', 'ai_1', 'ai_2'],
+          settleQueue: const [3],
+          settledScores: const {
+            'human': SettledScoreSnapshot(
+              basePoints: 18,
+              extraPoints: 4,
+              finalPoints: 22,
+              triggeredNotes: [],
+            ),
+            'ai_1': SettledScoreSnapshot(
+              basePoints: 19,
+              extraPoints: 2,
+              finalPoints: 21,
+              triggeredNotes: [],
+            ),
+          },
+          lastDispatchEvents: [revealEv],
+          activePlaybackEvent: revealEv,
+          playbackEffectApplied: false,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 18,
+              pointLimit: 21,
+              extraPoints: 4,
+              busted: false,
+            ),
+            'ai_1': VisualSeatSnapshot(
+              currentPoints: 19,
+              pointLimit: 21,
+              extraPoints: 2,
+              busted: false,
+            ),
+            'ai_2': VisualSeatSnapshot(
+              currentPoints: 0,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          },
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 10,
+              carrotPoints: 8,
+              permanentDeck: humanHand,
+              drawPile: [
+                PlayingCard(
+                  id: 'bb_hd0',
+                  suit: CardSuit.diamond,
+                  rank: CardRank.four,
+                ),
+              ],
+              hand: humanHand,
+              stood: true,
+              permanentExtraPoints: 4,
+              blessings: [OwnedBlessing(id: BlessingId.sanWeiMoWang)],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 7,
+              carrotPoints: 6,
+              permanentDeck: ai1Hand,
+              drawPile: [
+                PlayingCard(
+                  id: 'bb_1d0',
+                  suit: CardSuit.spade,
+                  rank: CardRank.six,
+                ),
+              ],
+              hand: ai1Hand,
+              stood: true,
+              permanentExtraPoints: 2,
+              blessings: [OwnedBlessing(id: BlessingId.zhongHun)],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 9,
+              carrotPoints: 8,
+              permanentDeck: ai2Hand,
+              drawPile: [
+                PlayingCard(
+                  id: 'bb_2d0',
+                  suit: CardSuit.heart,
+                  rank: CardRank.five,
+                ),
+              ],
+              hand: ai2Hand,
+              stood: true,
+              permanentExtraPoints: 3,
+              blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 6,
+              carrotPoints: 4,
+              permanentDeck: [],
+              drawPile: [
+                PlayingCard(
+                  id: 'blind_draw_ai_3_0',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  isBlindHidden: true,
+                ),
+              ],
+              hand: ai3MaskedHand,
+              stood: true,
+              blessings: [OwnedBlessing(id: BlessingId.moWeiZhiJin)],
+            ),
+          ],
+        );
+
+        final appliedBlindRevealState = baseBlindRevealState.copyWith(
+          playbackEffectApplied: true,
+          playbackSeatSnapshots: const {
+            'human': VisualSeatSnapshot(
+              currentPoints: 18,
+              pointLimit: 21,
+              extraPoints: 4,
+              busted: false,
+            ),
+            'ai_1': VisualSeatSnapshot(
+              currentPoints: 19,
+              pointLimit: 21,
+              extraPoints: 2,
+              busted: false,
+            ),
+            'ai_2': VisualSeatSnapshot(
+              currentPoints: 20,
+              pointLimit: 21,
+              extraPoints: 3,
+              busted: false,
+            ),
+          },
+        );
+
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          // Phase 1 mid-wave (260ms = 50% of 520ms): ai_2 half-flipped, dial ??, anti-spoiler feed, ai_3 dark
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: baseBlindRevealState,
+            settleDelay: const Duration(milliseconds: 260),
+            outputFileName: 'preview_blind_box_reveal_wave_$tag.png',
+          );
+          // Phase 2 applied: ai_2 fully face-up un-mirrored, dial 20/+3, feed real points, ai_3 still dark ??
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: appliedBlindRevealState,
+            settleDelay: const Duration(milliseconds: 350),
+            outputFileName: 'preview_blind_box_reveal_applied_$tag.png',
+          );
+        }
+      },
+    );
   });
 }

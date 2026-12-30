@@ -177,6 +177,11 @@ class _TabletopBoardState extends State<TabletopBoard>
   int? _lastWinnerSweepRound;
   List<int> _winnerSweepSeats = const [];
 
+  late final AnimationController _blindRevealController;
+  String? _activeBlindRevealEventId;
+  String? _activeBlindRevealPlayerId;
+  bool _activeBlindRevealIsSelf = false;
+
   int _toVisualSlot(int absoluteSeat) =>
       TabletopBoard.toVisualSlot(absoluteSeat, widget.localSeatIndex);
 
@@ -188,7 +193,20 @@ class _TabletopBoardState extends State<TabletopBoard>
   }
 
   bool _isBlindOpponentSeat(GameState s, String playerId) =>
-      s.isBlindBoxActive && playerId != _resolvedLocalPlayerId;
+      s.isPlayerBlindHiddenFor(playerId, _resolvedLocalPlayerId);
+
+  bool _isDialScoreBlindHidden(GameState s, String playerId) {
+    if (_isBlindOpponentSeat(s, playerId)) return true;
+    final activeEv = s.activePlaybackEvent;
+    if (activeEv != null &&
+        !s.playbackEffectApplied &&
+        MatchAnimationTimings.isBlindSeatRevealEvent(activeEv) &&
+        activeEv.playerId == playerId &&
+        playerId != _resolvedLocalPlayerId) {
+      return true;
+    }
+    return false;
+  }
 
   static bool _isOneShotConsumeEnchantment(CardEnchantment? ench) =>
       ench == CardEnchantment.gold ||
@@ -374,6 +392,21 @@ class _TabletopBoardState extends State<TabletopBoard>
           }
         });
 
+    _blindRevealController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.blindSeatRevealAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _activeBlindRevealPlayerId = null;
+              _activeBlindRevealIsSelf = false;
+            });
+          }
+        });
+
     _recordPreConsumeEnchantments(widget.gameState);
     _recordPendingCardMutations(widget.gameState);
     _recordPendingDiscards(widget.gameState);
@@ -529,6 +562,25 @@ class _TabletopBoardState extends State<TabletopBoard>
       return;
     }
 
+    // Trigger 《盲盒牌桌》 per-seat in-place staggered reveal wave (Phase 1 only)
+    if (MatchAnimationTimings.isBlindSeatRevealEvent(ev)) {
+      if (!s.playbackEffectApplied && ev.id != _activeBlindRevealEventId) {
+        _activeBlindRevealEventId = ev.id;
+        _activeBlindRevealPlayerId = ev.playerId;
+        _activeBlindRevealIsSelf = ev.playerId == _resolvedLocalPlayerId;
+        _blindRevealController.duration =
+            MatchAnimationTimings.blindSeatRevealAnimDuration(
+              widget.animationSpeed,
+            );
+        _blindRevealController.forward(from: 0.0);
+      }
+    } else if (_activeBlindRevealPlayerId != null &&
+        ev.id != _activeBlindRevealEventId) {
+      _blindRevealController.stop();
+      _activeBlindRevealPlayerId = null;
+      _activeBlindRevealIsSelf = false;
+    }
+
     // Trigger 黄金 / 王国 / 火种 one-shot consume flip
     if (ev.subjectCardId != null &&
         _isOneShotConsumeEnchantment(ev.enchantment) &&
@@ -662,6 +714,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     _destroyController.dispose();
     _bustFeedbackController.dispose();
     _winnerSweepController.dispose();
+    _blindRevealController.dispose();
     super.dispose();
   }
 
@@ -701,6 +754,10 @@ class _TabletopBoardState extends State<TabletopBoard>
           MatchAnimationTimings.bustFeedbackAnimDuration(widget.animationSpeed);
       _winnerSweepController.duration =
           MatchAnimationTimings.winnerSweepAnimDuration(widget.animationSpeed);
+      _blindRevealController.duration =
+          MatchAnimationTimings.blindSeatRevealAnimDuration(
+            widget.animationSpeed,
+          );
     }
 
     if (widget.gameState.roundNumber != _lastRoundNumber) {
@@ -716,6 +773,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       _destroyController.stop();
       _bustFeedbackController.stop();
       _winnerSweepController.stop();
+      _blindRevealController.stop();
       _activeFlight = null;
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
@@ -733,6 +791,9 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeBustSeatIndex = null;
       _activeBustIsSelf = false;
       _winnerSweepSeats = const [];
+      _activeBlindRevealEventId = null;
+      _activeBlindRevealPlayerId = null;
+      _activeBlindRevealIsSelf = false;
       _preConsumeEnchantments.clear();
       _preConsumeEmberTiers.clear();
       _destroyedCardIds.clear();
@@ -1314,7 +1375,12 @@ class _TabletopBoardState extends State<TabletopBoard>
               width: topHandRect.width,
               height: topHandRect.height,
               child: AnimatedBuilder(
-                animation: _destroyController,
+                animation: _activeBlindRevealPlayerId == topAi.id
+                    ? Listenable.merge([
+                        _destroyController,
+                        _blindRevealController,
+                      ])
+                    : _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
                   player: topAi,
                   cards: visualTopHand,
@@ -1327,6 +1393,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                   stagedCardId: _pendingRetrospectCardFor(topAi)?.id,
                   visualCardOverrides: visualCardOverrides,
                   destroyProgressForCard: _destroyProgressForCard,
+                  blindRevealProgress: _activeBlindRevealPlayerId == topAi.id
+                      ? _blindRevealController.value
+                      : null,
+                  blindRevealIsSelf:
+                      _activeBlindRevealPlayerId == topAi.id &&
+                      _activeBlindRevealIsSelf,
                 ),
               ),
             ),
@@ -1336,7 +1408,12 @@ class _TabletopBoardState extends State<TabletopBoard>
               width: humanHandRect.width,
               height: humanHandRect.height,
               child: AnimatedBuilder(
-                animation: _destroyController,
+                animation: _activeBlindRevealPlayerId == human.id
+                    ? Listenable.merge([
+                        _destroyController,
+                        _blindRevealController,
+                      ])
+                    : _destroyController,
                 builder: (_, _) => _AdaptiveStackedHand(
                   player: human,
                   cards: visualHumanHand,
@@ -1354,6 +1431,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                   stagedCardId: _pendingRetrospectCardFor(human)?.id,
                   visualCardOverrides: visualCardOverrides,
                   destroyProgressForCard: _destroyProgressForCard,
+                  blindRevealProgress: _activeBlindRevealPlayerId == human.id
+                      ? _blindRevealController.value
+                      : null,
+                  blindRevealIsSelf:
+                      _activeBlindRevealPlayerId == human.id &&
+                      _activeBlindRevealIsSelf,
                 ),
               ),
             ),
@@ -1365,7 +1448,12 @@ class _TabletopBoardState extends State<TabletopBoard>
               child: RotatedBox(
                 quarterTurns: 1,
                 child: AnimatedBuilder(
-                  animation: _destroyController,
+                  animation: _activeBlindRevealPlayerId == leftAi.id
+                      ? Listenable.merge([
+                          _destroyController,
+                          _blindRevealController,
+                        ])
+                      : _destroyController,
                   builder: (_, _) => _AdaptiveStackedHand(
                     player: leftAi,
                     cards: visualLeftHand,
@@ -1379,6 +1467,12 @@ class _TabletopBoardState extends State<TabletopBoard>
                     stagedCardId: _pendingRetrospectCardFor(leftAi)?.id,
                     visualCardOverrides: visualCardOverrides,
                     destroyProgressForCard: _destroyProgressForCard,
+                    blindRevealProgress: _activeBlindRevealPlayerId == leftAi.id
+                        ? _blindRevealController.value
+                        : null,
+                    blindRevealIsSelf:
+                        _activeBlindRevealPlayerId == leftAi.id &&
+                        _activeBlindRevealIsSelf,
                   ),
                 ),
               ),
@@ -1391,7 +1485,12 @@ class _TabletopBoardState extends State<TabletopBoard>
               child: RotatedBox(
                 quarterTurns: 3,
                 child: AnimatedBuilder(
-                  animation: _destroyController,
+                  animation: _activeBlindRevealPlayerId == rightAi.id
+                      ? Listenable.merge([
+                          _destroyController,
+                          _blindRevealController,
+                        ])
+                      : _destroyController,
                   builder: (_, _) => _AdaptiveStackedHand(
                     player: rightAi,
                     cards: visualRightHand,
@@ -1405,6 +1504,13 @@ class _TabletopBoardState extends State<TabletopBoard>
                     stagedCardId: _pendingRetrospectCardFor(rightAi)?.id,
                     visualCardOverrides: visualCardOverrides,
                     destroyProgressForCard: _destroyProgressForCard,
+                    blindRevealProgress:
+                        _activeBlindRevealPlayerId == rightAi.id
+                        ? _blindRevealController.value
+                        : null,
+                    blindRevealIsSelf:
+                        _activeBlindRevealPlayerId == rightAi.id &&
+                        _activeBlindRevealIsSelf,
                   ),
                 ),
               ),
@@ -1500,7 +1606,7 @@ class _TabletopBoardState extends State<TabletopBoard>
                       visualSlot: e.visualSlot,
                       compact: e.compact,
                       isHuman: e.isHuman,
-                      isBlindHidden: _isBlindOpponentSeat(
+                      isBlindHidden: _isDialScoreBlindHidden(
                         gameState,
                         e.player.id,
                       ),
@@ -4066,6 +4172,8 @@ class _AdaptiveStackedHand extends StatelessWidget {
     this.stagedCardId,
     this.visualCardOverrides = const {},
     this.destroyProgressForCard,
+    this.blindRevealProgress,
+    this.blindRevealIsSelf = false,
   });
 
   final PlayerState player;
@@ -4082,6 +4190,142 @@ class _AdaptiveStackedHand extends StatelessWidget {
   final String? stagedCardId;
   final Map<String, PlayingCard> visualCardOverrides;
   final double Function(String cardId)? destroyProgressForCard;
+  final double? blindRevealProgress;
+  final bool blindRevealIsSelf;
+
+  static double _computeBlindRevealLocalT({
+    required int index,
+    required int total,
+    required double progress,
+  }) {
+    if (total <= 0) return 0.0;
+    if (total == 1) return progress.clamp(0.0, 1.0);
+    const staggerSpan = 0.35;
+    const cardWindow = 1.0 - staggerSpan;
+    final startFrac = (index / (total - 1)) * staggerSpan;
+    return ((progress - startFrac) / cardWindow).clamp(0.0, 1.0);
+  }
+
+  Widget _buildNormalCardSlot({
+    required PlayingCard raw,
+    required PlayingCard displayCard,
+    required bool defaultFaceUp,
+    required bool isStaged,
+    required double width,
+    required double height,
+    required int index,
+    required int total,
+  }) {
+    final bool hasBlindWave = blindRevealProgress != null && total > 0;
+    double liftY = isStaged ? -4.0 : 0.0;
+    Matrix4 flipMatrix = Matrix4.identity();
+    bool renderFace = defaultFaceUp;
+    List<BoxShadow>? boxShadow;
+    Border? fgBorder;
+
+    if (isStaged) {
+      boxShadow = [
+        BoxShadow(
+          color: EndfieldColors.enchantmentColor(CardEnchantment.retrospect)
+              .withValues(alpha: 0.45),
+          blurRadius: 8,
+          spreadRadius: 1.0,
+        ),
+      ];
+    }
+
+    if (hasBlindWave) {
+      final localT = _computeBlindRevealLocalT(
+        index: index,
+        total: total,
+        progress: blindRevealProgress!,
+      );
+      final easedT = Curves.easeInOutCubic.transform(localT);
+      final arc = math.sin(easedT * math.pi).clamp(0.0, 1.0);
+      liftY = -3.5 * arc;
+
+      if (blindRevealIsSelf) {
+        renderFace = defaultFaceUp;
+        if (arc > 0.005) {
+          boxShadow = [
+            BoxShadow(
+              color: EndfieldColors.yellow.withValues(alpha: 0.56 * arc),
+              blurRadius: 7.0 * arc + 1.5,
+              spreadRadius: 0.7 * arc,
+            ),
+          ];
+          fgBorder = Border.all(
+            color: EndfieldColors.yellow.withValues(alpha: 0.90 * arc),
+            width: 1.5,
+          );
+        }
+      } else {
+        // Opponent seat: in-place 3D Y-axis wave flip
+        // (first half disguised blind back -> second half un-mirrored real face).
+        renderFace = easedT >= 0.5 && defaultFaceUp;
+        final rotateY = renderFace
+            ? (easedT - 1.0) * math.pi
+            : easedT * math.pi;
+        flipMatrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0012)
+          ..rotateY(rotateY);
+        if (arc > 0.005) {
+          final glowColor = renderFace
+              ? EndfieldColors.yellow
+              : EndfieldColors.cyan;
+          boxShadow = [
+            BoxShadow(
+              color: glowColor.withValues(alpha: 0.50 * arc),
+              blurRadius: 6.5 * arc + 1.5,
+              spreadRadius: 0.6 * arc,
+            ),
+          ];
+        }
+      }
+    }
+
+    final CardEnchantment? flipBackEnch = renderFace
+        ? null
+        : (displayCard.enchantment == CardEnchantment.ember
+              ? null
+              : displayCard.enchantment);
+    // Guard against PlayingCardWidget falling back to card.enchantment when faceUp == false on ember cards.
+    final PlayingCard effectiveCard =
+        !renderFace && displayCard.enchantment == CardEnchantment.ember
+        ? displayCard.copyWith(isBlindHidden: true)
+        : displayCard;
+
+    // Invariant wrapper hierarchy keeps PlayingCardWidget mounted across idle <-> reveal transitions,
+    // preventing its 240ms entry TweenAnimationBuilder from resetting opacity to 0 mid-flip.
+    return Transform.translate(
+      offset: Offset(0, liftY),
+      child: Transform(
+        alignment: Alignment.center,
+        transform: flipMatrix,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(3.0),
+            boxShadow: boxShadow,
+          ),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(3.0),
+              border: fgBorder,
+            ),
+            child: PlayingCardWidget(
+              key: ValueKey('${player.id}_${raw.id}'),
+              card: effectiveCard,
+              faceUp: renderFace,
+              backEnchantment: flipBackEnch,
+              width: width,
+              height: height,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -4166,33 +4410,15 @@ class _AdaptiveStackedHand extends StatelessWidget {
 
                     // Normal card (not being destroyed)
                     if (dProg < 0.0) {
-                      final isStaged = raw.id == stagedCardId;
-                      final cardWidget = PlayingCardWidget(
-                        key: ValueKey('${player.id}_${raw.id}'),
-                        card: displayCard,
-                        faceUp: faceUp,
-                        backEnchantment: safeBackEnch,
+                      return _buildNormalCardSlot(
+                        raw: raw,
+                        displayCard: displayCard,
+                        defaultFaceUp: faceUp,
+                        isStaged: raw.id == stagedCardId,
                         width: placements[i].width,
                         height: placements[i].height,
-                      );
-                      if (!isStaged) return cardWidget;
-                      return Transform.translate(
-                        offset: const Offset(0, -4),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3.0),
-                            boxShadow: [
-                              BoxShadow(
-                                color: EndfieldColors.enchantmentColor(
-                                  CardEnchantment.retrospect,
-                                ).withValues(alpha: 0.45),
-                                blurRadius: 8,
-                                spreadRadius: 1.0,
-                              ),
-                            ],
-                          ),
-                          child: cardWidget,
-                        ),
+                        index: i,
+                        total: cards.length,
                       );
                     }
 

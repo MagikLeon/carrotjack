@@ -26,7 +26,7 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 ## 3. `TriggerEvent` 顺序播放队列
 
 - 引擎在一次 `dispatch()` 内将抽牌、附术消耗（`subjectCardId`）、桌面手牌变形（`cardMutations`）、删牌（`removedCardIds`）、防爆救援（如「暴君」）、爆牌、结算与商店触发按发生顺序写入 `GameState.lastDispatchEvents`（`lib/engine/models/game_state.dart`，事件定义见 `lib/engine/models/trigger_event.dart`）。
-- 本地与远端驱动通过共享的 `MatchEventQueue.drain()`（`lib/state/match_driver.dart`，单事件节拍由 `MatchAnimationTimings.eventPhaseTimings` 拆分为前置演出与落地生效两段）逐条消费队列，利用 `event.seatDeltas` 中的 `VisualSeatSnapshot` 暂存表盘视觉快照，配合 `activePlaybackEvent` 与 `GameState.playbackEffectApplied` 驱动右侧触发卡与表盘数值飘字：对大招横幅以及带表盘数值变化的附术消耗翻面、牌面变形、连续删牌，先在 `playbackEffectApplied = false` 下保持生效前快照并隐藏飘字播完动作，动作结束后再置 `true` 切至生效后快照并弹出飘字（大招落地时补发轻提示音），普通发牌飞行与纯数值祝福保持单段即时生效；队列播完后恢复最新真实状态。
+- 本地与远端驱动通过共享的 `MatchEventQueue.drain()`（`lib/state/match_driver.dart`，单事件节拍由 `MatchAnimationTimings.eventPhaseTimings` 拆分为前置演出与落地生效两段）逐条消费队列，利用 `event.seatDeltas` 中的 `VisualSeatSnapshot` 暂存表盘视觉快照，配合 `activePlaybackEvent` 与 `GameState.playbackEffectApplied` 驱动右侧触发卡与表盘数值飘字：对大招横幅、《盲盒牌桌》逐席揭示事件（`isBlindSeatRevealEvent`：`timing == settlement && modifierId == blindBoxTable`，全员统一 `scaleMs(520, speed) + 30ms` 翻牌/亮牌波 + `scaleMs(320, speed)` 落地停留，与纯 Dart `RoomActor` 精确锁步；单机 `LocalMatchDriver._viewState` 依据 `hasAnyBlindHiddenOpponentFor` 在 `settlingEffects` 期间同源复用 `StateProjector` 逐席脱敏）以及带表盘数值变化的附术消耗翻面、牌面变形、连续删牌，先在 `playbackEffectApplied = false` 下保持生效前快照并隐藏飘字播完动作，动作结束后再置 `true` 切至生效后快照并弹出飘字（大招落地时补发轻提示音），普通发牌飞行与纯数值祝福保持单段即时生效；队列播完后恢复最新真实状态。
 - **一次性附术消耗翻面**（黄金 / 王国）：抽牌时暂保留附术外观，播到带 `subjectCardId` 的消耗事件时再执行抬起 → 翻至附术卡背 → 翻回白底普通牌的序列。
 - **统一桌面卡牌变形保真**（`cardMutations`：`换血` / `传承` / `众魂` / `7的赠物` 等）：引擎通过 `BlessingEffects._diffHandMutations` 在 `TriggerEvent.cardMutations` 记录桌面手牌变更前后快照（同步接入 `EngineJson`）；`TabletopBoard` 在事件播到前通过统一 `visualCardOverrides` 维持变更前牌面（兼容前置发牌飞行、黄金/王国消耗及链式变形），播到该事件时在 `eventHoldMs` 节拍内执行微抬正面横翻与正读语义角标（附术变化复用 `ChangeGlyphIcon` 官方剪影图标）。
 - **体系大招横幅浮层（与牌桌零耦合）**：`UltimateVfxOverlay` + `ultimate_vfx_painters.dart` 独立挂载于 `MatchScreen` 牌桌外层 `Stack` 与 `CodexScreen` 图鉴预览层（不改动 `TabletopBoard` 几何），仅消费 `activePlaybackEvent` 与可选推导纯花色 `resolvedSuit`；当前覆盖 **8 个**大招并分 **3 档两段节拍**：
@@ -49,5 +49,5 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 ## 5. 对局动画速率与安全余量
 
 - **双轨解耦与联机房主统控**：`fastAi` 仅作用于单机 3 处纯 AI 思考/后台购物停顿（`resolvingStep` AI 盘中交互 `60/240ms`、`stepDecision` AI 决策 `60/240/420ms`、`shop` 后台购物 `30/140ms`）；全员（含人类与 AI）发牌、指针、附术翻面、删牌、事件停留与牌桌微动画统一由 `animationSpeed` 驱动，不再区分 `isHuman` 停留差异。联机模式下 `animationSpeed` 由房主在房间大厅通过 `RoomConfig.animationSpeed` 统一设定，同步缩放服务端步进节拍与全员客户端播放速率，局内设置页对该项与单机专属 AI 设置锁定只读。
-- **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 牌面变形 / 连续删牌 / 大招横幅 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
+- **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 牌面变形 / 连续删牌 / 大招横幅 / 盲盒逐席翻牌 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
 - **原速边界**：`EnchantmentClockScope`（12s 附术环境光）、`HomeScreen` 轮盘与 `EndfieldButton` 按压反馈不接入对局倍速。
