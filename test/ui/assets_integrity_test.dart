@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:carrotjack/engine/catalog/blessing_catalog.dart';
+import 'package:carrotjack/engine/catalog/round_modifier_catalog.dart';
 import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/ui/theme/endfield_theme.dart';
 import 'package:carrotjack/ui/widgets/wushu_icon.dart';
@@ -33,14 +35,36 @@ void main() {
     for (final def in BlessingCatalog.expandedBlessings) {
       expect(
         BlessingIconWidget.assetPath(def.id),
-        'assets/icons/reverie/${def.id.name}.webp',
+        'assets/icons/reverie/blessings/${def.id.name}.webp',
       );
     }
+    expect(
+      BlessingIconWidget.reverieFallbackAssetPath,
+      'assets/icons/reverie/blessings/default.webp',
+    );
     expect(
       File(BlessingIconWidget.reverieFallbackAssetPath).existsSync(),
       isTrue,
       reason:
           'Missing reverie fallback icon at ${BlessingIconWidget.reverieFallbackAssetPath}',
+    );
+
+    expect(RoundModifierCatalog.all.length, 9);
+    for (final def in RoundModifierCatalog.all) {
+      expect(
+        ModifierIconWidget.assetPath(def.id),
+        'assets/icons/reverie/modifiers/${def.id.name}.webp',
+      );
+    }
+    expect(
+      ModifierIconWidget.fallbackAssetPath,
+      'assets/icons/reverie/modifiers/default.webp',
+    );
+    expect(
+      File(ModifierIconWidget.fallbackAssetPath).existsSync(),
+      isTrue,
+      reason:
+          'Missing modifier fallback icon at ${ModifierIconWidget.fallbackAssetPath}',
     );
 
     for (final p in CardPackType.values) {
@@ -86,12 +110,20 @@ void main() {
     }
 
     for (final e in CardEnchantment.values) {
+      final expectedPath = e == CardEnchantment.ember
+          ? 'assets/icons/reverie/enchantments/ember.webp'
+          : 'assets/icons/enchantments/${e.name}.webp';
+      expect(EnchantmentIconWidget.assetPath(e), expectedPath);
       expect(
-        File('assets/icons/enchantments/${e.name}.webp').existsSync(),
+        File(expectedPath).existsSync(),
         isTrue,
-        reason: 'Missing enchantment icon for ${e.name}',
+        reason: 'Missing enchantment icon for ${e.name} at $expectedPath',
       );
     }
+    expect(
+      ChangeGlyphIcon.enchantmentAssetPath(CardEnchantment.ember),
+      'assets/icons/reverie/changes/ember.webp',
+    );
     expect(File('assets/cards/normal_back.jpg').existsSync(), isTrue);
 
     for (final sfx in const [
@@ -119,7 +151,7 @@ void main() {
   });
 
   testWidgets(
-    'Expanded reverie blessings without dedicated icons safely fall back to reverie/default.webp without throwing',
+    'Expanded reverie blessings and round modifiers safely fall back to their reverie default.webp without throwing',
     (tester) async {
       final errors = <FlutterErrorDetails>[];
       final prevHandler = FlutterError.onError;
@@ -130,14 +162,24 @@ void main() {
           MaterialApp(
             theme: buildEndfieldTheme(),
             home: Scaffold(
-              body: Row(
+              body: Column(
                 children: [
-                  for (final def in BlessingCatalog.expandedBlessings)
-                    BlessingIconWidget(
-                      id: def.id,
-                      size: 40,
-                      isExtra: def.isSlotlessExtra,
-                    ),
+                  Row(
+                    children: [
+                      for (final def in BlessingCatalog.expandedBlessings)
+                        BlessingIconWidget(
+                          id: def.id,
+                          size: 40,
+                          isExtra: def.isSlotlessExtra,
+                        ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      for (final id in RoundModifierId.values)
+                        ModifierIconWidget(id: id, size: 28),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -178,6 +220,27 @@ void main() {
               isNotEmpty,
               reason:
                   'Expected ${def.id.name} to fall back to ${BlessingIconWidget.reverieFallbackAssetPath}',
+            );
+          }
+        }
+
+        for (final id in RoundModifierId.values) {
+          final dedicatedExists = File(ModifierIconWidget.assetPath(id))
+              .existsSync();
+          if (!dedicatedExists) {
+            final fallbackImages = tester
+                .widgetList<Image>(find.byType(Image))
+                .where(
+                  (img) =>
+                      img.image is AssetImage &&
+                      (img.image as AssetImage).assetName ==
+                          ModifierIconWidget.fallbackAssetPath,
+                );
+            expect(
+              fallbackImages,
+              isNotEmpty,
+              reason:
+                  'Expected ${id.name} to fall back to ${ModifierIconWidget.fallbackAssetPath}',
             );
           }
         }

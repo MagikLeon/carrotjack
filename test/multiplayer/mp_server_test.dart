@@ -164,6 +164,7 @@ void main() {
             animationSpeed: AnimationSpeed.fast,
             cardPoolMode: CardPoolMode.reverie,
             matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
           ),
         ),
         const JoinRoomClientMessage(roomCode: 'ABC234'),
@@ -175,6 +176,7 @@ void main() {
             timerPreset: TurnTimerPreset.unlimited,
             cardPoolMode: CardPoolMode.reverie,
             matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
           ),
         ),
         const KickSeatClientMessage(seatIndex: 2),
@@ -236,15 +238,15 @@ void main() {
           await utf8.decoder.bind(resp).join(),
         ) as Map<String, dynamic>;
         expect(body['ok'], isTrue);
-        expect(kMultiplayerProtocolVersion, 3);
-        expect(body['protocolVersion'], 3);
+        expect(kMultiplayerProtocolVersion, 4);
+        expect(body['protocolVersion'], 4);
 
-        // 2. Reject mismatched legacy v2 protocolVersion
+        // 2. Reject mismatched legacy v3 protocolVersion
         final badClient = await _TestWsClient.connect(
           port,
           deviceToken: 'bad_dev',
           nickname: '旧版',
-          protocolVersion: 2,
+          protocolVersion: 3,
           expectWelcome: false,
         );
         addTearDown(badClient.close);

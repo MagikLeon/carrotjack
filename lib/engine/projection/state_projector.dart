@@ -34,6 +34,9 @@ abstract final class StateProjector {
     final enchA = a.enchantment?.index ?? -1;
     final enchB = b.enchantment?.index ?? -1;
     if (enchA != enchB) return enchA.compareTo(enchB);
+    final tierA = a.resolvedEmberTier;
+    final tierB = b.resolvedEmberTier;
+    if (tierA != tierB) return tierA.compareTo(tierB);
     return a.id.compareTo(b.id);
   }
 
@@ -58,7 +61,9 @@ abstract final class StateProjector {
     GamePhase phase,
     String viewerId,
   ) {
-    final topEnch = p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
+    final rawTopEnch = p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
+    // Ember cards always disguise their card back as normal (never leak top-deck ember).
+    final topEnch = rawTopEnch == CardEnchantment.ember ? null : rawTopEnch;
     final sanitizedPile = _sanitizedDrawPile(p.drawPile);
     if (p.id == viewerId) {
       return p.copyWith(

@@ -41,37 +41,37 @@ enum CardRank {
   final bool isFace;
 
   static List<CardRank> get numberRanks => const [
-        CardRank.two,
-        CardRank.three,
-        CardRank.four,
-        CardRank.five,
-        CardRank.six,
-        CardRank.seven,
-        CardRank.eight,
-        CardRank.nine,
-        CardRank.ten,
-      ];
+    CardRank.two,
+    CardRank.three,
+    CardRank.four,
+    CardRank.five,
+    CardRank.six,
+    CardRank.seven,
+    CardRank.eight,
+    CardRank.nine,
+    CardRank.ten,
+  ];
 
   static List<CardRank> get smallNumberRanks => const [
-        CardRank.two,
-        CardRank.three,
-        CardRank.four,
-        CardRank.five,
-        CardRank.six,
-      ];
+    CardRank.two,
+    CardRank.three,
+    CardRank.four,
+    CardRank.five,
+    CardRank.six,
+  ];
 
   static List<CardRank> get largeNumberRanks => const [
-        CardRank.seven,
-        CardRank.eight,
-        CardRank.nine,
-        CardRank.ten,
-      ];
+    CardRank.seven,
+    CardRank.eight,
+    CardRank.nine,
+    CardRank.ten,
+  ];
 
   static List<CardRank> get faceRanks => const [
-        CardRank.jack,
-        CardRank.queen,
-        CardRank.king,
-      ];
+    CardRank.jack,
+    CardRank.queen,
+    CardRank.king,
+  ];
 
   static CardRank? fromNumberValue(int value) {
     return switch (value) {
@@ -93,17 +93,33 @@ enum CardEnchantment {
   multicolor('多彩', '这张牌可以被视为任意花色。', isPermanent: true),
   retrospect('回溯', '抽到这张牌时，可以选择丢弃这张牌。', isPermanent: true),
   gold('黄金', '抽到这张牌时，获得 5 巫术金块，该牌失去附术·黄金。', isPermanent: false),
-  kingdom('王国', '抽到这张牌时，该牌失去附术·王国，本轮点数上限 +3。', isPermanent: false);
+  kingdom('王国', '抽到这张牌时，该牌失去附术·王国，本轮点数上限 +3。', isPermanent: false),
+  ember(
+    '火种',
+    '抽到时消耗：本轮上限 -1/-2/-3；未爆立即获赏并升阶传出（3 阶拆弹销毁）；爆牌原地炸膛。',
+    isPermanent: false,
+    isExpanded: true,
+  );
 
   const CardEnchantment(
     this.label,
     this.description, {
     required this.isPermanent,
+    this.isExpanded = false,
   });
 
   final String label;
   final String description;
   final bool isPermanent;
+  final bool isExpanded;
+
+  /// The 4 original official enchantments (excluding expanded [ember]).
+  static const List<CardEnchantment> basicValues = [
+    multicolor,
+    retrospect,
+    gold,
+    kingdom,
+  ];
 }
 
 class PlayingCard {
@@ -112,14 +128,19 @@ class PlayingCard {
     required this.suit,
     required this.rank,
     this.enchantment,
+    this.emberTier,
     this.isTemporary = false,
     this.numberValueOverride,
+    this.isBlindHidden = false,
   });
 
   final String id;
   final CardSuit suit;
   final CardRank rank;
   final CardEnchantment? enchantment;
+
+  /// Heat tier (`1..3`) when [enchantment] is [CardEnchantment.ember]; null otherwise.
+  final int? emberTier;
 
   /// Temporary cards (e.g. from 一即为三 or auto-added when deck empties)
   /// exist only for the current round and are cleared after settlement.
@@ -128,10 +149,16 @@ class PlayingCard {
   /// Used if a number card's point value is pushed below 2 (e.g. 2 -> 1 by 昭示哀悼/换血).
   final int? numberValueOverride;
 
+  /// True only for sanitized opponent placeholder cards produced by [StateProjector]
+  /// under 《盲盒牌桌》 so the UI renders face-down card backs without leaking identity.
+  final bool isBlindHidden;
+
   bool get isNumberCard => rank.isNumber;
   bool get isFaceCard => rank.isFace;
   bool get isAce => rank.isAce;
   bool get isMulticolor => enchantment == CardEnchantment.multicolor;
+  bool get isEmber => enchantment == CardEnchantment.ember;
+  int get resolvedEmberTier => isEmber ? (emberTier ?? 1).clamp(1, 3) : 0;
 
   /// Effective point value for non-Ace cards (for Ace, ScoreCalculator handles 11/1).
   int get effectiveValue {
@@ -147,10 +174,14 @@ class PlayingCard {
   }
 
   /// Whether this card has an effective value of 7 (used by 7-archetype blessings).
-  bool get isSeven => rank == CardRank.seven && (numberValueOverride == null || numberValueOverride == 7);
+  bool get isSeven =>
+      rank == CardRank.seven &&
+      (numberValueOverride == null || numberValueOverride == 7);
 
   String get displayLabel {
-    if (rank.isNumber && numberValueOverride != null && numberValueOverride != rank.baseValue) {
+    if (rank.isNumber &&
+        numberValueOverride != null &&
+        numberValueOverride != rank.baseValue) {
       return '$numberValueOverride';
     }
     return rank.label;
@@ -162,19 +193,35 @@ class PlayingCard {
     CardRank? rank,
     CardEnchantment? enchantment,
     bool clearEnchantment = false,
+    int? emberTier,
+    bool clearEmberTier = false,
     bool? isTemporary,
     int? numberValueOverride,
     bool clearNumberValueOverride = false,
+    bool? isBlindHidden,
   }) {
+    final nextEnchantment = clearEnchantment
+        ? null
+        : (enchantment ?? this.enchantment);
+    final int? nextEmberTier;
+    if (clearEnchantment ||
+        clearEmberTier ||
+        nextEnchantment != CardEnchantment.ember) {
+      nextEmberTier = null;
+    } else {
+      nextEmberTier = (emberTier ?? this.emberTier ?? 1).clamp(1, 3);
+    }
     return PlayingCard(
       id: id ?? this.id,
       suit: suit ?? this.suit,
       rank: rank ?? this.rank,
-      enchantment: clearEnchantment ? null : (enchantment ?? this.enchantment),
+      enchantment: nextEnchantment,
+      emberTier: nextEmberTier,
       isTemporary: isTemporary ?? this.isTemporary,
       numberValueOverride: clearNumberValueOverride
           ? null
           : (numberValueOverride ?? this.numberValueOverride),
+      isBlindHidden: isBlindHidden ?? this.isBlindHidden,
     );
   }
 
@@ -192,7 +239,11 @@ class PlayingCard {
 
   @override
   String toString() {
-    final ench = enchantment != null ? '[${enchantment!.label}]' : '';
+    final ench = enchantment == null
+        ? ''
+        : (isEmber
+              ? '[${enchantment!.label}$resolvedEmberTier]'
+              : '[${enchantment!.label}]');
     final temp = isTemporary ? '(临)' : '';
     return '${suit.symbol}$displayLabel$ench$temp';
   }

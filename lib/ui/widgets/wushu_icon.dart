@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../engine/catalog/blessing_catalog.dart';
 import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
+import '../../engine/models/round_modifier_model.dart';
 import '../../engine/models/shop_model.dart';
 import '../theme/endfield_theme.dart';
 
@@ -23,12 +24,12 @@ class BlessingIconWidget extends StatelessWidget {
   final bool isExtra;
 
   static const String reverieFallbackAssetPath =
-      'assets/icons/reverie/default.webp';
+      'assets/icons/reverie/blessings/default.webp';
 
   static String assetPath(BlessingId id) {
     final def = BlessingCatalog.byId(id);
     if (def.isExpanded) {
-      return 'assets/icons/reverie/${id.name}.webp';
+      return 'assets/icons/reverie/blessings/${id.name}.webp';
     }
     return 'assets/icons/blessings/${id.name}.webp';
   }
@@ -131,8 +132,9 @@ class EnchantmentIconWidget extends StatelessWidget {
   final double width;
   final double height;
 
-  static String assetPath(CardEnchantment ench) =>
-      'assets/icons/enchantments/${ench.name}.webp';
+  static String assetPath(CardEnchantment ench) => ench == CardEnchantment.ember
+      ? 'assets/icons/reverie/enchantments/ember.webp'
+      : 'assets/icons/enchantments/${ench.name}.webp';
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +172,11 @@ class ChangeGlyphIcon extends StatelessWidget {
     this.color = EndfieldColors.ink,
   });
 
+  static String enchantmentAssetPath(CardEnchantment enchantment) =>
+      enchantment == CardEnchantment.ember
+      ? 'assets/icons/reverie/changes/ember.webp'
+      : 'assets/icons/changes/${enchantment.name}.webp';
+
   factory ChangeGlyphIcon.enchantment(
     CardEnchantment enchantment, {
     Key? key,
@@ -177,7 +184,7 @@ class ChangeGlyphIcon extends StatelessWidget {
     Color color = EndfieldColors.ink,
   }) => ChangeGlyphIcon(
     key: key,
-    assetPath: 'assets/icons/changes/${enchantment.name}.webp',
+    assetPath: enchantmentAssetPath(enchantment),
     fallbackIcon: Icons.auto_awesome,
     size: size,
     color: color,
@@ -267,7 +274,7 @@ class ChangeEffectIconWidget extends StatelessWidget {
       ChangeEffectKind.toEnchantment =>
         option.enchantment == null
             ? null
-            : 'assets/icons/changes/${option.enchantment!.name}.webp',
+            : ChangeGlyphIcon.enchantmentAssetPath(option.enchantment!),
     };
   }
 
@@ -292,6 +299,56 @@ class ChangeEffectIconWidget extends StatelessWidget {
       fallbackIcon: fallbackIcon(option),
       size: size,
       color: color,
+    );
+  }
+}
+
+/// Displays a round modifier ("牌局异变") icon from `assets/icons/reverie/modifiers/`
+/// with a 3-tier fallback: dedicated icon -> `modifiers/default.webp` -> `Icons.bolt`.
+class ModifierIconWidget extends StatelessWidget {
+  const ModifierIconWidget({
+    super.key,
+    required this.id,
+    this.size = 28,
+    this.accentColor,
+  });
+
+  final RoundModifierId id;
+  final double size;
+  final Color? accentColor;
+
+  static const String fallbackAssetPath =
+      'assets/icons/reverie/modifiers/default.webp';
+
+  static String assetPath(RoundModifierId id) =>
+      'assets/icons/reverie/modifiers/${id.name}.webp';
+
+  Widget _buildCodeFallback() {
+    return Icon(Icons.bolt, size: size * 0.6, color: EndfieldColors.cyan);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final border = accentColor ?? EndfieldColors.cyan;
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all((size * 0.1).clamp(1.5, 4.0)),
+      decoration: BoxDecoration(
+        color: EndfieldColors.dialDark,
+        border: Border.all(color: border, width: 1.0),
+      ),
+      child: Image.asset(
+        assetPath(id),
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => Image.asset(
+          fallbackAssetPath,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => _buildCodeFallback(),
+        ),
+      ),
     );
   }
 }

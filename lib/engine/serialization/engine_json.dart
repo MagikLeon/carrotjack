@@ -4,6 +4,7 @@ import '../models/blessing_model.dart';
 import '../models/card_model.dart';
 import '../models/game_state.dart';
 import '../models/player_model.dart';
+import '../models/round_modifier_model.dart';
 import '../models/shop_model.dart';
 import '../models/trigger_event.dart';
 
@@ -85,6 +86,13 @@ abstract final class EngineJson {
         .toList(growable: false),
     'cardPoolMode': c.cardPoolMode.name,
     'matchFormat': c.matchFormat.name,
+    'enableRoundModifiers': c.enableRoundModifiers,
+    'maxGlobalEmbers': c.maxGlobalEmbers,
+    'maxPlayerEmbers': c.maxPlayerEmbers,
+    'emberShuffleTopWindow': c.emberShuffleTopWindow,
+    'goldTideMaxGoldPerRound': c.goldTideMaxGoldPerRound,
+    'nightMarketFreeRefreshes': c.nightMarketFreeRefreshes,
+    'nightMarketChangePackPrice': c.nightMarketChangePackPrice,
     'pointsMatchTotalRounds': c.pointsMatchTotalRounds,
     'pointsByRank': c.pointsByRank,
     'pointsDoubleStartRound': c.pointsDoubleStartRound,
@@ -148,6 +156,16 @@ abstract final class EngineJson {
     matchFormat: m['matchFormat'] != null
         ? _enumByName(MatchFormat.values, m['matchFormat'], 'matchFormat')
         : MatchFormat.survival,
+    enableRoundModifiers: (m['enableRoundModifiers'] as bool?) ?? false,
+    maxGlobalEmbers: (m['maxGlobalEmbers'] as num?)?.toInt() ?? 2,
+    maxPlayerEmbers: (m['maxPlayerEmbers'] as num?)?.toInt() ?? 1,
+    emberShuffleTopWindow: (m['emberShuffleTopWindow'] as num?)?.toInt() ?? 6,
+    goldTideMaxGoldPerRound:
+        (m['goldTideMaxGoldPerRound'] as num?)?.toInt() ?? 6,
+    nightMarketFreeRefreshes:
+        (m['nightMarketFreeRefreshes'] as num?)?.toInt() ?? 3,
+    nightMarketChangePackPrice:
+        (m['nightMarketChangePackPrice'] as num?)?.toInt() ?? 1,
     pointsMatchTotalRounds: (m['pointsMatchTotalRounds'] as num?)?.toInt() ?? 8,
     pointsByRank: m['pointsByRank'] != null
         ? _intList(m['pointsByRank'])
@@ -182,9 +200,11 @@ abstract final class EngineJson {
     'suit': c.suit.name,
     'rank': c.rank.name,
     if (c.enchantment != null) 'enchantment': c.enchantment!.name,
+    if (c.isEmber && c.emberTier != null) 'emberTier': c.emberTier,
     if (c.isTemporary) 'isTemporary': true,
     if (c.numberValueOverride != null)
       'numberValueOverride': c.numberValueOverride,
+    if (c.isBlindHidden) 'isBlindHidden': true,
   };
 
   static PlayingCard cardFromJson(Map<String, dynamic> m) => PlayingCard(
@@ -196,8 +216,10 @@ abstract final class EngineJson {
       m['enchantment'],
       'enchantment',
     ),
+    emberTier: (m['emberTier'] as num?)?.toInt(),
     isTemporary: (m['isTemporary'] as bool?) ?? false,
     numberValueOverride: (m['numberValueOverride'] as num?)?.toInt(),
+    isBlindHidden: (m['isBlindHidden'] as bool?) ?? false,
   );
 
   static Map<String, dynamic> blessingToJson(OwnedBlessing b) => {
@@ -277,6 +299,9 @@ abstract final class EngineJson {
     'blessingDiscountActive': s.blessingDiscountActive,
     'refreshesDone': s.refreshesDone,
     'ready': s.ready,
+    'freeRefreshesRemaining': s.freeRefreshesRemaining,
+    if (s.changePackPriceOverride != null)
+      'changePackPriceOverride': s.changePackPriceOverride,
     if (s.lastPackLoot != null)
       'lastPackLoot': shopPackLootToJson(s.lastPackLoot!),
   };
@@ -288,6 +313,8 @@ abstract final class EngineJson {
     blessingDiscountActive: (m['blessingDiscountActive'] as bool?) ?? false,
     refreshesDone: (m['refreshesDone'] as num?)?.toInt() ?? 0,
     ready: (m['ready'] as bool?) ?? false,
+    freeRefreshesRemaining: (m['freeRefreshesRemaining'] as num?)?.toInt() ?? 0,
+    changePackPriceOverride: (m['changePackPriceOverride'] as num?)?.toInt(),
     lastPackLoot: m['lastPackLoot'] != null
         ? shopPackLootFromJson(_map(m['lastPackLoot']))
         : null,
@@ -299,6 +326,7 @@ abstract final class EngineJson {
     'label': o.label,
     if (o.suit != null) 'suit': o.suit!.name,
     if (o.enchantment != null) 'enchantment': o.enchantment!.name,
+    if (o.disabledReason != null) 'disabledReason': o.disabledReason,
   };
 
   static ChangeOption changeOptionFromJson(Map<String, dynamic> m) =>
@@ -312,6 +340,7 @@ abstract final class EngineJson {
           m['enchantment'],
           'enchantment',
         ),
+        disabledReason: m['disabledReason'] as String?,
       );
 
   static Map<String, dynamic> pendingInteractionToJson(
@@ -393,6 +422,7 @@ abstract final class EngineJson {
     'sevenTransgressionCount': p.sevenTransgressionCount,
     'colossusOverstepTriggeredThisRound': p.colossusOverstepTriggeredThisRound,
     'freeAllPackUsedThisShop': p.freeAllPackUsedThisShop,
+    'goldTideGoldThisRound': p.goldTideGoldThisRound,
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
@@ -470,6 +500,7 @@ abstract final class EngineJson {
     colossusOverstepTriggeredThisRound:
         (m['colossusOverstepTriggeredThisRound'] as bool?) ?? false,
     freeAllPackUsedThisShop: (m['freeAllPackUsedThisShop'] as bool?) ?? false,
+    goldTideGoldThisRound: (m['goldTideGoldThisRound'] as num?)?.toInt() ?? 0,
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),
     bestRoundPoints: (m['bestRoundPoints'] as num?)?.toInt(),
@@ -569,6 +600,8 @@ abstract final class EngineJson {
     'effects': [for (final item in ev.effects) triggerEffectItemToJson(item)],
     if (ev.blessingId != null) 'blessingId': ev.blessingId!.name,
     if (ev.enchantment != null) 'enchantment': ev.enchantment!.name,
+    if (ev.modifierId != null) 'modifierId': ev.modifierId!.name,
+    if (ev.isBlindCardReveal) 'isBlindCardReveal': true,
     if (ev.subjectCardId != null) 'subjectCardId': ev.subjectCardId,
     if (ev.cardMutations.isNotEmpty)
       'cardMutations': [
@@ -607,6 +640,12 @@ abstract final class EngineJson {
           m['enchantment'],
           'enchantment',
         ),
+        modifierId: _nullableEnumByName(
+          RoundModifierId.values,
+          m['modifierId'],
+          'modifierId',
+        ),
+        isBlindCardReveal: (m['isBlindCardReveal'] as bool?) ?? false,
         subjectCardId: m['subjectCardId'] as String?,
         cardMutations: List<CardMutationRecord>.unmodifiable(
           (m['cardMutations'] as List? ?? const []).map(
@@ -722,6 +761,13 @@ abstract final class EngineJson {
     'activePointerSeatIndex': s.activePointerSeatIndex,
     'phase': s.phase.name,
     'players': [for (final p in s.players) playerToJson(p)],
+    if (s.activeRoundModifier != null)
+      'activeRoundModifier': s.activeRoundModifier!.name,
+    if (s.scheduledModifierRounds.isNotEmpty)
+      'scheduledModifierRounds': s.scheduledModifierRounds,
+    if (s.usedRoundModifiers.isNotEmpty)
+      'usedRoundModifiers': [for (final id in s.usedRoundModifiers) id.name],
+    'normalRoundsSinceModifier': s.normalRoundsSinceModifier,
     'revealDrawQueue': s.revealDrawQueue,
     'settleQueue': s.settleQueue,
     'settledScores': {
@@ -764,6 +810,19 @@ abstract final class EngineJson {
       players: List<PlayerState>.unmodifiable(
         (m['players'] as List).map((e) => playerFromJson(_map(e))),
       ),
+      activeRoundModifier: _nullableEnumByName(
+        RoundModifierId.values,
+        m['activeRoundModifier'],
+        'activeRoundModifier',
+      ),
+      scheduledModifierRounds: _intList(m['scheduledModifierRounds']),
+      usedRoundModifiers: List<RoundModifierId>.unmodifiable(
+        (m['usedRoundModifiers'] as List? ?? const []).map(
+          (e) => _enumByName(RoundModifierId.values, e, 'usedRoundModifiers'),
+        ),
+      ),
+      normalRoundsSinceModifier:
+          (m['normalRoundsSinceModifier'] as num?)?.toInt() ?? 0,
       revealDrawQueue: _intList(m['revealDrawQueue']),
       settleQueue: _intList(m['settleQueue']),
       settledScores: Map<String, SettledScoreSnapshot>.unmodifiable({

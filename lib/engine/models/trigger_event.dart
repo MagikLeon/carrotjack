@@ -1,5 +1,6 @@
 import 'blessing_model.dart';
 import 'card_model.dart';
+import 'round_modifier_model.dart';
 
 enum TriggerTiming {
   roundStart,
@@ -27,10 +28,7 @@ enum TriggerEffectIcon {
 
 /// One separated effect line shown underneath the blessing/enchantment header.
 class TriggerEffectItem {
-  const TriggerEffectItem({
-    required this.icon,
-    required this.label,
-  });
+  const TriggerEffectItem({required this.icon, required this.label});
 
   final TriggerEffectIcon icon;
   final String label;
@@ -93,10 +91,7 @@ class TriggerSeatDelta {
 /// Records an in-hand card's visual state before and after an on-table mutation
 /// (e.g. 换血 rank shift, 传承/众魂/7的赠物 enchantment grant).
 class CardMutationRecord {
-  const CardMutationRecord({
-    required this.before,
-    required this.after,
-  });
+  const CardMutationRecord({required this.before, required this.after});
 
   final PlayingCard before;
   final PlayingCard after;
@@ -117,6 +112,8 @@ class TriggerEvent {
     required this.effects,
     this.blessingId,
     this.enchantment,
+    this.modifierId,
+    this.isBlindCardReveal = false,
     this.subjectCardId,
     this.cardMutations = const [],
     this.removedCardIds = const [],
@@ -135,6 +132,13 @@ class TriggerEvent {
   final List<TriggerEffectItem> effects;
   final BlessingId? blessingId;
   final CardEnchantment? enchantment;
+
+  /// Optional round modifier that produced this event (used for modifier icon rendering).
+  final RoundModifierId? modifierId;
+
+  /// True for redacted opponent card events under 《盲盒牌桌》 so tabletop plays
+  /// card-back animations without revealing card faces.
+  final bool isBlindCardReveal;
 
   /// Optional card id targeted by a card-centric effect (e.g. 黄金/王国 consume flip).
   final String? subjectCardId;

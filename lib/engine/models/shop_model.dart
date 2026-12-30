@@ -104,6 +104,8 @@ class ShopState {
     required this.blessingDiscountActive,
     required this.refreshesDone,
     required this.ready,
+    this.freeRefreshesRemaining = 0,
+    this.changePackPriceOverride,
     this.lastPackLoot,
   });
 
@@ -114,6 +116,12 @@ class ShopState {
   final int refreshesDone;
   final bool ready;
 
+  /// Remaining free refreshes granted by 《狂欢夜市》.
+  final int freeRefreshesRemaining;
+
+  /// Discounted price override for change packs granted by 《狂欢夜市》 (null = standard).
+  final int? changePackPriceOverride;
+
   /// Latest free 3-card pack haul granted by 《全员征召》 (viewer-only, cleared on next shop action).
   final ShopPackLoot? lastPackLoot;
 
@@ -122,6 +130,9 @@ class ShopState {
     bool? blessingDiscountActive,
     int? refreshesDone,
     bool? ready,
+    int? freeRefreshesRemaining,
+    int? changePackPriceOverride,
+    bool clearChangePackPriceOverride = false,
     ShopPackLoot? lastPackLoot,
     bool clearLastPackLoot = false,
   }) {
@@ -131,6 +142,11 @@ class ShopState {
           blessingDiscountActive ?? this.blessingDiscountActive,
       refreshesDone: refreshesDone ?? this.refreshesDone,
       ready: ready ?? this.ready,
+      freeRefreshesRemaining:
+          freeRefreshesRemaining ?? this.freeRefreshesRemaining,
+      changePackPriceOverride: clearChangePackPriceOverride
+          ? null
+          : (changePackPriceOverride ?? this.changePackPriceOverride),
       lastPackLoot: clearLastPackLoot
           ? null
           : (lastPackLoot ?? this.lastPackLoot),
@@ -147,6 +163,7 @@ class ChangeOption {
     required this.label,
     this.suit,
     this.enchantment,
+    this.disabledReason,
   });
 
   final String id;
@@ -154,4 +171,9 @@ class ChangeOption {
   final String label;
   final CardSuit? suit;
   final CardEnchantment? enchantment;
+
+  /// Non-null when this option is currently unavailable (e.g. ember global/player cap reached).
+  final String? disabledReason;
+
+  bool get isDisabled => disabledReason != null;
 }

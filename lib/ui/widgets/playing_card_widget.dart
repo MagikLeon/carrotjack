@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../engine/models/card_model.dart';
 import '../theme/endfield_theme.dart';
 import 'enchantment_clock.dart';
+import 'wushu_icon.dart';
 
 /// Crisp YHMX printed paper-stock poker card (sharp technical corners, official
 /// card back art, and luminous full-bleed enchanted card faces with shared
@@ -44,10 +45,7 @@ class PlayingCardWidget extends StatelessWidget {
             opacity: clamped,
             child: Transform.translate(
               offset: Offset(0, (1.0 - clamped) * -14),
-              child: Transform.scale(
-                scale: scale,
-                child: child,
-              ),
+              child: Transform.scale(scale: scale, child: child),
             ),
           );
         },
@@ -104,7 +102,7 @@ class _CardBack extends StatelessWidget {
           ],
         ),
         child: Image.asset(
-          'assets/icons/enchantments/${ench.name}.webp',
+          EnchantmentIconWidget.assetPath(ench),
           // Official enchanted backs are 380x550 (1.447) vs normal_back 682x1024 (1.501);
           // fill keeps all 4 X-marks and white borders completely uncropped inside 1.50 cards.
           fit: BoxFit.fill,
@@ -198,18 +196,18 @@ class _CardFace extends StatelessWidget {
     // Restrained YHMX print inks tuned for crisp readability on muted cardstocks
     final suitColor = card.suit.isRed
         ? (ench == CardEnchantment.gold
-            ? const Color(0xFFB5324B) // Deep crimson on matte champagne brass
-            : (ench == CardEnchantment.kingdom ||
-                    ench == CardEnchantment.multicolor
-                ? const Color(0xFFC43D56)
-                : EndfieldColors.magenta))
+              ? const Color(0xFFB5324B) // Deep crimson on matte champagne brass
+              : (ench == CardEnchantment.kingdom ||
+                        ench == CardEnchantment.multicolor
+                    ? const Color(0xFFC43D56)
+                    : EndfieldColors.magenta))
         : EndfieldColors.ink;
 
     final borderColor = selected
         ? EndfieldColors.ink
         : (ench != null
-            ? EndfieldColors.enchantmentColor(ench)
-            : EndfieldColors.borderBright);
+              ? EndfieldColors.enchantmentColor(ench)
+              : EndfieldColors.borderBright);
 
     final isFaceCard = card.rank.isFace;
     final isAceCard = card.rank.isAce;
@@ -363,10 +361,7 @@ class _CardFace extends StatelessWidget {
 /// Pure-vector tight-bounded suit pip (♠ ♥ ♦ ♣) aligned flush to the right edge
 /// with zero font side-bearing drift across Android/desktop platforms.
 class _SuitPipPainter extends CustomPainter {
-  const _SuitPipPainter({
-    required this.suit,
-    required this.color,
-  });
+  const _SuitPipPainter({required this.suit, required this.color});
 
   final CardSuit suit;
   final Color color;
@@ -595,10 +590,7 @@ class _AceEmblemPainter extends CustomPainter {
 /// Tiny top-right geometric pip distinguishing A (4-point compass star),
 /// J (diamond), Q (petal crown), and K (3-peak crown).
 class _CourtCornerPipPainter extends CustomPainter {
-  const _CourtCornerPipPainter({
-    required this.rank,
-    required this.color,
-  });
+  const _CourtCornerPipPainter({required this.rank, required this.color});
 
   final CardRank rank;
   final Color color;
@@ -699,13 +691,29 @@ class _FaceCardRabbitPainter extends CustomPainter {
     final path = Path()
       ..moveTo(center.dx, center.dy - ry)
       ..quadraticBezierTo(
-          center.dx + rx * pinch, center.dy - ry * pinch, center.dx + rx, center.dy)
+        center.dx + rx * pinch,
+        center.dy - ry * pinch,
+        center.dx + rx,
+        center.dy,
+      )
       ..quadraticBezierTo(
-          center.dx + rx * pinch, center.dy + ry * pinch, center.dx, center.dy + ry)
+        center.dx + rx * pinch,
+        center.dy + ry * pinch,
+        center.dx,
+        center.dy + ry,
+      )
       ..quadraticBezierTo(
-          center.dx - rx * pinch, center.dy + ry * pinch, center.dx - rx, center.dy)
+        center.dx - rx * pinch,
+        center.dy + ry * pinch,
+        center.dx - rx,
+        center.dy,
+      )
       ..quadraticBezierTo(
-          center.dx - rx * pinch, center.dy - ry * pinch, center.dx, center.dy - ry)
+        center.dx - rx * pinch,
+        center.dy - ry * pinch,
+        center.dx,
+        center.dy - ry,
+      )
       ..close();
     canvas.drawPath(path, p);
   }
@@ -743,10 +751,18 @@ class _FaceCardRabbitPainter extends CustomPainter {
       ..lineTo(cx + colW * 0.5, topY)
       ..lineTo(cx + colW * 0.54, bottomY - h * 0.24)
       ..quadraticBezierTo(
-          cx + footSpanW * 0.52, bottomY - h * 0.20, cx + footSpanW * 0.50, bottomY)
+        cx + footSpanW * 0.52,
+        bottomY - h * 0.20,
+        cx + footSpanW * 0.50,
+        bottomY,
+      )
       ..lineTo(cx - footSpanW * 0.50, bottomY)
       ..quadraticBezierTo(
-          cx - footSpanW * 0.52, bottomY - h * 0.20, cx - colW * 0.54, bottomY - h * 0.24)
+        cx - footSpanW * 0.52,
+        bottomY - h * 0.20,
+        cx - colW * 0.54,
+        bottomY - h * 0.24,
+      )
       ..close();
     canvas.drawPath(body, fill);
 
@@ -922,7 +938,10 @@ class _FaceCardRabbitPainter extends CustomPainter {
     canvas.drawPath(crown, cutStroke);
     canvas.drawPath(crown, fill);
     canvas.drawLine(
-        Offset(-w * 0.145, -h * 0.135), Offset(w * 0.145, -h * 0.135), cutStroke);
+      Offset(-w * 0.145, -h * 0.135),
+      Offset(w * 0.145, -h * 0.135),
+      cutStroke,
+    );
     canvas.drawCircle(Offset(0, -h * 0.225), w * 0.017, cut);
 
     // Left eye: big card-back vertical oval with crisp 4-point star pupil
@@ -959,9 +978,23 @@ class _FaceCardRabbitPainter extends CustomPainter {
     // Iconic full handlebar mustache cutout near lower face edge
     final mustache = Path()
       ..moveTo(0, h * 0.056)
-      ..cubicTo(-w * 0.052, h * 0.036, -w * 0.095, h * 0.108, -w * 0.172, h * 0.076)
+      ..cubicTo(
+        -w * 0.052,
+        h * 0.036,
+        -w * 0.095,
+        h * 0.108,
+        -w * 0.172,
+        h * 0.076,
+      )
       ..cubicTo(-w * 0.118, h * 0.132, -w * 0.036, h * 0.125, 0, h * 0.096)
-      ..cubicTo(w * 0.036, h * 0.125, w * 0.118, h * 0.132, w * 0.172, h * 0.076)
+      ..cubicTo(
+        w * 0.036,
+        h * 0.125,
+        w * 0.118,
+        h * 0.132,
+        w * 0.172,
+        h * 0.076,
+      )
       ..cubicTo(w * 0.095, h * 0.108, w * 0.052, h * 0.036, 0, h * 0.056)
       ..close();
     canvas.drawPath(mustache, cut);
@@ -985,9 +1018,19 @@ class _FaceCardRabbitPainter extends CustomPainter {
     final bow = Path()
       ..moveTo(bodyCx - w * 0.145, h * 0.79)
       ..quadraticBezierTo(bodyCx - w * 0.05, h * 0.805, bodyCx, h * 0.835)
-      ..quadraticBezierTo(bodyCx + w * 0.05, h * 0.805, bodyCx + w * 0.145, h * 0.79)
+      ..quadraticBezierTo(
+        bodyCx + w * 0.05,
+        h * 0.805,
+        bodyCx + w * 0.145,
+        h * 0.79,
+      )
       ..quadraticBezierTo(bodyCx + w * 0.13, h * 0.885, bodyCx, h * 0.855)
-      ..quadraticBezierTo(bodyCx - w * 0.13, h * 0.885, bodyCx - w * 0.145, h * 0.79)
+      ..quadraticBezierTo(
+        bodyCx - w * 0.13,
+        h * 0.885,
+        bodyCx - w * 0.145,
+        h * 0.79,
+      )
       ..close();
     canvas.drawPath(bow, fill);
     canvas.drawCircle(Offset(bodyCx, h * 0.842), w * 0.022, cut);
@@ -1025,7 +1068,14 @@ class _FaceCardRabbitPainter extends CustomPainter {
       Offset(w * 0.845, h * 0.902),
     ]) {
       canvas.drawCircle(pos, handR, fill);
-      _drawFourPointStar(canvas, pos, handR * 0.62, handR * 0.62, cut, pinch: 0.22);
+      _drawFourPointStar(
+        canvas,
+        pos,
+        handR * 0.62,
+        handR * 0.62,
+        cut,
+        pinch: 0.22,
+      );
     }
 
     // 2. Big sleek boxy head + tall graceful sweeping twin ears + nestled pearl tiara
@@ -1052,9 +1102,15 @@ class _FaceCardRabbitPainter extends CustomPainter {
     // Subtle ear inner slits
     cutStroke.strokeWidth = (w * 0.018).clamp(0.6, 1.4);
     canvas.drawLine(
-        Offset(-w * 0.15, -h * 0.155), Offset(-w * 0.16, -h * 0.295), cutStroke);
+      Offset(-w * 0.15, -h * 0.155),
+      Offset(-w * 0.16, -h * 0.295),
+      cutStroke,
+    );
     canvas.drawLine(
-        Offset(w * 0.15, -h * 0.155), Offset(w * 0.16, -h * 0.295), cutStroke);
+      Offset(w * 0.15, -h * 0.155),
+      Offset(w * 0.16, -h * 0.295),
+      cutStroke,
+    );
 
     // Sleek geometric head (subtle rounding, keeping Endfield crisp silhouette)
     canvas.drawRRect(
@@ -1086,7 +1142,10 @@ class _FaceCardRabbitPainter extends CustomPainter {
     canvas.drawCircle(Offset(0, -h * 0.275), w * 0.024, fill);
     canvas.drawCircle(Offset(w * 0.12, -h * 0.23), w * 0.020, fill);
     canvas.drawLine(
-        Offset(-w * 0.145, -h * 0.128), Offset(w * 0.145, -h * 0.128), cutStroke);
+      Offset(-w * 0.145, -h * 0.128),
+      Offset(w * 0.145, -h * 0.128),
+      cutStroke,
+    );
     final gem = Path()
       ..moveTo(0, -h * 0.22)
       ..lineTo(w * 0.028, -h * 0.18)
@@ -1114,9 +1173,15 @@ class _FaceCardRabbitPainter extends CustomPainter {
     );
     cutStroke.strokeWidth = (w * 0.018).clamp(0.65, 1.35);
     canvas.drawLine(
-        Offset(-w * 0.175, -h * 0.042), Offset(-w * 0.150, -h * 0.028), cutStroke);
+      Offset(-w * 0.175, -h * 0.042),
+      Offset(-w * 0.150, -h * 0.028),
+      cutStroke,
+    );
     canvas.drawLine(
-        Offset(w * 0.175, -h * 0.042), Offset(w * 0.150, -h * 0.028), cutStroke);
+      Offset(w * 0.175, -h * 0.042),
+      Offset(w * 0.150, -h * 0.028),
+      cutStroke,
+    );
 
     // Poised gentle smile
     final smile = Path()
@@ -1244,7 +1309,10 @@ class _FaceCardRabbitPainter extends CustomPainter {
     canvas.drawPath(cap, cutStroke);
     canvas.drawPath(cap, fill);
     canvas.drawLine(
-        Offset(-w * 0.235, -h * 0.10), Offset(w * 0.235, -h * 0.065), cutStroke);
+      Offset(-w * 0.235, -h * 0.10),
+      Offset(w * 0.235, -h * 0.065),
+      cutStroke,
+    );
     final pin = Path()
       ..moveTo(-w * 0.10, -h * 0.185)
       ..lineTo(-w * 0.062, -h * 0.15)
@@ -1274,7 +1342,10 @@ class _FaceCardRabbitPainter extends CustomPainter {
     // Cheeky smirk slash
     cutStroke.strokeWidth = (w * 0.022).clamp(0.75, 1.5);
     canvas.drawLine(
-        Offset(-w * 0.03, h * 0.092), Offset(w * 0.075, h * 0.074), cutStroke);
+      Offset(-w * 0.03, h * 0.092),
+      Offset(w * 0.075, h * 0.074),
+      cutStroke,
+    );
 
     canvas.restore();
   }
@@ -1366,6 +1437,14 @@ class _EnchantmentSurfacePainter extends CustomPainter {
         _paintMulticolorHolo(canvas, size);
       case CardEnchantment.kingdom:
         _paintKingdomCrowns(canvas, size);
+      case CardEnchantment.ember:
+        // Minimal T1 compile placeholder; full 1-3 tier ember rendering lands in T4.
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()
+            ..color = EndfieldColors.enchantmentColor(CardEnchantment.ember)
+                .withValues(alpha: 0.14),
+        );
     }
   }
 
@@ -1461,10 +1540,7 @@ class _EnchantmentSurfacePainter extends CustomPainter {
         ..lineTo(cx + w * 0.36, 0)
         ..lineTo(cx + w * 0.04, h)
         ..close();
-      canvas.drawPath(
-        sheenPath,
-        Paint()..color = const Color(0x46FFFDF0),
-      );
+      canvas.drawPath(sheenPath, Paint()..color = const Color(0x46FFFDF0));
     }
   }
 
@@ -1730,12 +1806,42 @@ class _EnchantmentSurfacePainter extends CustomPainter {
     // Graceful outward-flaring crown body with curved valleys
     final body = Path()
       ..moveTo(l + width * 0.14, bandTop)
-      ..quadraticBezierTo(l + width * 0.07, bandTop - height * 0.22, l + width * 0.03, sidePeakY)
-      ..quadraticBezierTo(l + width * 0.18, valleyY, center.dx - width * 0.14, valleyY - height * 0.06)
-      ..quadraticBezierTo(center.dx - width * 0.08, peakTop + height * 0.18, center.dx, peakTop)
-      ..quadraticBezierTo(center.dx + width * 0.08, peakTop + height * 0.18, center.dx + width * 0.14, valleyY - height * 0.06)
-      ..quadraticBezierTo(r - width * 0.18, valleyY, r - width * 0.03, sidePeakY)
-      ..quadraticBezierTo(r - width * 0.07, bandTop - height * 0.22, r - width * 0.14, bandTop)
+      ..quadraticBezierTo(
+        l + width * 0.07,
+        bandTop - height * 0.22,
+        l + width * 0.03,
+        sidePeakY,
+      )
+      ..quadraticBezierTo(
+        l + width * 0.18,
+        valleyY,
+        center.dx - width * 0.14,
+        valleyY - height * 0.06,
+      )
+      ..quadraticBezierTo(
+        center.dx - width * 0.08,
+        peakTop + height * 0.18,
+        center.dx,
+        peakTop,
+      )
+      ..quadraticBezierTo(
+        center.dx + width * 0.08,
+        peakTop + height * 0.18,
+        center.dx + width * 0.14,
+        valleyY - height * 0.06,
+      )
+      ..quadraticBezierTo(
+        r - width * 0.18,
+        valleyY,
+        r - width * 0.03,
+        sidePeakY,
+      )
+      ..quadraticBezierTo(
+        r - width * 0.07,
+        bandTop - height * 0.22,
+        r - width * 0.14,
+        bandTop,
+      )
       ..close();
 
     final strokePaint = Paint()
@@ -1761,7 +1867,12 @@ class _EnchantmentSurfacePainter extends CustomPainter {
 
     // Layered double-edge crown base band
     final bandRect = RRect.fromRectAndRadius(
-      Rect.fromLTRB(l + width * 0.13, bandTop + height * 0.045, r - width * 0.13, b),
+      Rect.fromLTRB(
+        l + width * 0.13,
+        bandTop + height * 0.045,
+        r - width * 0.13,
+        b,
+      ),
       Radius.circular(height * 0.05),
     );
     canvas.drawRRect(bandRect, fillPaint);

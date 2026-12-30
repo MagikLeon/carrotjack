@@ -133,6 +133,7 @@ class MatchRulesConfig {
     this.archetypeBoostPreset = ArchetypeBoostPreset.standard,
     this.cardPoolMode = CardPoolMode.classic,
     this.matchFormat = MatchFormat.survival,
+    this.enableRoundModifiers = false,
   });
 
   /// Default ruleset for offline single-player matches (unlimited turn timers).
@@ -146,6 +147,7 @@ class MatchRulesConfig {
   final ArchetypeBoostPreset archetypeBoostPreset;
   final CardPoolMode cardPoolMode;
   final MatchFormat matchFormat;
+  final bool enableRoundModifiers;
 
   MatchRulesConfig copyWith({
     AiDifficulty? aiDifficulty,
@@ -154,6 +156,7 @@ class MatchRulesConfig {
     ArchetypeBoostPreset? archetypeBoostPreset,
     CardPoolMode? cardPoolMode,
     MatchFormat? matchFormat,
+    bool? enableRoundModifiers,
   }) {
     return MatchRulesConfig(
       aiDifficulty: aiDifficulty ?? this.aiDifficulty,
@@ -162,6 +165,7 @@ class MatchRulesConfig {
       archetypeBoostPreset: archetypeBoostPreset ?? this.archetypeBoostPreset,
       cardPoolMode: cardPoolMode ?? this.cardPoolMode,
       matchFormat: matchFormat ?? this.matchFormat,
+      enableRoundModifiers: enableRoundModifiers ?? this.enableRoundModifiers,
     );
   }
 
@@ -173,6 +177,7 @@ class MatchRulesConfig {
       ownedArchetypeStackBonus: archetypeBoostPreset.stackBonus,
       cardPoolMode: cardPoolMode,
       matchFormat: matchFormat,
+      enableRoundModifiers: enableRoundModifiers,
     );
   }
 
@@ -183,6 +188,7 @@ class MatchRulesConfig {
     'archetypeBoostPreset': archetypeBoostPreset.name,
     'cardPoolMode': cardPoolMode.name,
     'matchFormat': matchFormat.name,
+    'enableRoundModifiers': enableRoundModifiers,
   };
 
   static MatchRulesConfig fromJson(Map<String, dynamic> m) {
@@ -192,6 +198,13 @@ class MatchRulesConfig {
     final boostName = m['archetypeBoostPreset'] as String?;
     final poolName = m['cardPoolMode'] as String?;
     final formatName = m['matchFormat'] as String?;
+    final resolvedCardPoolMode = CardPoolMode.values.firstWhere(
+      (v) => v.name == poolName,
+      orElse: () => CardPoolMode.classic,
+    );
+    final enableModifiers = m['enableRoundModifiers'] is bool
+        ? m['enableRoundModifiers'] as bool
+        : resolvedCardPoolMode == CardPoolMode.reverie;
     return MatchRulesConfig(
       aiDifficulty: AiDifficulty.values.firstWhere(
         (v) => v.name == diffName,
@@ -209,14 +222,12 @@ class MatchRulesConfig {
         (v) => v.name == boostName,
         orElse: () => ArchetypeBoostPreset.standard,
       ),
-      cardPoolMode: CardPoolMode.values.firstWhere(
-        (v) => v.name == poolName,
-        orElse: () => CardPoolMode.classic,
-      ),
+      cardPoolMode: resolvedCardPoolMode,
       matchFormat: MatchFormat.values.firstWhere(
         (v) => v.name == formatName,
         orElse: () => MatchFormat.survival,
       ),
+      enableRoundModifiers: enableModifiers,
     );
   }
 }
@@ -248,6 +259,13 @@ class GameBalanceConfig {
     this.archetypeBoostExclusions = const {BlessingArchetype.utility},
     this.cardPoolMode = CardPoolMode.classic,
     this.matchFormat = MatchFormat.survival,
+    this.enableRoundModifiers = false,
+    this.maxGlobalEmbers = 2,
+    this.maxPlayerEmbers = 1,
+    this.emberShuffleTopWindow = 6,
+    this.goldTideMaxGoldPerRound = 6,
+    this.nightMarketFreeRefreshes = 3,
+    this.nightMarketChangePackPrice = 1,
     this.pointsMatchTotalRounds = 8,
     this.pointsByRank = const [4, 2, 1, 0],
     this.pointsDoubleStartRound = 7,
@@ -311,6 +329,27 @@ class GameBalanceConfig {
   /// Active match format (survival elimination vs fixed-round points race).
   final MatchFormat matchFormat;
 
+  /// Whether round modifiers ("牌局异变") are enabled for this match.
+  final bool enableRoundModifiers;
+
+  /// Maximum simultaneous ember cards held across all alive players.
+  final int maxGlobalEmbers;
+
+  /// Maximum simultaneous ember cards held by a single alive player.
+  final int maxPlayerEmbers;
+
+  /// Top-of-deck anti-bury shuffle window for ember cards at round start.
+  final int emberShuffleTopWindow;
+
+  /// Per-player per-round gold cap for 《黄金潮汐》.
+  final int goldTideMaxGoldPerRound;
+
+  /// Free shop refreshes granted upon entering shop under 《狂欢夜市》.
+  final int nightMarketFreeRefreshes;
+
+  /// Discounted change pack price under 《狂欢夜市》.
+  final int nightMarketChangePackPrice;
+
   /// Total rounds in [MatchFormat.points] mode (fixed 8 rounds, no elimination).
   final int pointsMatchTotalRounds;
 
@@ -347,6 +386,10 @@ class GameBalanceConfig {
   final TurnTimerPreset timerPreset;
 
   bool get isPointsFormat => matchFormat == MatchFormat.points;
+
+  bool get isEmberEnabled => cardPoolMode == CardPoolMode.reverie;
+
+  bool get isRoundModifiersEnabled => enableRoundModifiers;
 
   bool isFinalDoubleRound(int roundNumber) =>
       isPointsFormat && roundNumber >= pointsDoubleStartRound;

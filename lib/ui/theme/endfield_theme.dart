@@ -12,12 +12,16 @@ class EndfieldColors {
   static const Color bgPage = Color(0xFFF6F6F3); // --page
   static const Color bgPanel = Color(0xFFFFFFFF); // --white (sheet surface)
   static const Color bgPanelLight = Color(0xFFFAFAF8); // dialog / mast surface
-  static const Color bgCardDark = Color(0xFFEAECE9); // subtle tinted surface / pill
+  static const Color bgCardDark = Color(
+    0xFFEAECE9,
+  ); // subtle tinted surface / pill
   static const Color bgSubtle = Color(0xFFE6E8E6); // inline code / tag bg
 
   // Graphite Ink & Dark Instrument Dial (--ink, night dial, dark table header)
   static const Color ink = Color(0xFF171819); // --ink
-  static const Color dialDark = Color(0xFF181C21); // dark header / instrument dial
+  static const Color dialDark = Color(
+    0xFF181C21,
+  ); // dark header / instrument dial
   static const Color dialSurface = Color(0xFF192027); // toast / code surface
   static const Color dialInk = Color(0xFFF1F4F5); // --terminal-ink (night)
   static const Color dialMuted = Color(0xFFBEC8CE); // --terminal-muted (night)
@@ -42,18 +46,35 @@ class EndfieldColors {
   static const Color yellowDark = Color(0xFFD6C700);
   static const Color band01 = Color(0xFFFFEC00); // --band-01 (Snowline)
   static const Color cyan = Color(0xFF7DDEEE); // --band-02 (Coastal Cyan)
-  static const Color cyanInk = Color(0xFF0E6C80); // darker readable cyan on paper
-  static const Color magenta = Color(0xFFFF6947); // --band-03 (Red Sand Vermilion)
-  static const Color emerald = Color(0xFF148A5E); // crisp technical green on light
-  static const Color gold = Color(0xFFC28A00); // readable gold ink on light paper
-  static const Color purple = Color(0xFF1444D9); // IRIS Cobalt Blue (poster swatch)
+  static const Color cyanInk = Color(
+    0xFF0E6C80,
+  ); // darker readable cyan on paper
+  static const Color magenta = Color(
+    0xFFFF6947,
+  ); // --band-03 (Red Sand Vermilion)
+  static const Color emerald = Color(
+    0xFF148A5E,
+  ); // crisp technical green on light
+  static const Color gold = Color(
+    0xFFC28A00,
+  ); // readable gold ink on light paper
+  static const Color purple = Color(
+    0xFF1444D9,
+  ); // IRIS Cobalt Blue (poster swatch)
 
   static Color enchantmentColor(CardEnchantment ench) {
     return switch (ench) {
-      CardEnchantment.multicolor => const Color(0xFF7B9AB8), // Muted pearl-slate blue
-      CardEnchantment.retrospect => const Color(0xFF56606E), // Cool graphite slate
+      CardEnchantment.multicolor => const Color(
+        0xFF7B9AB8,
+      ), // Muted pearl-slate blue
+      CardEnchantment.retrospect => const Color(
+        0xFF56606E,
+      ), // Cool graphite slate
       CardEnchantment.gold => const Color(0xFFAD8F43), // Matte champagne brass
-      CardEnchantment.kingdom => const Color(0xFF4B84A3), // Misty blueprint blue
+      CardEnchantment.kingdom => const Color(
+        0xFF4B84A3,
+      ), // Misty blueprint blue
+      CardEnchantment.ember => const Color(0xFFD9531E), // Scorched ember orange
     };
   }
 
@@ -98,14 +119,8 @@ ThemeData buildEndfieldTheme() {
         fontWeight: FontWeight.w800,
         letterSpacing: 0.2,
       ),
-      bodyMedium: TextStyle(
-        color: EndfieldColors.ink,
-        height: 1.4,
-      ),
-      bodySmall: TextStyle(
-        color: EndfieldColors.textSecondary,
-        height: 1.35,
-      ),
+      bodyMedium: TextStyle(color: EndfieldColors.ink, height: 1.4),
+      bodySmall: TextStyle(color: EndfieldColors.textSecondary, height: 1.35),
     ),
   );
 }
@@ -161,10 +176,7 @@ class ChamferPanel extends StatelessWidget {
                 width: 4,
                 child: ColoredBox(color: accentStripeColor!),
               ),
-            Padding(
-              padding: padding ?? EdgeInsets.zero,
-              child: child,
-            ),
+            Padding(padding: padding ?? EdgeInsets.zero, child: child),
           ],
         ),
       );
@@ -181,10 +193,7 @@ class ChamferPanel extends StatelessWidget {
       ),
       child: ClipPath(
         clipper: _BottomRightCutClipper(cut: cut),
-        child: Padding(
-          padding: padding ?? EdgeInsets.zero,
-          child: child,
-        ),
+        child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
       ),
     );
   }
@@ -277,9 +286,7 @@ class EndfieldGridBackground extends StatelessWidget {
         const Positioned.fill(
           child: ColoredBox(color: EndfieldColors.bgCanvas),
         ),
-        Positioned.fill(
-          child: CustomPaint(painter: _YhmxPaperFieldPainter()),
-        ),
+        Positioned.fill(child: CustomPaint(painter: _YhmxPaperFieldPainter())),
         child,
       ],
     );
@@ -328,8 +335,16 @@ class _YhmxPaperFieldPainter extends CustomPainter {
       Offset(size.width - 18, size.height - 18),
     ];
     for (final m in marks) {
-      canvas.drawLine(Offset(m.dx - 5, m.dy), Offset(m.dx + 5, m.dy), crossPaint);
-      canvas.drawLine(Offset(m.dx, m.dy - 5), Offset(m.dx, m.dy + 5), crossPaint);
+      canvas.drawLine(
+        Offset(m.dx - 5, m.dy),
+        Offset(m.dx + 5, m.dy),
+        crossPaint,
+      );
+      canvas.drawLine(
+        Offset(m.dx, m.dy - 5),
+        Offset(m.dx, m.dy + 5),
+        crossPaint,
+      );
     }
   }
 
@@ -419,10 +434,10 @@ class EndfieldButton extends StatelessWidget {
     final bColor = disabled
         ? EndfieldColors.border
         : (borderColor ??
-            (backgroundColor == EndfieldColors.bgPanel ||
-                    backgroundColor == EndfieldColors.bgPanelLight
-                ? EndfieldColors.borderBright
-                : backgroundColor));
+              (backgroundColor == EndfieldColors.bgPanel ||
+                      backgroundColor == EndfieldColors.bgPanelLight
+                  ? EndfieldColors.borderBright
+                  : backgroundColor));
 
     return GestureDetector(
       onTap: onPressed,

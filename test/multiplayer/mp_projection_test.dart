@@ -8,6 +8,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/projection/state_projector.dart';
@@ -146,6 +147,7 @@ void main() {
           timerPreset: TurnTimerPreset.relaxed,
           cardPoolMode: CardPoolMode.reverie,
           matchFormat: MatchFormat.points,
+          enableRoundModifiers: true,
           awakeningExtraWeightMultiplier: 3.0,
         ),
         seed: 101,
@@ -184,7 +186,9 @@ void main() {
           TriggerEffectItem(icon: TriggerEffectIcon.limitUp, label: '本轮上限 +5'),
         ],
         blessingId: BlessingId.baoJun,
-        enchantment: CardEnchantment.gold,
+        enchantment: CardEnchantment.ember,
+        modifierId: RoundModifierId.emberAirdrop,
+        isBlindCardReveal: true,
         subjectCardId: 'c_12',
         cardMutations: const [
           CardMutationRecord(
@@ -192,11 +196,14 @@ void main() {
               id: 'c_12',
               suit: CardSuit.heart,
               rank: CardRank.eight,
+              enchantment: CardEnchantment.ember,
+              emberTier: 2,
             ),
             after: PlayingCard(
               id: 'c_12',
               suit: CardSuit.heart,
               rank: CardRank.seven,
+              isBlindHidden: true,
             ),
           ),
         ],
@@ -246,7 +253,30 @@ void main() {
       final richPlayers = [...engine.state.players];
       richPlayers[0] = richPlayers[0].copyWith(
         freeAllPackUsedThisShop: true,
-        shopState: richPlayers[0].shopState?.copyWith(lastPackLoot: sampleLoot),
+        goldTideGoldThisRound: 4,
+        shopState: richPlayers[0].shopState?.copyWith(
+          freeRefreshesRemaining: 2,
+          changePackPriceOverride: 1,
+          lastPackLoot: sampleLoot,
+        ),
+        pendingInteractions: const [
+          PendingInteraction(
+            id: 'inter_change_1',
+            kind: PendingInteractionKind.chooseChangeCardAndEffect,
+            title: '附术变化',
+            subtitle: '选附术',
+            changePackType: ChangePackType.enchantment,
+            changeOptions: [
+              ChangeOption(
+                id: 'opt_ember',
+                kind: ChangeEffectKind.toEnchantment,
+                label: '附术·火种',
+                enchantment: CardEnchantment.ember,
+                disabledReason: '全桌已满 2 颗',
+              ),
+            ],
+          ),
+        ],
       );
       richPlayers[1] = richPlayers[1].copyWith(
         sevenTransgressionCount: 2,
@@ -288,6 +318,13 @@ void main() {
       );
       final richState = engine.state.copyWith(
         players: richPlayers,
+        activeRoundModifier: RoundModifierId.nightMarket,
+        scheduledModifierRounds: const [2, 5, 7],
+        usedRoundModifiers: const [
+          RoundModifierId.emberAirdrop,
+          RoundModifierId.nightMarket,
+        ],
+        normalRoundsSinceModifier: 1,
         lastDispatchEvents: [sampleEvent],
         activePlaybackEvent: sampleEvent,
         playbackSeatSnapshots: const {
@@ -314,8 +351,63 @@ void main() {
       expect(restored.config.timerPreset, TurnTimerPreset.relaxed);
       expect(restored.config.cardPoolMode, CardPoolMode.reverie);
       expect(restored.config.matchFormat, MatchFormat.points);
+      expect(restored.config.enableRoundModifiers, isTrue);
+      expect(restored.config.isEmberEnabled, isTrue);
+      expect(restored.config.isRoundModifiersEnabled, isTrue);
       expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
+      expect(restored.activeRoundModifier, RoundModifierId.nightMarket);
+      expect(restored.scheduledModifierRounds, const [2, 5, 7]);
+      expect(restored.usedRoundModifiers, const [
+        RoundModifierId.emberAirdrop,
+        RoundModifierId.nightMarket,
+      ]);
+      expect(restored.normalRoundsSinceModifier, 1);
       expect(restored.players[0].freeAllPackUsedThisShop, isTrue);
+      expect(restored.players[0].goldTideGoldThisRound, 4);
+      expect(restored.players[0].shopState?.freeRefreshesRemaining, 2);
+      expect(restored.players[0].shopState?.changePackPriceOverride, 1);
+      expect(
+        restored
+            .players[0]
+            .pendingInteractions
+            .first
+            .changeOptions
+            .first
+            .disabledReason,
+        '全桌已满 2 颗',
+      );
+      expect(
+        restored.activePlaybackEvent?.modifierId,
+        RoundModifierId.emberAirdrop,
+      );
+      expect(restored.activePlaybackEvent?.isBlindCardReveal, isTrue);
+      expect(
+        restored.activePlaybackEvent?.cardMutations.first.before.emberTier,
+        2,
+      );
+      expect(
+        restored.activePlaybackEvent?.cardMutations.first.after.isBlindHidden,
+        isTrue,
+      );
+
+      // MatchRulesConfig.fromJson defaults missing enableRoundModifiers by cardPoolMode
+      expect(
+        MatchRulesConfig.fromJson(const {'cardPoolMode': 'classic'})
+            .enableRoundModifiers,
+        isFalse,
+      );
+      expect(
+        MatchRulesConfig.fromJson(const {'cardPoolMode': 'reverie'})
+            .enableRoundModifiers,
+        isTrue,
+      );
+      expect(
+        MatchRulesConfig.fromJson(const {
+          'cardPoolMode': 'reverie',
+          'enableRoundModifiers': false,
+        }).enableRoundModifiers,
+        isFalse,
+      );
       expect(restored.players[0].shopState?.lastPackLoot?.id, 'loot_42');
       expect(
         restored.players[0].shopState?.lastPackLoot?.packType,
@@ -763,6 +855,94 @@ void main() {
           CardEnchantment.retrospect,
         );
       }
+    });
+
+    test('Top draw card with CardEnchantment.ember is always disguised as normal back for both self and opponents', () {
+      const emberTop = PlayingCard(
+        id: 'c_ember_top',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const normalCard = PlayingCard(
+        id: 'c_normal',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
+
+      final raw = GameState(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        players: const [
+          PlayerState(
+            id: 'p0',
+            name: '视角甲',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [emberTop, normalCard],
+            drawPile: [emberTop, normalCard],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p1',
+            name: '对手乙',
+            seatIndex: 1,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [emberTop, normalCard],
+            drawPile: [emberTop, normalCard],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p2',
+            name: 'AI丙',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p3',
+            name: 'AI丁',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+
+      // Even unprojected local state hides ember on top of drawPile.
+      expect(raw.playerById('p0').visibleTopDrawEnchantment, isNull);
+      expect(raw.playerById('p1').visibleTopDrawEnchantment, isNull);
+
+      final projected = StateProjector.projectForViewer(raw, 'p0');
+      expect(projected.playerById('p0').topDrawEnchantment, isNull);
+      expect(projected.playerById('p0').visibleTopDrawEnchantment, isNull);
+      expect(projected.playerById('p1').topDrawEnchantment, isNull);
+      expect(projected.playerById('p1').visibleTopDrawEnchantment, isNull);
+
+      // PlayingCard.copyWith automatically clears emberTier when clearing or switching enchantment.
+      expect(emberTop.resolvedEmberTier, 2);
+      expect(emberTop.copyWith(clearEnchantment: true).emberTier, isNull);
+      expect(
+        emberTop.copyWith(enchantment: CardEnchantment.gold).emberTier,
+        isNull,
+      );
+      expect(emberTop.copyWith(emberTier: 5).emberTier, 3);
     });
   });
 }

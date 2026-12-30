@@ -96,6 +96,7 @@ class PlayerState {
     this.sevenTransgressionCount = 0,
     this.colossusOverstepTriggeredThisRound = false,
     this.freeAllPackUsedThisShop = false,
+    this.goldTideGoldThisRound = 0,
     this.eliminated = false,
     this.eliminatedRound,
     this.bestRoundPoints,
@@ -164,6 +165,9 @@ class PlayerState {
   /// Whether 《全员征召》 consumed its free 3-card-take pack in the current shop (resets on shop entry & new round).
   final bool freeAllPackUsedThisShop;
 
+  /// Gold already gained this round from 《黄金潮汐》 (capped per round, resets each round).
+  final int goldTideGoldThisRound;
+
   final bool eliminated;
   final int? eliminatedRound;
 
@@ -192,11 +196,14 @@ class PlayerState {
   final List<String> roundLogs;
 
   /// Visible enchantment on the top card back of [drawPile] (if any).
-  CardEnchantment? get visibleTopDrawEnchantment => drawPile.isEmpty
-      ? null
-      : (drawPileProjected
-            ? topDrawEnchantment
-            : (topDrawEnchantment ?? drawPile.first.enchantment));
+  /// [CardEnchantment.ember] is always disguised as a normal card back (`null`).
+  CardEnchantment? get visibleTopDrawEnchantment {
+    if (drawPile.isEmpty) return null;
+    final raw = drawPileProjected
+        ? topDrawEnchantment
+        : (topDrawEnchantment ?? drawPile.first.enchantment);
+    return raw == CardEnchantment.ember ? null : raw;
+  }
 
   bool get isAlive => !eliminated && hp > 0;
   bool get hasPendingInteraction => pendingInteractions.isNotEmpty;
@@ -251,6 +258,7 @@ class PlayerState {
     int? sevenTransgressionCount,
     bool? colossusOverstepTriggeredThisRound,
     bool? freeAllPackUsedThisShop,
+    int? goldTideGoldThisRound,
     bool? eliminated,
     int? eliminatedRound,
     int? bestRoundPoints,
@@ -303,6 +311,8 @@ class PlayerState {
           this.colossusOverstepTriggeredThisRound,
       freeAllPackUsedThisShop:
           freeAllPackUsedThisShop ?? this.freeAllPackUsedThisShop,
+      goldTideGoldThisRound:
+          goldTideGoldThisRound ?? this.goldTideGoldThisRound,
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,

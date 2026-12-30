@@ -1,6 +1,7 @@
 import '../config/game_balance_config.dart';
 import 'card_model.dart';
 import 'player_model.dart';
+import 'round_modifier_model.dart';
 import 'trigger_event.dart';
 
 enum GamePhase {
@@ -108,6 +109,10 @@ class GameState {
     required this.activePointerSeatIndex,
     required this.phase,
     required this.players,
+    this.activeRoundModifier,
+    this.scheduledModifierRounds = const [],
+    this.usedRoundModifiers = const [],
+    this.normalRoundsSinceModifier = 0,
     this.revealDrawQueue = const [],
     this.settleQueue = const [],
     this.settledScores = const {},
@@ -135,6 +140,18 @@ class GameState {
 
   final GamePhase phase;
   final List<PlayerState> players;
+
+  /// Active round modifier ("牌局异变") for the current round, or null on normal rounds.
+  final RoundModifierId? activeRoundModifier;
+
+  /// Pre-scheduled 1-based round numbers for modifiers in fixed-round points matches.
+  final List<int> scheduledModifierRounds;
+
+  /// Modifiers already used earlier in this match (prevents repeats).
+  final List<RoundModifierId> usedRoundModifiers;
+
+  /// Survival-mode counter of consecutive normal rounds since the last modifier.
+  final int normalRoundsSinceModifier;
 
   /// Ordered clockwise queue of seat indices waiting to be dealt 1 card in the current step.
   final List<int> revealDrawQueue;
@@ -171,6 +188,11 @@ class GameState {
   final String? winnerId;
   final List<String> battleLog;
 
+  /// Whether 《盲盒牌桌》 opponent hidden-card redaction is currently active.
+  bool get isBlindBoxActive =>
+      activeRoundModifier == RoundModifierId.blindBoxTable &&
+      (phase == GamePhase.stepDecision || phase == GamePhase.resolvingStep);
+
   PlayerState get humanPlayer => players.firstWhere(
     (p) => p.seatType == SeatType.human,
     orElse: () => players.first,
@@ -191,6 +213,11 @@ class GameState {
     int? activePointerSeatIndex,
     GamePhase? phase,
     List<PlayerState>? players,
+    RoundModifierId? activeRoundModifier,
+    bool clearActiveRoundModifier = false,
+    List<int>? scheduledModifierRounds,
+    List<RoundModifierId>? usedRoundModifiers,
+    int? normalRoundsSinceModifier,
     List<int>? revealDrawQueue,
     List<int>? settleQueue,
     Map<String, SettledScoreSnapshot>? settledScores,
@@ -217,6 +244,14 @@ class GameState {
           activePointerSeatIndex ?? this.activePointerSeatIndex,
       phase: phase ?? this.phase,
       players: players ?? this.players,
+      activeRoundModifier: clearActiveRoundModifier
+          ? null
+          : (activeRoundModifier ?? this.activeRoundModifier),
+      scheduledModifierRounds:
+          scheduledModifierRounds ?? this.scheduledModifierRounds,
+      usedRoundModifiers: usedRoundModifiers ?? this.usedRoundModifiers,
+      normalRoundsSinceModifier:
+          normalRoundsSinceModifier ?? this.normalRoundsSinceModifier,
       revealDrawQueue: revealDrawQueue ?? this.revealDrawQueue,
       settleQueue: settleQueue ?? this.settleQueue,
       settledScores: settledScores ?? this.settledScores,
