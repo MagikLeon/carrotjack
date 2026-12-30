@@ -569,7 +569,8 @@ class RoomActor {
     }
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
-            ev.enchantment == CardEnchantment.kingdom)) {
+            ev.enchantment == CardEnchantment.kingdom ||
+            ev.enchantment == CardEnchantment.ember)) {
       return _scaleBeatMs(960) + 30 + (hasDialDelta ? _scaleBeatMs(300) : 0);
     }
     if (ev.discardedCard != null) {
@@ -1173,12 +1174,17 @@ class RoomActor {
     final engine = _engine;
     if (engine == null) return;
     final projected = StateProjector.projectForViewer(engine.state, viewerId);
+    final projectedEvents = StateProjector.projectEventsForViewer(
+      engine.state,
+      events,
+      viewerId,
+    );
     _sendToPlayer(
       viewerId,
       MatchUpdateServerMessage(
         seq: _seq,
         state: projected,
-        events: events,
+        events: projectedEvents,
         phaseDeadlineMs: _phaseDeadlineMs,
         serverTimeMs: _clock().millisecondsSinceEpoch,
         seatPresence: _buildSeatPresenceMap(),

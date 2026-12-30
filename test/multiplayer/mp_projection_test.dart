@@ -944,5 +944,364 @@ void main() {
       );
       expect(emberTop.copyWith(emberTier: 5).emberTier, 3);
     });
+
+    test('《盲盒牌桌》 redacts opponent hands, discards, drawPile IDs, points, events, and current-round logs until settlingEffects', () {
+      const oppGoldHand = PlayingCard(
+        id: 'opp_h1',
+        suit: CardSuit.heart,
+        rank: CardRank.king,
+        enchantment: CardEnchantment.gold,
+      );
+      const oppEmberHand = PlayingCard(
+        id: 'opp_h2',
+        suit: CardSuit.diamond,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const oppDiscarded = PlayingCard(
+        id: 'opp_disc',
+        suit: CardSuit.club,
+        rank: CardRank.eight,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const oppDraw1 = PlayingCard(
+        id: 'opp_d1',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+        enchantment: CardEnchantment.kingdom,
+      );
+      const oppDraw2 = PlayingCard(
+        id: 'opp_d2',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      const selfHand = PlayingCard(
+        id: 'self_h1',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+
+      final oppDrawEvent = TriggerEvent(
+        id: 'ev_opp_draw',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.cardDraw,
+        sourceName: '抽牌 ♥K',
+        sourceSubtitle: '新抽手牌',
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +10'),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            scoreDelta: 10,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 19,
+              pointLimit: 21,
+              extraPoints: 4,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+      final oppHuanXueEvent = TriggerEvent(
+        id: 'ev_opp_hx',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '换血',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.huanXue,
+        cardMutations: const [
+          CardMutationRecord(
+            before: PlayingCard(
+              id: 'opp_h2',
+              suit: CardSuit.diamond,
+              rank: CardRank.nine,
+            ),
+            after: PlayingCard(
+              id: 'opp_h2',
+              suit: CardSuit.diamond,
+              rank: CardRank.eight,
+            ),
+          ),
+        ],
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreDown,
+            label: '该牌点数 -1（变为 8）',
+          ),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            scoreDelta: -1,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 18,
+              pointLimit: 21,
+              extraPoints: 4,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+      final oppCaiJunEvent = TriggerEvent(
+        id: 'ev_opp_cj',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '裁军',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.caiJun,
+        discardedCard: oppDiscarded,
+        discardedHandIndex: 0,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label: '丢弃第 1 张手牌 ♣8',
+          ),
+        ],
+      );
+      final oppBustEvent = TriggerEvent(
+        id: 'ev_opp_bust',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.bust,
+        sourceName: '爆牌',
+        sourceSubtitle: '点数超出上限',
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.bust,
+            label: '当前点数 24 / 上限 21',
+          ),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 24,
+              pointLimit: 21,
+              extraPoints: 4,
+              busted: true,
+            ),
+          ),
+        ],
+      );
+      final selfJiDanEvent = TriggerEvent(
+        id: 'ev_self_jidan',
+        seatIndex: 0,
+        playerId: 'p0',
+        playerName: '视角甲',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '忌惮',
+        sourceSubtitle: '巫术祝福效果触发',
+        blessingId: BlessingId.jiDan,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '所有玩家本轮点数上限 +2',
+          ),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'p0',
+            limitDelta: 2,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 10,
+              pointLimit: 23,
+              extraPoints: 0,
+              busted: false,
+            ),
+          ),
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            limitDelta: 2,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 19,
+              pointLimit: 23,
+              extraPoints: 4,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+
+      final raw = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        players: [
+          const PlayerState(
+            id: 'p0',
+            name: '视角甲',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [selfHand],
+            hand: [selfHand],
+            blessings: [],
+            pendingInteractions: [
+              PendingInteraction(
+                id: 'i_retro',
+                kind: PendingInteractionKind.retrospectDiscard,
+                title: '回溯',
+                subtitle: '',
+                cardCandidates: [selfHand],
+              ),
+            ],
+          ),
+          const PlayerState(
+            id: 'p1',
+            name: '对手乙',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [
+              oppGoldHand,
+              oppEmberHand,
+              oppDiscarded,
+              oppDraw1,
+              oppDraw2,
+            ],
+            hand: [oppGoldHand, oppEmberHand],
+            discardedThisRound: [oppDiscarded],
+            drawPile: [oppDraw1, oppDraw2],
+            roundPointAdjustment: 10,
+            sevenTransgressionCount: 1,
+            busted: true,
+            blessings: [],
+            roundLogs: ['抽到了 ♥K'],
+          ),
+        ],
+        lastDispatchEvents: [
+          oppDrawEvent,
+          oppHuanXueEvent,
+          oppCaiJunEvent,
+          oppBustEvent,
+          selfJiDanEvent,
+        ],
+        battleLog: const [
+          '[R1·S2] 对手乙 抽牌 ♥10 → 10/21｜手牌[♥10]',
+          '=== 第 2 轮开始（起始标识：视角甲｜异变：盲盒牌桌），自动进入首轮发牌 ===',
+          '[R2·S1] 视角甲 抽牌 ♥10 → 10/21｜手牌[♥10]',
+          '[R2·S2] 对手乙 抽牌 ♥K → 19/21 [爆牌]｜手牌[♥K ♦9]',
+          '  ↳ 对手乙：换血：牌面点数 -1（变为 8）',
+          '  ↳ 对手乙：爆牌！（24 / 21）',
+          '  ↳ 对手乙：忌惮：全体本轮上限 +2',
+          '[R2·S2] 对手乙 选择停牌（19/21｜手牌[♥K ♦9]）',
+        ],
+      );
+
+      // 1. Mid-round resolvingStep (with active PendingInteraction!) and stepDecision keep isBlindBoxActive == true
+      expect(raw.isBlindBoxActive, isTrue);
+      expect(
+        raw.copyWith(phase: GamePhase.stepDecision).isBlindBoxActive,
+        isTrue,
+      );
+
+      final view = StateProjector.projectForViewer(raw, 'p0');
+      final self = view.playerById('p0');
+      final opp = view.playerById('p1');
+
+      // Self remains completely visible
+      expect(self.hand.single.rank, CardRank.ten);
+      expect(self.hand.single.isBlindHidden, isFalse);
+
+      // Opponent hand & discards masked: id kept, suit/rank masked to spade two, ember stripped, gold/retrospect back preserved
+      expect(opp.hand.length, 2);
+      expect(opp.hand[0].id, 'opp_h1');
+      expect(opp.hand[0].isBlindHidden, isTrue);
+      expect(opp.hand[0].suit, CardSuit.spade);
+      expect(opp.hand[0].rank, CardRank.two);
+      expect(opp.hand[0].enchantment, CardEnchantment.gold);
+      expect(opp.hand[1].id, 'opp_h2');
+      expect(opp.hand[1].isBlindHidden, isTrue);
+      expect(
+        opp.hand[1].enchantment,
+        isNull,
+      ); // ember disguised as normal back!
+      expect(opp.discardedThisRound.single.id, 'opp_disc');
+      expect(opp.discardedThisRound.single.isBlindHidden, isTrue);
+      expect(opp.discardedThisRound.single.rank, CardRank.two);
+      expect(
+        opp.discardedThisRound.single.enchantment,
+        CardEnchantment.retrospect,
+      );
+
+      // Opponent drawPile preserves exact length & top back cue, but synthetic IDs prevent diffing against permanentDeck
+      expect(opp.permanentDeck.length, 5);
+      expect(opp.drawPile.length, 2);
+      expect(opp.drawPile.every((c) => c.isBlindHidden), isTrue);
+      final permIds = opp.permanentDeck.map((c) => c.id).toSet();
+      expect(opp.drawPile.any((c) => permIds.contains(c.id)), isFalse);
+      expect(opp.visibleTopDrawEnchantment, CardEnchantment.kingdom);
+      expect(opp.roundPointAdjustment, 0);
+      expect(opp.sevenTransgressionCount, 0);
+      expect(opp.roundLogs, isEmpty);
+      expect(opp.busted, isTrue);
+
+      // Projected events redact opponent card faces & points while keeping public clues
+      final evs = view.lastDispatchEvents;
+      expect(evs[0].sourceName, '抽牌（暗牌）');
+      expect(evs[0].isBlindCardReveal, isTrue);
+      expect(evs[0].seatDeltas.single.scoreDelta, isNull);
+      expect(evs[0].seatDeltas.single.snapshot?.currentPoints, 0);
+      expect(evs[0].seatDeltas.single.snapshot?.extraPoints, 0);
+
+      expect(evs[1].cardMutations, isEmpty);
+      expect(evs[1].effects.single.label, '牌面点数 -1');
+      expect(evs[1].seatDeltas.single.scoreDelta, isNull);
+
+      expect(evs[2].discardedCard?.isBlindHidden, isTrue);
+      expect(evs[2].discardedCard?.rank, CardRank.two);
+      expect(evs[2].effects.single.label, '丢弃第 1 张手牌（暗牌）');
+
+      expect(evs[3].effects.single.label, '点数超出上限');
+      expect(evs[3].seatDeltas.single.snapshot?.busted, isTrue);
+      expect(evs[3].seatDeltas.single.snapshot?.currentPoints, 0);
+
+      // Viewer's own 忌惮 keeps viewer delta intact but sanitizes opponent snapshot
+      expect(evs[4].seatDeltas[0].snapshot?.currentPoints, 10);
+      expect(evs[4].seatDeltas[1].limitDelta, 2);
+      expect(evs[4].seatDeltas[1].snapshot?.currentPoints, 0);
+      expect(evs[4].seatDeltas[1].snapshot?.pointLimit, 23);
+
+      // BattleLog keeps R1 and self R2 lines verbatim, redacts R2 opponent lines, keeps 忌惮 clue
+      expect(view.battleLog[0], contains('♥10'));
+      expect(view.battleLog[2], contains('视角甲 抽牌 ♥10'));
+      expect(view.battleLog[3], '[R2·S2] 对手乙 暗置入手 1 张牌 [爆牌]');
+      expect(view.battleLog[4], '  ↳ 对手乙：换血触发');
+      expect(view.battleLog[5], '  ↳ 对手乙：爆牌！');
+      expect(view.battleLog[6], '  ↳ 对手乙：忌惮：全体本轮上限 +2');
+      expect(view.battleLog[7], '[R2·S2] 对手乙 选择停牌（盲盒隐藏）');
+
+      // 2. Entering settlingEffects lifts redaction completely so all real hands & points reveal
+      final settling = raw.copyWith(phase: GamePhase.settlingEffects);
+      expect(settling.isBlindBoxActive, isFalse);
+      final settlingView = StateProjector.projectForViewer(settling, 'p0');
+      expect(settlingView.playerById('p1').hand[0].rank, CardRank.king);
+      expect(settlingView.playerById('p1').hand[0].isBlindHidden, isFalse);
+      expect(settlingView.playerById('p1').roundPointAdjustment, 10);
+    });
   });
 }

@@ -32,11 +32,15 @@ class AiStrategy {
     }
 
     final limit = ai.pointLimit(state.config.defaultPointLimit);
+    final spadeBonus = ScoreCalculator.spadeBonusForModifier(
+      state.activeRoundModifier,
+    );
     final score = ScoreCalculator.evaluate(
       hand: ai.hand,
       pointLimit: limit,
       pointAdjustment: ai.roundPointAdjustment,
       sevenTransgressionCount: ai.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     );
 
     // Hard stop: exact 三位魔王 already achieved!
@@ -108,6 +112,7 @@ class AiStrategy {
     final risk = _estimateDrawRisk(
       ai: ai,
       defaultPointLimit: state.config.defaultPointLimit,
+      spadeBonusPerCard: spadeBonus,
       includeBustHooks: includeBustHooks,
     );
 
@@ -191,6 +196,7 @@ class AiStrategy {
   static _DrawRiskSummary _estimateDrawRisk({
     required PlayerState ai,
     required int defaultPointLimit,
+    required int spadeBonusPerCard,
     required bool includeBustHooks,
   }) {
     final pool = ai.drawPile.isNotEmpty
@@ -219,6 +225,7 @@ class AiStrategy {
         player: ai,
         card: card,
         defaultPointLimit: defaultPointLimit,
+        spadeBonusPerCard: spadeBonusPerCard,
         includeBustHooks: includeBustHooks,
       );
       switch (preview.outcome) {
@@ -258,6 +265,9 @@ class AiStrategy {
   }) {
     final interaction = ai.currentInteraction!;
     final limit = ai.pointLimit(state.config.defaultPointLimit);
+    final spadeBonus = ScoreCalculator.spadeBonusForModifier(
+      state.activeRoundModifier,
+    );
     final includeBustHooks = state.aiDifficulty != AiDifficulty.easy;
 
     switch (interaction.kind) {
@@ -272,11 +282,13 @@ class AiStrategy {
           pointLimit: limit,
           pointAdjustment: ai.roundPointAdjustment,
           sevenTransgressionCount: ai.sevenTransgressionCount,
+          spadeBonusPerCard: spadeBonus,
         );
         final keepPreview = BlessingEffects.previewDrawOutcome(
           player: ai,
           card: card,
           defaultPointLimit: state.config.defaultPointLimit,
+          spadeBonusPerCard: spadeBonus,
           includeBustHooks: includeBustHooks,
           cardAlreadyRevealed: true,
         );
@@ -286,6 +298,7 @@ class AiStrategy {
           defaultPointLimit: state.config.defaultPointLimit,
           pointAdjustment: ai.roundPointAdjustment,
           sevenTransgressionCount: ai.sevenTransgressionCount,
+          spadeBonusPerCard: spadeBonus,
           includeBustHooks: includeBustHooks,
         );
 
@@ -322,6 +335,7 @@ class AiStrategy {
             player: ai,
             card: c,
             defaultPointLimit: state.config.defaultPointLimit,
+            spadeBonusPerCard: spadeBonus,
             includeBustHooks: includeBustHooks,
           );
           int val = switch (sim.outcome) {
@@ -342,6 +356,11 @@ class AiStrategy {
             val += 100;
           }
           if (c.enchantment == CardEnchantment.gold) val += 15;
+          if (c.isEmber) {
+            val += sim.isBusted
+                ? -(c.resolvedEmberTier * 8)
+                : (c.resolvedEmberTier * 4 + 4);
+          }
           if (val > bestScore) {
             bestScore = val;
             best = c;
@@ -380,11 +399,16 @@ class AiStrategy {
       case PendingInteractionKind.chooseChangeCardAndEffect:
         final prefArch = _preferredArchetype(ai);
         final prefSuit = _preferredSuit(ai);
+        final emberSafeBuild =
+            ai.permanentLimitBonus >= 4 ||
+            ai.hasBlessing(BlessingId.mingJie) ||
+            ai.hasBlessing(BlessingId.baoJun);
 
-        // Pick best option first, then pair it with the most appropriate card
-        ChangeOption bestOpt = interaction.changeOptions.first;
+        // Pick best enabled option first, then pair it with the most appropriate card
+        ChangeOption? bestOpt;
         double bestOptScore = -999;
         for (final opt in interaction.changeOptions) {
+          if (opt.isDisabled) continue;
           double s = 0;
           switch (opt.kind) {
             case ChangeEffectKind.toSeven:
@@ -394,9 +418,12 @@ class AiStrategy {
             case ChangeEffectKind.deleteCard:
               s = ai.permanentDeck.length > 9 ? 7 : 1;
             case ChangeEffectKind.toEnchantment:
-              s = opt.enchantment == CardEnchantment.retrospect
-                  ? 9
-                  : (opt.enchantment == CardEnchantment.gold ? 8 : 6);
+              s = switch (opt.enchantment) {
+                CardEnchantment.retrospect => 9,
+                CardEnchantment.gold => 8,
+                CardEnchantment.ember => emberSafeBuild ? 2.5 : 0.5,
+                _ => 6,
+              };
             case ChangeEffectKind.toSuit:
               s = (prefSuit != null && opt.suit == prefSuit) ? 10 : 3;
           }
@@ -405,14 +432,24 @@ class AiStrategy {
             bestOpt = opt;
           }
         }
+        if (bestOpt == null || interaction.cardCandidates.isEmpty) {
+          return ResolveChangeAction(playerId: ai.id, skip: true);
+        }
 
-        // For enchantments -> pick best synergistic card; for delete/transform -> pick worst card
-        final wantBestCard = bestOpt.kind == ChangeEffectKind.toEnchantment;
+        // For non-ember enchantments -> prefer defusing a held ember or upgrading best card;
+        // for ember/delete/transform -> pick lowest-value card.
+        final isNonEmberEnchant =
+            bestOpt.kind == ChangeEffectKind.toEnchantment &&
+            bestOpt.enchantment != CardEnchantment.ember;
         PlayingCard chosenCard = interaction.cardCandidates.first;
-        double targetScore = wantBestCard ? -9999 : 9999;
+        double targetScore = isNonEmberEnchant ? -9999 : 9999;
         for (final c in interaction.cardCandidates) {
-          final s = _scoreCardForAi(ai, c, prefArch);
-          if (wantBestCard ? (s > targetScore) : (s < targetScore)) {
+          var s = _scoreCardForAi(ai, c, prefArch);
+          if (isNonEmberEnchant && c.isEmber) {
+            // Overwriting an ember card is a paid defuse + upgrade.
+            s += 8.0 + c.resolvedEmberTier * 2.0;
+          }
+          if (isNonEmberEnchant ? (s > targetScore) : (s < targetScore)) {
             targetScore = s;
             chosenCard = c;
           }
@@ -469,12 +506,17 @@ class AiStrategy {
         continue;
       }
 
-      final price = slot.effectivePrice(
+      final basePrice = slot.effectivePrice(
         blessingDiscountActive: shop.blessingDiscountActive,
         normalDiscount: state.config.normalBlessingDiscountPrice,
         extraDiscount: state.config.extraBlessingDiscountPrice,
         freeCardPackActive: freeCardPackActive,
       );
+      final price =
+          slot.kind == ShopItemKind.changePack &&
+              shop.changePackPriceOverride != null
+          ? shop.changePackPriceOverride!
+          : basePrice;
       if (ai.gold < price) continue;
 
       final score = _scoreShopSlot(
@@ -497,8 +539,10 @@ class AiStrategy {
       return ShopBuySlotAction(playerId: ai.id, slotIndex: bestSlotIdx);
     }
 
-    // Use free 1st refresh if still has gold and nothing great bought
-    final refreshCost = state.config.refreshCostForCount(shop.refreshesDone);
+    // Use free refresh (normal 1st refresh or 《狂欢夜市》 free refreshes) if still has gold
+    final refreshCost = shop.freeRefreshesRemaining > 0
+        ? 0
+        : state.config.refreshCostForCount(shop.refreshesDone);
     if (refreshCost == 0 && ai.gold >= 1) {
       return ShopRefreshAction(playerId: ai.id);
     }
@@ -550,9 +594,17 @@ class AiStrategy {
   ) {
     double score = 3.0;
     if (card.enchantment != null) {
-      score += card.enchantment == CardEnchantment.gold
-          ? 4.0
-          : (card.enchantment == CardEnchantment.retrospect ? 3.5 : 3.0);
+      final emberSafeBuild =
+          ai.permanentLimitBonus >= 4 ||
+          ai.hasBlessing(BlessingId.mingJie) ||
+          ai.hasBlessing(BlessingId.baoJun);
+      score += switch (card.enchantment!) {
+        CardEnchantment.gold => 4.0,
+        CardEnchantment.retrospect => 3.5,
+        CardEnchantment.multicolor || CardEnchantment.kingdom => 3.0,
+        CardEnchantment.ember =>
+          emberSafeBuild ? 0.5 : (-2.5 - card.resolvedEmberTier * 0.5),
+      };
     }
     if (card.isAce) score += 2.5;
     if (ai.hasBlessing(BlessingId.juXiangYueJie) &&

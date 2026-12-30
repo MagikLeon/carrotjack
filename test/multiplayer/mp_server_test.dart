@@ -9,7 +9,9 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/multiplayer/models/room_models.dart';
 import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
 import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
@@ -1140,6 +1142,177 @@ void main() {
       expect(pAInBView.permanentDeck.length, deckLenBefore + 3);
       expect(pBInBView.shopState?.lastPackLoot, isNull);
       expect(pBInBView.hasPendingInteraction, isFalse);
+    });
+
+    test('Protocol v4 propagates enableRoundModifiers, runs 8-round Reverie points match with 3 unique modifiers, and redacts 《盲盒牌桌》 events over WS', () async {
+      final server = WsRoomServer(
+        timing: RoomTimingConfig.fastTest,
+        seedGenerator: () => 2027,
+      );
+      final port = await server.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+
+      final host = await _TestWsClient.connect(
+        port,
+        deviceToken: 'mod_h',
+        nickname: '异变房主',
+      );
+      final guest = await _TestWsClient.connect(
+        port,
+        deviceToken: 'mod_g',
+        nickname: '异变队友',
+      );
+      addTearDown(() async {
+        await host.close();
+        await guest.close();
+      });
+
+      host.send(const CreateRoomClientMessage());
+      final code =
+          (await host.waitFor<RoomSnapshotServerMessage>()).room.roomCode;
+      guest.send(JoinRoomClientMessage(roomCode: code));
+      await guest.waitUntil(() => guest.latestRoom?.roomCode == code);
+
+      host.send(
+        const UpdateRoomConfigClientMessage(
+          config: RoomConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
+            timerPreset: TurnTimerPreset.unlimited,
+          ),
+        ),
+      );
+      await guest.waitUntil(
+        () =>
+            guest.latestRoom?.config.enableRoundModifiers == true &&
+            guest.latestRoom?.config.cardPoolMode == CardPoolMode.reverie,
+      );
+      guest.send(const SetReadyClientMessage(ready: true));
+      await host.waitUntil(
+        () => host.latestRoom?.allNonHostHumansReady ?? false,
+      );
+
+      host.send(const StartMatchClientMessage());
+      await host.waitUntil(
+        () => host.latestMatch?.state.phase == GamePhase.stepDecision,
+      );
+
+      expect(host.latestMatch!.state.config.enableRoundModifiers, isTrue);
+      expect(host.latestMatch!.state.scheduledModifierRounds.length, 3);
+      expect(host.latestMatch!.state.activeRoundModifier, isNull);
+
+      final clients = [host, guest];
+      final sentMarkers = <String>{};
+      final seenModifiers = <RoundModifierId>{};
+      final stopwatch = Stopwatch()..start();
+
+      while (host.latestMatch?.state.phase != GamePhase.matchOver) {
+        if (stopwatch.elapsed > const Duration(seconds: 15)) {
+          fail(
+            'Reverie modifiers match timed out at round '
+            '${host.latestMatch?.state.roundNumber} phase ${host.latestMatch?.state.phase}',
+          );
+        }
+
+        final hostState = host.latestMatch?.state;
+        if (hostState?.activeRoundModifier != null) {
+          seenModifiers.add(hostState!.activeRoundModifier!);
+          if (hostState.isBlindBoxActive) {
+            final guestInHostView = hostState.playerById(guest.playerId!);
+            expect(guestInHostView.hand.every((c) => c.isBlindHidden), isTrue);
+          }
+        }
+
+        for (final c in clients) {
+          final m = c.latestMatch;
+          if (m == null) continue;
+          final s = m.state;
+          final me = s.playerById(c.playerId!);
+
+          if (me.hasPendingInteraction) {
+            final inter = me.currentInteraction!;
+            final key = '${c.playerId}:inter:${inter.id}';
+            if (sentMarkers.add(key)) {
+              switch (inter.kind) {
+                case PendingInteractionKind.retrospectDiscard:
+                  c.sendAction(
+                    ResolveRetrospectAction(
+                      playerId: c.playerId!,
+                      discard: false,
+                    ),
+                  );
+                case PendingInteractionKind.enlistmentInspect:
+                  c.sendAction(
+                    ResolveEnlistmentAction(
+                      playerId: c.playerId!,
+                      chosenCardId: inter.cardCandidates.first.id,
+                    ),
+                  );
+                case PendingInteractionKind.chooseBlessingSuit:
+                  c.sendAction(
+                    ResolveBlessingSuitAction(
+                      playerId: c.playerId!,
+                      suit: CardSuit.spade,
+                    ),
+                  );
+                case PendingInteractionKind.choosePackCard:
+                  c.sendAction(ResolvePackCardAction(playerId: c.playerId!));
+                case PendingInteractionKind.chooseChangeCardAndEffect:
+                  c.sendAction(
+                    ResolveChangeAction(playerId: c.playerId!, skip: true),
+                  );
+              }
+            }
+            continue;
+          }
+
+          if (s.phase == GamePhase.stepDecision &&
+              me.isAlive &&
+              !me.stood &&
+              !me.busted &&
+              me.stepDecision == StepDecision.none) {
+            final key = '${c.playerId}:dec:${s.roundNumber}:${s.stepNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(StandAction(playerId: c.playerId!));
+            }
+          } else if (s.phase == GamePhase.roundSettlement &&
+              !s.settlementReadyPlayerIds.contains(c.playerId!)) {
+            final key = '${c.playerId}:settle:${s.roundNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(ProceedFromSettlementAction(playerId: c.playerId!));
+            }
+          } else if (s.phase == GamePhase.shop &&
+              !(me.shopState?.ready ?? true)) {
+            final key = '${c.playerId}:shop:${s.roundNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(ShopReadyAction(playerId: c.playerId!));
+            }
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      await host.waitUntil(() => host.latestRoom?.phase == RoomPhase.postMatch);
+      expect(host.latestMatch!.state.roundNumber, 8);
+      expect(host.latestMatch!.state.usedRoundModifiers.length, 3);
+      expect(host.latestMatch!.state.usedRoundModifiers.toSet().length, 3);
+      expect(seenModifiers.length, 3);
+
+      // Verify any blind-box MatchUpdateServerMessage events sent to host redacted opponent draws
+      for (final msg in host.inbox.whereType<MatchUpdateServerMessage>()) {
+        if (msg.state.isBlindBoxActive) {
+          for (final ev in msg.events) {
+            if (ev.playerId != host.playerId &&
+                ev.timing == TriggerTiming.cardDraw) {
+              expect(ev.isBlindCardReveal, isTrue);
+              expect(ev.sourceName, '抽牌（暗牌）');
+            }
+          }
+        }
+      }
     });
   });
 }

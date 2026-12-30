@@ -5,7 +5,9 @@ import '../config/game_balance_config.dart';
 import '../models/blessing_model.dart';
 import '../models/card_model.dart';
 import '../models/player_model.dart';
+import '../models/round_modifier_model.dart';
 import '../models/trigger_event.dart';
+import 'ember_rules.dart';
 import 'score_calculator.dart';
 
 /// Mutable working context passed into blessing hooks during engine transitions.
@@ -15,12 +17,16 @@ class BlessingRuntime {
     required this.rng,
     required this.nextCardId,
     required this.nextInteractionId,
+    this.activeRoundModifier,
   });
 
   final GameBalanceConfig config;
   final Random rng;
   final String Function() nextCardId;
   final String Function() nextInteractionId;
+
+  /// Currently active round modifier synced by [GameEngine] (nullable on normal rounds).
+  RoundModifierId? activeRoundModifier;
 
   final List<TriggerEvent> _events = [];
   int _eventSeq = 0;
@@ -44,7 +50,9 @@ class BlessingRuntime {
       CardRank.faceRanks[rng.nextInt(CardRank.faceRanks.length)];
 
   CardEnchantment randomEnchantment() =>
-      CardEnchantment.values[rng.nextInt(CardEnchantment.values.length)];
+      CardEnchantment.basicValues[rng.nextInt(
+        CardEnchantment.basicValues.length,
+      )];
 
   PlayingCard createRandomCard({
     CardSuit? suit,
@@ -124,6 +132,9 @@ class BlessingEffects {
   static bool _isHeavyNumberCard(PlayingCard card) =>
       card.isNumberCard && card.effectiveValue >= 8;
 
+  static int _spadeBonus(BlessingRuntime rt, [RoundModifierId? modifier]) =>
+      ScoreCalculator.spadeBonusForModifier(modifier ?? rt.activeRoundModifier);
+
   static VisualSeatSnapshot _snapshot(
     PlayerState p,
     BlessingRuntime rt, {
@@ -136,6 +147,7 @@ class BlessingEffects {
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
       sevenTransgressionCount: p.sevenTransgressionCount,
+      spadeBonusPerCard: _spadeBonus(rt),
     );
     return VisualSeatSnapshot(
       currentPoints: overrideScore ?? score.currentPoints,
@@ -154,6 +166,7 @@ class BlessingEffects {
     required List<TriggerEffectItem> effects,
     BlessingId? blessingId,
     CardEnchantment? enchantment,
+    RoundModifierId? modifierId,
     String? subjectCardId,
     List<CardMutationRecord> cardMutations = const [],
     List<String> removedCardIds = const [],
@@ -178,6 +191,7 @@ class BlessingEffects {
         effects: effects,
         blessingId: blessingId,
         enchantment: enchantment,
+        modifierId: modifierId,
         subjectCardId: subjectCardId,
         cardMutations: cardMutations,
         removedCardIds: removedCardIds,
@@ -341,7 +355,8 @@ class BlessingEffects {
           (b.suit != a.suit ||
               b.rank != a.rank ||
               b.numberValueOverride != a.numberValueOverride ||
-              b.enchantment != a.enchantment)) {
+              b.enchantment != a.enchantment ||
+              b.emberTier != a.emberTier)) {
         out.add(CardMutationRecord(before: b, after: a));
       }
     }
@@ -427,9 +442,18 @@ class BlessingEffects {
     }
 
     // 扩军：每当你获得 1 张卡牌，额外获得 1 张它的复制品（不递归复制自己生成的复制品）
+    // 若原牌带有附术·火种，复制品剥离火种变为白板。
     if (!isCopyFromKuoJun && cur.hasBlessing(BlessingId.kuoJun)) {
-      final duplicate = card.copyWith(id: rt.nextCardId());
-      cur = _appendLog(cur, '扩军触发：复制 ${card.displayLabel}');
+      final strippedEmber = card.isEmber;
+      final duplicate = strippedEmber
+          ? card.copyWith(id: rt.nextCardId(), clearEnchantment: true)
+          : card.copyWith(id: rt.nextCardId());
+      cur = _appendLog(
+        cur,
+        strippedEmber
+            ? '扩军触发：复制 ${card.displayLabel}（已剥离附术·火种）'
+            : '扩军触发：复制 ${card.displayLabel}',
+      );
       if (emitEvents) {
         _emitPlayerEvent(
           rt: rt,
@@ -441,7 +465,9 @@ class BlessingEffects {
           effects: [
             TriggerEffectItem(
               icon: TriggerEffectIcon.card,
-              label: '复制 ${card.suit.symbol}${card.displayLabel}',
+              label: strippedEmber
+                  ? '复制 ${card.suit.symbol}${card.displayLabel}（剥离火种）'
+                  : '复制 ${card.suit.symbol}${card.displayLabel}',
             ),
           ],
           overrideScore: overrideScore,
@@ -628,7 +654,13 @@ class BlessingEffects {
 
       for (int j = 0; j < result.length; j++) {
         if (j == i || !result[j].isAlive) continue;
-        final copy = largest.copyWith(id: rt.nextCardId(), isTemporary: false);
+        final copy = largest.isEmber
+            ? largest.copyWith(
+                id: rt.nextCardId(),
+                isTemporary: false,
+                clearEnchantment: true,
+              )
+            : largest.copyWith(id: rt.nextCardId(), isTemporary: false);
         var target = gainCard(result[j], copy, rt);
         final nextPile = [...target.drawPile, copy]..shuffle(rt.rng);
         target = target.copyWith(drawPile: nextPile);
@@ -794,6 +826,342 @@ class BlessingEffects {
     return result;
   }
 
+  /// Applies round-start effects for the active [RoundModifierId] (after
+  /// [onRoundStartAll] and before anti-bury ember shuffling):
+  /// - [RoundModifierId.emberAirdrop]: upgrades existing embers (+1 tier, max 3)
+  ///   and airdrops tier-2 embers onto random unenchanted cards until global cap 2.
+  /// - [RoundModifierId.highPressureTable]: reduces all alive players' round limit by -3.
+  /// - [RoundModifierId.enchantmentCarnival]: grants 1 random basic enchantment
+  ///   (excluding ember) to an unenchanted card for each alive player.
+  static List<PlayerState> onRoundStartModifier({
+    required List<PlayerState> players,
+    required int startingPlayerIndex,
+    required RoundModifierId? modifier,
+    required BlessingRuntime rt,
+  }) {
+    if (modifier == null) return players;
+
+    final result = [...players];
+    final anchor = result[startingPlayerIndex.clamp(0, result.length - 1)];
+
+    switch (modifier) {
+      case RoundModifierId.emberAirdrop:
+        final upgradedNames = <String>[];
+        for (int i = 0; i < result.length; i++) {
+          var p = result[i];
+          if (!p.isAlive) continue;
+          final emberIds = EmberRules.playerEmberIds(p);
+          if (emberIds.isEmpty) continue;
+          bool upgradedAny = false;
+          for (final cardId in emberIds) {
+            PlayingCard? currentCard;
+            for (final c in p.permanentDeck) {
+              if (c.id == cardId) {
+                currentCard = c;
+                break;
+              }
+            }
+            currentCard ??= p.drawPile
+                .where((c) => c.id == cardId)
+                .cast<PlayingCard?>()
+                .firstOrNull;
+            final curTier = currentCard?.resolvedEmberTier ?? 1;
+            final nextTier = min(3, curTier + 1);
+            if (nextTier > curTier) {
+              p = EmberRules.applyEmberToCard(p, cardId, nextTier);
+              p = _appendLog(p, '异变·火种空投：已有火种升至 $nextTier 阶');
+              upgradedAny = true;
+            }
+          }
+          if (upgradedAny) {
+            upgradedNames.add(p.name);
+          }
+          result[i] = p;
+        }
+
+        final airdroppedNames = <String>[];
+        while (EmberRules.globalEmberCount(result) <
+            rt.config.maxGlobalEmbers) {
+          final eligibleIndices = <int>[];
+          for (int i = 0; i < result.length; i++) {
+            final p = result[i];
+            if (!p.isAlive) continue;
+            if (EmberRules.playerEmberCount(p) >= rt.config.maxPlayerEmbers) {
+              continue;
+            }
+            if (!p.permanentDeck.any((c) => c.enchantment == null)) continue;
+            eligibleIndices.add(i);
+          }
+          if (eligibleIndices.isEmpty) break;
+
+          final targetIdx =
+              eligibleIndices[rt.rng.nextInt(eligibleIndices.length)];
+          final target = result[targetIdx];
+          final cardId = _pickEmberAirdropCardId(
+            target,
+            rt.rng,
+            topWindow: rt.config.emberShuffleTopWindow,
+          );
+          if (cardId == null) break;
+
+          result[targetIdx] = _appendLog(
+            EmberRules.applyEmberToCard(target, cardId, 2),
+            '异变·火种空投：牌库空投 2 阶附术·火种',
+          );
+          airdroppedNames.add(target.name);
+        }
+
+        final effects = <TriggerEffectItem>[
+          if (upgradedNames.isNotEmpty)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '已有火种升阶（${upgradedNames.join('、')}）',
+            ),
+          if (airdroppedNames.isNotEmpty)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '空投 2 阶火种至 ${airdroppedNames.join('、')}',
+            ),
+          const TriggerEffectItem(
+            icon: TriggerEffectIcon.gold,
+            label: '本轮传/拆火种额外 +2 金块',
+          ),
+        ];
+        rt.emit(
+          TriggerEvent(
+            id: rt.nextEventId(),
+            seatIndex: anchor.seatIndex,
+            playerId: anchor.id,
+            playerName: anchor.name,
+            timing: TriggerTiming.roundStart,
+            sourceName: '火种空投',
+            sourceSubtitle: '牌局异变生效',
+            enchantment: CardEnchantment.ember,
+            modifierId: RoundModifierId.emberAirdrop,
+            effects: effects,
+          ),
+        );
+        return result;
+
+      case RoundModifierId.highPressureTable:
+        final multiDeltas = <TriggerSeatDelta>[];
+        for (int i = 0; i < result.length; i++) {
+          var p = result[i];
+          if (!p.isAlive) continue;
+          p = p.copyWith(roundLimitBonus: p.roundLimitBonus - 3);
+          p = _appendLog(p, '异变·高压牌桌：本轮点数上限 -3');
+          result[i] = p;
+          multiDeltas.add(
+            TriggerSeatDelta(
+              seatIndex: p.seatIndex,
+              playerId: p.id,
+              limitDelta: -3,
+              snapshot: _snapshot(p, rt),
+            ),
+          );
+        }
+        rt.emit(
+          TriggerEvent(
+            id: rt.nextEventId(),
+            seatIndex: anchor.seatIndex,
+            playerId: anchor.id,
+            playerName: anchor.name,
+            timing: TriggerTiming.roundStart,
+            sourceName: '高压牌桌',
+            sourceSubtitle: '牌局异变生效',
+            modifierId: RoundModifierId.highPressureTable,
+            effects: const [
+              TriggerEffectItem(
+                icon: TriggerEffectIcon.limitDown,
+                label: '全员本轮点数上限 -3',
+              ),
+              TriggerEffectItem(
+                icon: TriggerEffectIcon.gold,
+                label: '未爆且基础点数 ≥ 上限 -3 得 +4 金',
+              ),
+            ],
+            seatDeltas: multiDeltas,
+          ),
+        );
+        return result;
+
+      case RoundModifierId.enchantmentCarnival:
+        int grantedCount = 0;
+        for (int i = 0; i < result.length; i++) {
+          var p = result[i];
+          if (!p.isAlive) continue;
+          final permIds = p.permanentDeck.map((c) => c.id).toSet();
+          final drawCandidates = p.drawPile
+              .where(
+                (c) =>
+                    c.enchantment == null &&
+                    !c.isTemporary &&
+                    permIds.contains(c.id),
+              )
+              .toList(growable: false);
+          final pool = drawCandidates.isNotEmpty
+              ? drawCandidates
+              : p.permanentDeck
+                    .where((c) => c.enchantment == null)
+                    .toList(growable: false);
+          if (pool.isEmpty) continue;
+          final picked = pool[rt.rng.nextInt(pool.length)];
+          final ench = rt.randomEnchantment();
+          p = _mutateCardById(
+            p,
+            picked.id,
+            (c) => c.copyWith(enchantment: ench),
+            mutateHand: false,
+          );
+          p = _appendLog(
+            p,
+            '异变·附术狂欢：${picked.suit.symbol}${picked.displayLabel} 获得附术·${ench.label}',
+          );
+          result[i] = p;
+          grantedCount++;
+        }
+        rt.emit(
+          TriggerEvent(
+            id: rt.nextEventId(),
+            seatIndex: anchor.seatIndex,
+            playerId: anchor.id,
+            playerName: anchor.name,
+            timing: TriggerTiming.roundStart,
+            sourceName: '附术狂欢',
+            sourceSubtitle: '牌局异变生效',
+            modifierId: RoundModifierId.enchantmentCarnival,
+            effects: [
+              if (grantedCount > 0)
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.enchant,
+                  label: '为 $grantedCount 名玩家各赋予 1 张随机基础附术牌',
+                ),
+              const TriggerEffectItem(
+                icon: TriggerEffectIcon.extraUp,
+                label: '本轮每抽到并保留附术牌额外 +3',
+              ),
+            ],
+          ),
+        );
+        return result;
+
+      case RoundModifierId.blindBoxTable:
+      case RoundModifierId.goldTide:
+      case RoundModifierId.thinDeckSprint:
+      case RoundModifierId.onTheLine:
+      case RoundModifierId.spadeAssassin:
+      case RoundModifierId.nightMarket:
+        return result;
+    }
+  }
+
+  /// Picks an unenchanted card ID for 《火种空投》:
+  /// 1) Random unenchanted card within `drawPile[0..topWindow-1]`
+  /// 2) Random unenchanted card within `drawPile[topWindow..]`
+  /// 3) Random unenchanted card within `permanentDeck`
+  static String? _pickEmberAirdropCardId(
+    PlayerState target,
+    Random rng, {
+    required int topWindow,
+  }) {
+    final permIds = target.permanentDeck.map((c) => c.id).toSet();
+    final windowEnd = min(topWindow, target.drawPile.length);
+    final tier1 = <PlayingCard>[
+      for (int i = 0; i < windowEnd; i++)
+        if (target.drawPile[i].enchantment == null &&
+            !target.drawPile[i].isTemporary &&
+            permIds.contains(target.drawPile[i].id))
+          target.drawPile[i],
+    ];
+    if (tier1.isNotEmpty) {
+      return tier1[rng.nextInt(tier1.length)].id;
+    }
+
+    final tier2 = <PlayingCard>[
+      for (int i = windowEnd; i < target.drawPile.length; i++)
+        if (target.drawPile[i].enchantment == null &&
+            !target.drawPile[i].isTemporary &&
+            permIds.contains(target.drawPile[i].id))
+          target.drawPile[i],
+    ];
+    if (tier2.isNotEmpty) {
+      return tier2[rng.nextInt(tier2.length)].id;
+    }
+
+    final tier3 = target.permanentDeck
+        .where((c) => c.enchantment == null)
+        .toList(growable: false);
+    if (tier3.isNotEmpty) {
+      return tier3[rng.nextInt(tier3.length)].id;
+    }
+    return null;
+  }
+
+  static PlayerState _applyGoldTideIfEligible(
+    PlayerState p,
+    BlessingRuntime rt, {
+    required bool isActiveDraw,
+  }) {
+    if (rt.activeRoundModifier != RoundModifierId.goldTide || !isActiveDraw) {
+      return p;
+    }
+    final cap = rt.config.goldTideMaxGoldPerRound;
+    if (p.goldTideGoldThisRound >= cap) return p;
+
+    final prevGold = p.gold;
+    var cur = addGold(p, 1, reason: '异变·黄金潮汐');
+    final gained = cur.gold - prevGold;
+    cur = cur.copyWith(goldTideGoldThisRound: cur.goldTideGoldThisRound + 1);
+    _emitPlayerEvent(
+      rt: rt,
+      player: cur,
+      timing: TriggerTiming.drawEffect,
+      sourceName: '黄金潮汐',
+      sourceSubtitle: '牌局异变效果触发',
+      modifierId: RoundModifierId.goldTide,
+      effects: [
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.gold,
+          label: gained > 0
+              ? '巫术金块 +$gained（${cur.goldTideGoldThisRound}/$cap）'
+              : '孤注一掷生效：无法获得金块',
+        ),
+      ],
+      overrideBusted: false,
+    );
+    return cur;
+  }
+
+  static PlayerState _applyEnchantmentCarnivalKeepIfEligible(
+    PlayerState p,
+    BlessingRuntime rt, {
+    required CardEnchantment? rawEnchantment,
+  }) {
+    if (rt.activeRoundModifier != RoundModifierId.enchantmentCarnival ||
+        rawEnchantment == null) {
+      return p;
+    }
+    var cur = p.copyWith(roundExtraPoints: p.roundExtraPoints + 3);
+    cur = _appendLog(cur, '异变·附术狂欢：保留附术牌，本轮额外点数 +3');
+    _emitPlayerEvent(
+      rt: rt,
+      player: cur,
+      timing: TriggerTiming.drawEffect,
+      sourceName: '附术狂欢',
+      sourceSubtitle: '牌局异变效果触发',
+      modifierId: RoundModifierId.enchantmentCarnival,
+      effects: const [
+        TriggerEffectItem(
+          icon: TriggerEffectIcon.extraUp,
+          label: '保留附术牌：本轮额外点数 +3',
+        ),
+      ],
+      extraDelta: 3,
+      overrideBusted: false,
+    );
+    return cur;
+  }
+
   /// Emits the initial draw-flight preview event when a 回溯 card is drawn
   /// before the player decides whether to keep or discard it.
   static void emitRetrospectDrawPreview(
@@ -885,85 +1253,118 @@ class BlessingEffects {
     required int playerIndex,
     required PlayingCard drawnCard,
     required BlessingRuntime rt,
+    bool isActiveDraw = false,
+    RoundModifierId? activeRoundModifier,
   }) {
-    final all = [...players];
-    final p = all[playerIndex];
-
-    // 回溯：抽出后暂不落座计分/不触发裁军，先发未落座抽牌预览并依次触发所有抽牌祝福，
-    // 待全部动画播完后再由玩家确认保留落座或本轮丢弃。
-    if (drawnCard.enchantment == CardEnchantment.retrospect) {
-      final previousHand = p.hand;
-      final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
-      emitRetrospectDrawPreview(p, drawnCard, rt);
-
-      final blessingRes = _applyOnDrawBlessings(
-        players: all,
-        playerIndex: playerIndex,
-        drawnCard: drawnCard,
-        previousHand: previousHand,
-        previousLastCard: previousLastCard,
-        rt: rt,
-        cardInHand: false,
-      );
-      final afterBlessings = blessingRes.players;
-      final resolvedCard = blessingRes.card;
-      final interaction = PendingInteraction(
-        id: rt.nextInteractionId(),
-        kind: PendingInteractionKind.retrospectDiscard,
-        title: '附术·回溯',
-        subtitle:
-            '抽到了 ${resolvedCard.suit.symbol}${resolvedCard.displayLabel}，是否丢弃这张牌？',
-        cardCandidates: [resolvedCard],
-      );
-      afterBlessings[playerIndex] = afterBlessings[playerIndex].copyWith(
-        pendingInteractions: [
-          ...afterBlessings[playerIndex].pendingInteractions,
-          interaction,
-        ],
-      );
-      return (players: afterBlessings, card: resolvedCard, intercepted: true);
+    final prevMod = rt.activeRoundModifier;
+    if (activeRoundModifier != null) {
+      rt.activeRoundModifier = activeRoundModifier;
     }
+    try {
+      final all = [...players];
+      final p = all[playerIndex];
 
-    return (players: all, card: drawnCard, intercepted: false);
+      // 回溯：抽出后暂不落座计分/不触发裁军，先发未落座抽牌预览并依次触发所有抽牌祝福，
+      // 待全部动画播完后再由玩家确认保留落座或本轮丢弃。
+      if (drawnCard.enchantment == CardEnchantment.retrospect) {
+        final previousHand = p.hand;
+        final previousLastCard = previousHand.isEmpty
+            ? null
+            : previousHand.last;
+        emitRetrospectDrawPreview(p, drawnCard, rt);
+
+        final blessingRes = _applyOnDrawBlessings(
+          players: all,
+          playerIndex: playerIndex,
+          drawnCard: drawnCard,
+          previousHand: previousHand,
+          previousLastCard: previousLastCard,
+          rt: rt,
+          cardInHand: false,
+        );
+        final afterBlessings = blessingRes.players;
+        final resolvedCard = blessingRes.card;
+        // 《黄金潮汐》：回溯抽牌在揭示时结算 1 次（后续保留/丢弃不再重复计次）
+        afterBlessings[playerIndex] = _applyGoldTideIfEligible(
+          afterBlessings[playerIndex],
+          rt,
+          isActiveDraw: isActiveDraw,
+        );
+        final interaction = PendingInteraction(
+          id: rt.nextInteractionId(),
+          kind: PendingInteractionKind.retrospectDiscard,
+          title: '附术·回溯',
+          subtitle:
+              '抽到了 ${resolvedCard.suit.symbol}${resolvedCard.displayLabel}，是否丢弃这张牌？',
+          cardCandidates: [resolvedCard],
+        );
+        afterBlessings[playerIndex] = afterBlessings[playerIndex].copyWith(
+          pendingInteractions: [
+            ...afterBlessings[playerIndex].pendingInteractions,
+            interaction,
+          ],
+        );
+        return (players: afterBlessings, card: resolvedCard, intercepted: true);
+      }
+
+      return (players: all, card: drawnCard, intercepted: false);
+    } finally {
+      rt.activeRoundModifier = prevMod;
+    }
   }
 
   /// Seats a previously revealed 「附术·回溯」 card into [playerIndex]'s hand
   /// after the player chooses to keep it. On-draw blessings already ran during
-  /// [onCardRevealed], so only hand entry (scoring + 裁军), 「7的僭越」,
-  /// 3-tier bust hooks, and 15-card hand-limit auto-stand run here.
+  /// [onCardRevealed], so only hand entry (scoring + 裁军), 《附术狂欢》保留加分,
+  /// 「7的僭越」, 3-tier bust hooks, and 15-card hand-limit auto-stand run here.
   static List<PlayerState> completeRetrospectKeep({
     required List<PlayerState> players,
     required int playerIndex,
     required PlayingCard drawnCard,
     required BlessingRuntime rt,
+    RoundModifierId? activeRoundModifier,
   }) {
-    final all = [...players];
-    var p = all[playerIndex];
-    final previousHand = p.hand;
-    final preDrawPoints = ScoreCalculator.evaluate(
-      hand: previousHand,
-      pointLimit: p.pointLimit(rt.config.defaultPointLimit),
-      pointAdjustment: p.roundPointAdjustment,
-      sevenTransgressionCount: p.sevenTransgressionCount,
-    ).currentPoints;
-    p = _enterHandAndEmitDraw(p, drawnCard, rt, drawSourceSubtitle: '回溯保留落座');
-    p = _applySevenTransgressionIfEligible(
-      player: p,
-      drawnCard: drawnCard,
-      previousHand: previousHand,
-      preDrawPoints: preDrawPoints,
-      rt: rt,
-    );
-    p = _evaluateBustHooks(p, rt, triggerCard: drawnCard);
-    if (!p.busted &&
-        !p.stood &&
-        !p.hasBlessing(BlessingId.caiJun) &&
-        p.hand.length >= rt.config.defaultHandLimit) {
-      p = p.copyWith(stood: true);
-      p = _appendLog(p, '达到手牌上限，自动停牌');
+    final prevMod = rt.activeRoundModifier;
+    if (activeRoundModifier != null) {
+      rt.activeRoundModifier = activeRoundModifier;
     }
-    all[playerIndex] = p;
-    return all;
+    try {
+      final all = [...players];
+      var p = all[playerIndex];
+      final previousHand = p.hand;
+      final preDrawPoints = ScoreCalculator.evaluate(
+        hand: previousHand,
+        pointLimit: p.pointLimit(rt.config.defaultPointLimit),
+        pointAdjustment: p.roundPointAdjustment,
+        sevenTransgressionCount: p.sevenTransgressionCount,
+        spadeBonusPerCard: _spadeBonus(rt),
+      ).currentPoints;
+      p = _enterHandAndEmitDraw(p, drawnCard, rt, drawSourceSubtitle: '回溯保留落座');
+      p = _applyEnchantmentCarnivalKeepIfEligible(
+        p,
+        rt,
+        rawEnchantment: drawnCard.enchantment,
+      );
+      p = _applySevenTransgressionIfEligible(
+        player: p,
+        drawnCard: drawnCard,
+        previousHand: previousHand,
+        preDrawPoints: preDrawPoints,
+        rt: rt,
+      );
+      p = _evaluateBustHooks(p, rt, triggerCard: drawnCard);
+      if (!p.busted &&
+          !p.stood &&
+          !p.hasBlessing(BlessingId.caiJun) &&
+          p.hand.length >= rt.config.defaultHandLimit) {
+        p = p.copyWith(stood: true);
+        p = _appendLog(p, '达到手牌上限，自动停牌');
+      }
+      all[playerIndex] = p;
+      return all;
+    } finally {
+      rt.activeRoundModifier = prevMod;
+    }
   }
 
   /// Finalizes discarding a 「附术·回溯」 card: moves it to round discards,
@@ -975,22 +1376,31 @@ class BlessingEffects {
     required int playerIndex,
     required PlayingCard discardedCard,
     required BlessingRuntime rt,
+    RoundModifierId? activeRoundModifier,
   }) {
-    final all = [...players];
-    var p = all[playerIndex].copyWith(
-      discardedThisRound: [
-        ...all[playerIndex].discardedThisRound,
-        discardedCard,
-      ],
-      roundLogs: [
-        ...all[playerIndex].roundLogs,
-        '回溯：丢弃了 ${discardedCard.suit.symbol}${discardedCard.displayLabel}',
-      ],
-    );
-    emitRetrospectDiscard(p, discardedCard, rt);
-    p = _evaluateBustHooks(p, rt);
-    all[playerIndex] = p;
-    return all;
+    final prevMod = rt.activeRoundModifier;
+    if (activeRoundModifier != null) {
+      rt.activeRoundModifier = activeRoundModifier;
+    }
+    try {
+      final all = [...players];
+      var p = all[playerIndex].copyWith(
+        discardedThisRound: [
+          ...all[playerIndex].discardedThisRound,
+          discardedCard,
+        ],
+        roundLogs: [
+          ...all[playerIndex].roundLogs,
+          '回溯：丢弃了 ${discardedCard.suit.symbol}${discardedCard.displayLabel}',
+        ],
+      );
+      emitRetrospectDiscard(p, discardedCard, rt);
+      p = _evaluateBustHooks(p, rt);
+      all[playerIndex] = p;
+      return all;
+    } finally {
+      rt.activeRoundModifier = prevMod;
+    }
   }
 
   // =========================================================================
@@ -998,9 +1408,12 @@ class BlessingEffects {
   // Returns updated players list because 「忌惮」 raises ALL players' round limit.
   // Sub-stages:
   //   1. _enterHandAndEmitDraw: add card to hand, apply 裁军, emit cardDraw delta
-  //   2. _applyDrawEnchantments: one-shot draw enchantments (黄金 / 王国)
+  //   2. _applyDrawEnchantments: one-shot draw enchantments (黄金 / 王国 / 火种)
   //   3. _applyOnDrawBlessings: all on-draw blessings
+  //   3.2. Round modifier draw hooks (黄金潮汐 / 附术狂欢)
+  //   3.5. _applySevenTransgressionIfEligible: 7的僭越
   //   4. _evaluateBustHooks: 3-tier bust evaluation (数值修正 -> 强制防爆 -> 爆牌落锁)
+  //   4.5. EmberRules.resolveAfterBustCheck: post-bust ember reward/pass/defuse/explosion
   //   5. Hand-limit auto-stand (15 cards)
   // =========================================================================
   static List<PlayerState> onCardEnteredHand({
@@ -1008,64 +1421,98 @@ class BlessingEffects {
     required int playerIndex,
     required PlayingCard drawnCard,
     required BlessingRuntime rt,
+    bool isActiveDraw = false,
+    RoundModifierId? activeRoundModifier,
   }) {
-    final all = [...players];
-    var p = all[playerIndex];
-    final previousHand = p.hand;
-    final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
-    final preDrawPoints = ScoreCalculator.evaluate(
-      hand: previousHand,
-      pointLimit: p.pointLimit(rt.config.defaultPointLimit),
-      pointAdjustment: p.roundPointAdjustment,
-      sevenTransgressionCount: p.sevenTransgressionCount,
-    ).currentPoints;
-    final rawEnchantment = drawnCard.enchantment;
-
-    // Sub-stage 1: Enter hand, apply 裁军, emit cardDraw point delta
-    p = _enterHandAndEmitDraw(p, drawnCard, rt);
-
-    // Sub-stage 2: One-shot draw enchantments (黄金 / 王国)
-    final enchRes = _applyDrawEnchantments(p, drawnCard, rawEnchantment, rt);
-    p = enchRes.player;
-    final card = enchRes.card;
-
-    // Sub-stage 3: On-draw blessings (may modify all players via 忌惮)
-    all[playerIndex] = p;
-    final blessingRes = _applyOnDrawBlessings(
-      players: all,
-      playerIndex: playerIndex,
-      drawnCard: card,
-      previousHand: previousHand,
-      previousLastCard: previousLastCard,
-      rt: rt,
-    );
-    final afterBlessings = blessingRes.players;
-    final resolvedCard = blessingRes.card;
-    p = afterBlessings[playerIndex];
-
-    // Sub-stage 3.5: 「7的僭越」 draw-time transgression (post-换血, pre-bust)
-    p = _applySevenTransgressionIfEligible(
-      player: p,
-      drawnCard: resolvedCard,
-      previousHand: previousHand,
-      preDrawPoints: preDrawPoints,
-      rt: rt,
-    );
-
-    // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
-    p = _evaluateBustHooks(p, rt, triggerCard: resolvedCard);
-
-    // Sub-stage 5: Hand limit cap (if reached 15 cards & not 裁军, auto-stand)
-    if (!p.busted &&
-        !p.stood &&
-        !p.hasBlessing(BlessingId.caiJun) &&
-        p.hand.length >= rt.config.defaultHandLimit) {
-      p = p.copyWith(stood: true);
-      p = _appendLog(p, '达到手牌上限，自动停牌');
+    final prevMod = rt.activeRoundModifier;
+    if (activeRoundModifier != null) {
+      rt.activeRoundModifier = activeRoundModifier;
     }
+    try {
+      final all = [...players];
+      var p = all[playerIndex];
+      final previousHand = p.hand;
+      final previousLastCard = previousHand.isEmpty ? null : previousHand.last;
+      final preDrawPoints = ScoreCalculator.evaluate(
+        hand: previousHand,
+        pointLimit: p.pointLimit(rt.config.defaultPointLimit),
+        pointAdjustment: p.roundPointAdjustment,
+        sevenTransgressionCount: p.sevenTransgressionCount,
+        spadeBonusPerCard: _spadeBonus(rt),
+      ).currentPoints;
+      final rawEnchantment = drawnCard.enchantment;
+      final rawEmberTier = drawnCard.resolvedEmberTier;
 
-    afterBlessings[playerIndex] = p;
-    return afterBlessings;
+      // Sub-stage 1: Enter hand, apply 裁军, emit cardDraw point delta
+      p = _enterHandAndEmitDraw(p, drawnCard, rt);
+
+      // Sub-stage 2: One-shot draw enchantments (黄金 / 王国 / 火种)
+      final enchRes = _applyDrawEnchantments(p, drawnCard, rawEnchantment, rt);
+      p = enchRes.player;
+      final card = enchRes.card;
+
+      // Sub-stage 3: On-draw blessings (may modify all players via 忌惮)
+      all[playerIndex] = p;
+      final blessingRes = _applyOnDrawBlessings(
+        players: all,
+        playerIndex: playerIndex,
+        drawnCard: card,
+        previousHand: previousHand,
+        previousLastCard: previousLastCard,
+        rt: rt,
+      );
+      var afterBlessings = blessingRes.players;
+      final resolvedCard = blessingRes.card;
+      p = afterBlessings[playerIndex];
+
+      // Sub-stage 3.2: Round modifier draw hooks (黄金潮汐 / 附术狂欢)
+      p = _applyGoldTideIfEligible(p, rt, isActiveDraw: isActiveDraw);
+      p = _applyEnchantmentCarnivalKeepIfEligible(
+        p,
+        rt,
+        rawEnchantment: rawEnchantment,
+      );
+
+      // Sub-stage 3.5: 「7的僭越」 draw-time transgression (post-换血, pre-bust)
+      p = _applySevenTransgressionIfEligible(
+        player: p,
+        drawnCard: resolvedCard,
+        previousHand: previousHand,
+        preDrawPoints: preDrawPoints,
+        rt: rt,
+      );
+
+      // Sub-stage 4: 3-tier bust evaluation & irreversible bust lock
+      p = _evaluateBustHooks(p, rt, triggerCard: resolvedCard);
+      afterBlessings[playerIndex] = p;
+
+      // Sub-stage 4.5: 「附术·火种」 post-bust resolution (non-bust reward+pass/defuse vs bust explosion)
+      if (rawEnchantment == CardEnchantment.ember) {
+        afterBlessings = EmberRules.resolveAfterBustCheck(
+          players: afterBlessings,
+          carrierIndex: playerIndex,
+          emberTier: rawEmberTier,
+          rt: rt,
+          emberAirdropActive:
+              rt.activeRoundModifier == RoundModifierId.emberAirdrop,
+        );
+        p = afterBlessings[playerIndex];
+      }
+
+      // Sub-stage 5: Hand limit cap (if reached 15 cards & not 裁军, auto-stand)
+      if (!p.busted &&
+          !p.stood &&
+          !p.hasBlessing(BlessingId.caiJun) &&
+          p.hand.length >= rt.config.defaultHandLimit) {
+        p = p.copyWith(stood: true);
+        p = _appendLog(p, '达到手牌上限，自动停牌');
+      }
+
+      afterBlessings[playerIndex] = p;
+      return afterBlessings;
+    } finally {
+      rt.activeRoundModifier = prevMod;
+    }
   }
 
   /// Sub-stage 1 of [onCardEnteredHand]: adds [drawnCard] to hand, enforces 「裁军」,
@@ -1078,11 +1525,13 @@ class BlessingEffects {
   }) {
     var p = player;
     final prevLimit = p.pointLimit(rt.config.defaultPointLimit);
+    final spadeBonus = _spadeBonus(rt);
     final prevScore = ScoreCalculator.evaluate(
       hand: p.hand,
       pointLimit: prevLimit,
       pointAdjustment: p.roundPointAdjustment,
       sevenTransgressionCount: p.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     ).currentPoints;
 
     var nextHand = [...p.hand, drawnCard];
@@ -1099,6 +1548,7 @@ class BlessingEffects {
       pointLimit: prevLimit,
       pointAdjustment: p.roundPointAdjustment,
       sevenTransgressionCount: p.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     ).currentPoints;
     final rawDrawDelta = afterDrawScore - prevScore;
 
@@ -1208,6 +1658,33 @@ class BlessingEffects {
           ),
         ],
         limitDelta: 3,
+        overrideBusted: false,
+      );
+    } else if (rawEnchantment == CardEnchantment.ember) {
+      final tier = drawnCard.resolvedEmberTier;
+      p = p.copyWith(roundLimitBonus: p.roundLimitBonus - tier);
+      p = _appendLog(p, '附术·火种（$tier 阶）：本轮上限 -$tier');
+      card = card.copyWith(clearEnchantment: true);
+      p = _mutateCardById(
+        p,
+        card.id,
+        (c) => c.copyWith(clearEnchantment: true),
+      );
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '附术·火种',
+        sourceSubtitle: '$tier 阶附术引燃',
+        enchantment: CardEnchantment.ember,
+        subjectCardId: card.id,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitDown,
+            label: '$tier 阶火种消耗：本轮点数上限 -$tier',
+          ),
+        ],
+        limitDelta: -tier,
         overrideBusted: false,
       );
     }
@@ -1856,11 +2333,13 @@ class BlessingEffects {
   }) {
     var cur = p;
     int limit = cur.pointLimit(rt.config.defaultPointLimit);
+    final spadeBonus = _spadeBonus(rt);
     var score = ScoreCalculator.evaluate(
       hand: cur.hand,
       pointLimit: limit,
       pointAdjustment: cur.roundPointAdjustment,
       sevenTransgressionCount: cur.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonus,
     );
 
     if (!score.isBusted) return cur;
@@ -1882,6 +2361,7 @@ class BlessingEffects {
         pointLimit: limit,
         pointAdjustment: cur.roundPointAdjustment,
         sevenTransgressionCount: cur.sevenTransgressionCount,
+        spadeBonusPerCard: spadeBonus,
       );
       _emitPlayerEvent(
         rt: rt,
@@ -1921,6 +2401,7 @@ class BlessingEffects {
         pointLimit: limit,
         pointAdjustment: cur.roundPointAdjustment,
         sevenTransgressionCount: cur.sevenTransgressionCount,
+        spadeBonusPerCard: spadeBonus,
       );
       final effects = <TriggerEffectItem>[
         if (rt.config.isPointsFormat) ...[
@@ -2114,6 +2595,7 @@ class BlessingEffects {
     required int pointAdjustment,
     int extraLimitDelta = 0,
     int sevenTransgressionCount = 0,
+    int spadeBonusPerCard = 0,
     bool includeBustHooks = true,
     PlayingCard? triggerCard,
   }) {
@@ -2128,6 +2610,7 @@ class BlessingEffects {
       pointLimit: limit,
       pointAdjustment: pointAdjustment,
       sevenTransgressionCount: sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonusPerCard,
     );
 
     if (!score.isBusted) {
@@ -2157,6 +2640,7 @@ class BlessingEffects {
         pointLimit: limit,
         pointAdjustment: pointAdjustment,
         sevenTransgressionCount: sevenTransgressionCount,
+        spadeBonusPerCard: spadeBonusPerCard,
       );
       if (!score.isBusted) {
         return DrawPreviewResult(
@@ -2179,6 +2663,7 @@ class BlessingEffects {
         pointLimit: limit,
         pointAdjustment: pointAdjustment,
         sevenTransgressionCount: sevenTransgressionCount,
+        spadeBonusPerCard: spadeBonusPerCard,
       );
       if (!score.isBusted) {
         return DrawPreviewResult(
@@ -2248,6 +2733,7 @@ class BlessingEffects {
     required PlayerState player,
     required PlayingCard card,
     required int defaultPointLimit,
+    int spadeBonusPerCard = 0,
     bool includeBustHooks = true,
     bool cardAlreadyRevealed = false,
   }) {
@@ -2257,6 +2743,7 @@ class BlessingEffects {
       pointLimit: player.pointLimit(defaultPointLimit),
       pointAdjustment: player.roundPointAdjustment,
       sevenTransgressionCount: player.sevenTransgressionCount,
+      spadeBonusPerCard: spadeBonusPerCard,
     ).currentPoints;
     var simCard = card;
     int extraLimitDelta = 0;
@@ -2266,6 +2753,11 @@ class BlessingEffects {
       // 附术·王国：本轮上限 +3
       if (simCard.enchantment == CardEnchantment.kingdom) {
         extraLimitDelta += 3;
+      }
+
+      // 附术·火种：本轮上限 -1/-2/-3
+      if (simCard.isEmber) {
+        extraLimitDelta -= simCard.resolvedEmberTier;
       }
 
       // 换血：≥5 的数字牌点数 -1（早于夺城、7的僭越判定与最终点数计算）
@@ -2361,6 +2853,7 @@ class BlessingEffects {
       pointAdjustment: player.roundPointAdjustment + extraPointAdj,
       extraLimitDelta: extraLimitDelta,
       sevenTransgressionCount: nextTransgressionCount,
+      spadeBonusPerCard: spadeBonusPerCard,
       includeBustHooks: includeBustHooks,
       triggerCard: simCard,
     );
@@ -2402,59 +2895,73 @@ class BlessingEffects {
     int finalPoints,
     List<PlayingCard> settledHand,
   })
-  onSettlePlayer(PlayerState p, BlessingRuntime rt) {
-    final initialHand = List<PlayingCard>.unmodifiable(p.hand);
-    final limit = p.pointLimit(rt.config.defaultPointLimit);
-    final score = ScoreCalculator.evaluate(
-      hand: initialHand,
-      pointLimit: limit,
-      pointAdjustment: p.roundPointAdjustment,
-      sevenTransgressionCount: p.sevenTransgressionCount,
-    );
+  onSettlePlayer(
+    PlayerState p,
+    BlessingRuntime rt, {
+    RoundModifierId? activeRoundModifier,
+  }) {
+    final prevMod = rt.activeRoundModifier;
+    if (activeRoundModifier != null) {
+      rt.activeRoundModifier = activeRoundModifier;
+    }
+    try {
+      final initialHand = List<PlayingCard>.unmodifiable(p.hand);
+      final limit = p.pointLimit(rt.config.defaultPointLimit);
+      final score = ScoreCalculator.evaluate(
+        hand: initialHand,
+        pointLimit: limit,
+        pointAdjustment: p.roundPointAdjustment,
+        sevenTransgressionCount: p.sevenTransgressionCount,
+        spadeBonusPerCard: _spadeBonus(rt),
+      );
 
-    final initialBasePoints = p.busted ? 0 : score.currentPoints;
+      final initialBasePoints = p.busted ? 0 : score.currentPoints;
 
-    // Sub-stage 1: Hand-mutating settlement effects (e.g. 7的膨胀 non-7 deletion)
-    final handRes = _applySettlementHandMutations(
-      player: p,
-      initialHand: initialHand,
-      limit: limit,
-      basePoints: initialBasePoints,
-      rt: rt,
-    );
+      // Sub-stage 1: Hand-mutating settlement effects (e.g. 7的膨胀 non-7 deletion)
+      final handRes = _applySettlementHandMutations(
+        player: p,
+        initialHand: initialHand,
+        limit: limit,
+        basePoints: initialBasePoints,
+        rt: rt,
+      );
 
-    // Sub-stage 2: Round scoring (basePoints rewrites + extraPoints bonuses)
-    final scoringRes = _applySettlementScoring(
-      player: handRes.player,
-      settledHand: handRes.settledHand,
-      basePoints: handRes.basePoints,
-      rt: rt,
-    );
+      // Sub-stage 2: Round scoring (round modifiers + basePoints rewrites + extraPoints bonuses)
+      final scoringRes = _applySettlementScoring(
+        player: handRes.player,
+        settledHand: handRes.settledHand,
+        limit: limit,
+        basePoints: handRes.basePoints,
+        rt: rt,
+      );
 
-    // Sub-stage 3: Economy, permanent buffs & deck/card mutations
-    final cur = _applySettlementEconomyAndDeck(
-      player: scoringRes.player,
-      settledHand: handRes.settledHand,
-      basePoints: scoringRes.basePoints,
-      qiDePengZhangDeleted: handRes.qiDePengZhangDeleted,
-      rt: rt,
-    );
+      // Sub-stage 3: Economy, permanent buffs & deck/card mutations
+      final cur = _applySettlementEconomyAndDeck(
+        player: scoringRes.player,
+        settledHand: handRes.settledHand,
+        basePoints: scoringRes.basePoints,
+        qiDePengZhangDeleted: handRes.qiDePengZhangDeleted,
+        rt: rt,
+      );
 
-    final basePoints = scoringRes.basePoints;
-    final extraPoints = cur.busted ? 0 : cur.totalExtraPoints;
-    final finalPoints = cur.busted ? 0 : (basePoints + extraPoints);
-    final survivingIds = handRes.settledHand.map((c) => c.id).toSet();
-    final finalSettledHand = List<PlayingCard>.unmodifiable(
-      cur.hand.where((c) => survivingIds.contains(c.id)),
-    );
+      final basePoints = scoringRes.basePoints;
+      final extraPoints = cur.busted ? 0 : cur.totalExtraPoints;
+      final finalPoints = cur.busted ? 0 : (basePoints + extraPoints);
+      final survivingIds = handRes.settledHand.map((c) => c.id).toSet();
+      final finalSettledHand = List<PlayingCard>.unmodifiable(
+        cur.hand.where((c) => survivingIds.contains(c.id)),
+      );
 
-    return (
-      player: cur,
-      basePoints: basePoints,
-      extraPoints: extraPoints,
-      finalPoints: finalPoints,
-      settledHand: finalSettledHand,
-    );
+      return (
+        player: cur,
+        basePoints: basePoints,
+        extraPoints: extraPoints,
+        finalPoints: finalPoints,
+        settledHand: finalSettledHand,
+      );
+    } finally {
+      rt.activeRoundModifier = prevMod;
+    }
   }
 
   /// Sub-stage 1 of [onSettlePlayer]: effects that directly delete/alter cards
@@ -2504,6 +3011,7 @@ class BlessingEffects {
           pointLimit: limit,
           pointAdjustment: cur.roundPointAdjustment,
           sevenTransgressionCount: cur.sevenTransgressionCount,
+          spadeBonusPerCard: _spadeBonus(rt),
         );
         resolvedBase = max(0, nextScore.currentPoints);
         final delta = resolvedBase - prevBase;
@@ -2561,12 +3069,131 @@ class BlessingEffects {
   static ({PlayerState player, int basePoints}) _applySettlementScoring({
     required PlayerState player,
     required List<PlayingCard> settledHand,
+    required int limit,
     required int basePoints,
     required BlessingRuntime rt,
   }) {
     var cur = player;
     var resolvedBase = basePoints;
     final initialHand = settledHand;
+    final activeModifier = rt.activeRoundModifier;
+
+    // 1.0 Round modifier settlement hooks (evaluated on frozen original basePoints
+    // strictly BEFORE 三位魔王 and 7的解放 rewrite resolvedBase).
+    if (!cur.busted && activeModifier != null) {
+      switch (activeModifier) {
+        case RoundModifierId.onTheLine:
+          if (!cur.colossusOverstepTriggeredThisRound &&
+              resolvedBase == limit) {
+            cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 10);
+            final prevGold = cur.gold;
+            cur = addGold(cur, 4, reason: '异变·踩线狂欢：精准踩线额外 +10 点');
+            final gainedGold = cur.gold - prevGold;
+            _emitPlayerEvent(
+              rt: rt,
+              player: cur,
+              timing: TriggerTiming.settlement,
+              sourceName: '踩线狂欢',
+              sourceSubtitle: '牌局异变效果触发',
+              modifierId: RoundModifierId.onTheLine,
+              effects: [
+                const TriggerEffectItem(
+                  icon: TriggerEffectIcon.extraUp,
+                  label: '精准踩线：本轮额外点数 +10',
+                ),
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.gold,
+                  label: gainedGold > 0 ? '巫术金块 +$gainedGold' : '孤注一掷生效：无法获得金块',
+                ),
+              ],
+              extraDelta: 10,
+              overrideScore: resolvedBase,
+            );
+          }
+          break;
+        case RoundModifierId.highPressureTable:
+          if (resolvedBase >= limit - 3) {
+            final prevGold = cur.gold;
+            cur = addGold(cur, 4, reason: '异变·高压牌桌：高压达标');
+            final gainedGold = cur.gold - prevGold;
+            _emitPlayerEvent(
+              rt: rt,
+              player: cur,
+              timing: TriggerTiming.settlement,
+              sourceName: '高压牌桌',
+              sourceSubtitle: '牌局异变效果触发',
+              modifierId: RoundModifierId.highPressureTable,
+              effects: [
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.gold,
+                  label: gainedGold > 0
+                      ? '基础点数 ≥ ${limit - 3}：巫术金块 +$gainedGold'
+                      : '孤注一掷生效：无法获得金块',
+                ),
+              ],
+              overrideScore: resolvedBase,
+            );
+          }
+          break;
+        case RoundModifierId.thinDeckSprint:
+          if (initialHand.length <= 2) {
+            cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + 8);
+            cur = _appendLog(
+              cur,
+              '异变·薄牌竞速：手牌 ${initialHand.length} 张（≤2），本轮额外点数 +8',
+            );
+            _emitPlayerEvent(
+              rt: rt,
+              player: cur,
+              timing: TriggerTiming.settlement,
+              sourceName: '薄牌竞速',
+              sourceSubtitle: '牌局异变效果触发',
+              modifierId: RoundModifierId.thinDeckSprint,
+              effects: const [
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.extraUp,
+                  label: '冻结手牌 ≤ 2 张：本轮额外点数 +8',
+                ),
+              ],
+              extraDelta: 8,
+              overrideScore: resolvedBase,
+            );
+          }
+          break;
+        case RoundModifierId.spadeAssassin:
+          final spadeCount = initialHand
+              .where((c) => c.matchesSuit(CardSuit.spade))
+              .length;
+          if (spadeCount > 0) {
+            final bonus = spadeCount * 4;
+            cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+            cur = _appendLog(cur, '异变·黑桃刺客：$spadeCount 张黑桃牌，本轮额外点数 +$bonus');
+            _emitPlayerEvent(
+              rt: rt,
+              player: cur,
+              timing: TriggerTiming.settlement,
+              sourceName: '黑桃刺客',
+              sourceSubtitle: '牌局异变效果触发',
+              modifierId: RoundModifierId.spadeAssassin,
+              effects: [
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.extraUp,
+                  label: '$spadeCount 张黑桃手牌：本轮额外点数 +$bonus',
+                ),
+              ],
+              extraDelta: bonus,
+              overrideScore: resolvedBase,
+            );
+          }
+          break;
+        case RoundModifierId.emberAirdrop:
+        case RoundModifierId.blindBoxTable:
+        case RoundModifierId.goldTide:
+        case RoundModifierId.enchantmentCarnival:
+        case RoundModifierId.nightMarket:
+          break;
+      }
+    }
 
     // 1.1 三位魔王：手牌恰好 J、Q、K 各 1 张 -> 点数变为 66，恢复 2 萝卜点（仅未爆牌）
     if (!cur.busted &&

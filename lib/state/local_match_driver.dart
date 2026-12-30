@@ -5,6 +5,7 @@ import '../engine/game_actions.dart';
 import '../engine/game_engine.dart';
 import '../engine/models/game_state.dart';
 import '../engine/models/player_model.dart';
+import '../engine/projection/state_projector.dart';
 import 'animation_timings.dart';
 import 'match_driver.dart';
 import 'match_view_state.dart';
@@ -134,26 +135,34 @@ class LocalMatchDriver implements MatchSessionDriver {
     }
   }
 
+  /// Projects [raw] through [StateProjector] whenever 《盲盒牌桌》 is active so
+  /// single-player UI shares the exact same opponent redaction invariants as multiplayer,
+  /// while this driver retains the authoritative `_engine.state` for AI decisions.
+  GameState _viewState(GameState raw) => raw.isBlindBoxActive
+      ? StateProjector.projectForViewer(raw, localPlayerId)
+      : raw;
+
   /// Commits [engineState] to host state; if the transition emitted
   /// [TriggerEvent]s, queues them for sequential one-by-one playback and seeds
   /// the first snapshot immediately so final numbers don't flicker prematurely.
   void _commitEngineState(GameState engineState) {
-    final events = engineState.lastDispatchEvents;
+    final viewState = _viewState(engineState);
+    final events = viewState.lastDispatchEvents;
     if (events.isNotEmpty) {
       final baseline = MatchEventQueue.baselineSnapshotsFor(
-        nextState: engineState,
+        nextState: viewState,
         previousState: _host.currentState,
       );
       _eventQueue.enqueueAll(events, baselineSnapshots: baseline);
       _host.emitState(
         MatchEventQueue.seedPlaybackState(
-          engineState,
+          viewState,
           events.first,
           baselineSnapshots: baseline,
         ),
       );
     } else {
-      _host.emitState(MatchEventQueue.clearPlaybackState(engineState));
+      _host.emitState(MatchEventQueue.clearPlaybackState(viewState));
     }
   }
 
@@ -203,7 +212,7 @@ class LocalMatchDriver implements MatchSessionDriver {
         if (_eventQueue.isNotEmpty) {
           await _eventQueue.drain(
             isAlive: () => !_disposed,
-            baseStateProvider: () => _engine.state,
+            baseStateProvider: () => _viewState(_engine.state),
             speedResolver: (_, _) => _host.localAnimationSpeed,
             emitState: _host.emitState,
             onEventStart: (ev) => _host.playEventFeedback(
@@ -259,7 +268,8 @@ class LocalMatchDriver implements MatchSessionDriver {
             final nextSeat = s.revealDrawQueue.first;
             if (_host.currentState?.activePointerSeatIndex != nextSeat) {
               _host.emitState(
-                _engine.state.copyWith(activePointerSeatIndex: nextSeat),
+                _viewState(_engine.state)
+                    .copyWith(activePointerSeatIndex: nextSeat),
               );
             }
             // Beat 1: let the yellow needle rotate smoothly to the target seat
@@ -281,7 +291,8 @@ class LocalMatchDriver implements MatchSessionDriver {
             final nextSeat = s.settleQueue.first;
             if (_host.currentState?.activePointerSeatIndex != nextSeat) {
               _host.emitState(
-                _engine.state.copyWith(activePointerSeatIndex: nextSeat),
+                _viewState(_engine.state)
+                    .copyWith(activePointerSeatIndex: nextSeat),
               );
             }
             await _delay(MatchAnimationTimings.pointerTurnWaitDuration(speed));

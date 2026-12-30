@@ -76,9 +76,13 @@ class ShopGenerator {
     required Random rng,
     bool? preserveDiscountActive,
     int refreshesDone = 0,
+    int freeRefreshesRemaining = 0,
+    int? changePackPriceOverride,
     List<ShopSlot> lockedSlots = const [],
     Set<BlessingId> excludeOnRefresh = const {},
   }) {
+    final effectiveChangePackPrice =
+        changePackPriceOverride ?? config.changePackPrice;
     final discountActive =
         preserveDiscountActive ??
         (roundNumber <= config.guaranteedDiscountRounds ||
@@ -136,10 +140,22 @@ class ShopGenerator {
           lockedNormalCount++;
         }
       }
-      lockedByIndex[slot.slotIndex] = slot.copyWith(
-        locked: true,
-        purchased: false,
-      );
+      if (slot.kind == ShopItemKind.changePack &&
+          slot.basePrice != effectiveChangePackPrice) {
+        lockedByIndex[slot.slotIndex] = ShopSlot(
+          slotIndex: slot.slotIndex,
+          kind: slot.kind,
+          basePrice: effectiveChangePackPrice,
+          purchased: false,
+          locked: true,
+          changePackType: slot.changePackType,
+        );
+      } else {
+        lockedByIndex[slot.slotIndex] = slot.copyWith(
+          locked: true,
+          purchased: false,
+        );
+      }
     }
 
     final excludedIds = <BlessingId>{...ownedIds, ...lockedBlessingIds};
@@ -265,7 +281,7 @@ class ShopGenerator {
           ShopSlot(
             slotIndex: i,
             kind: ShopItemKind.changePack,
-            basePrice: config.changePackPrice,
+            basePrice: effectiveChangePackPrice,
             purchased: false,
             changePackType: change,
           ),
@@ -278,6 +294,8 @@ class ShopGenerator {
       blessingDiscountActive: discountActive,
       refreshesDone: refreshesDone,
       ready: false,
+      freeRefreshesRemaining: freeRefreshesRemaining,
+      changePackPriceOverride: changePackPriceOverride,
     );
   }
 
@@ -439,17 +457,25 @@ class ShopGenerator {
   }
 
   /// Generates 3 candidate cards for opening a [CardPackType].
+  ///
+  /// When [allowEmber] is `true` (Reverie mode below global & player caps),
+  /// [CardPackType.enchanted] includes [CardEnchantment.ember] (initial tier 1)
+  /// capped at [maxEmberCards] per pack.
   static List<PlayingCard> generatePackCandidates({
     required CardPackType packType,
     required int count,
     required Random rng,
     required String Function() nextId,
+    bool allowEmber = false,
+    int maxEmberCards = 1,
   }) {
     final result = <PlayingCard>[];
+    int emberGenerated = 0;
     for (int i = 0; i < count; i++) {
       CardSuit suit = CardSuit.values[rng.nextInt(CardSuit.values.length)];
       CardRank rank = CardRank.values[rng.nextInt(CardRank.values.length)];
       CardEnchantment? enchantment;
+      int? emberTier;
 
       switch (packType) {
         case CardPackType.small:
@@ -476,8 +502,14 @@ class ShopGenerator {
           suit = CardSuit.club;
           break;
         case CardPackType.enchanted:
-          enchantment = CardEnchantment
-              .values[rng.nextInt(CardEnchantment.values.length)];
+          final pool = (allowEmber && emberGenerated < maxEmberCards)
+              ? CardEnchantment.values
+              : CardEnchantment.basicValues;
+          enchantment = pool[rng.nextInt(pool.length)];
+          if (enchantment == CardEnchantment.ember) {
+            emberGenerated++;
+            emberTier = 1;
+          }
           break;
       }
 
@@ -487,6 +519,7 @@ class ShopGenerator {
           suit: suit,
           rank: rank,
           enchantment: enchantment,
+          emberTier: emberTier,
         ),
       );
     }
@@ -494,10 +527,18 @@ class ShopGenerator {
   }
 
   /// Builds options for a ChangePack once the target card is selected.
+  ///
+  /// - [ChangePackType.enchantment]: shows 4 basic enchantments in Classic mode;
+  ///   shows 5 (including [CardEnchantment.ember]) in Reverie mode, attaching
+  ///   [emberDisabledReason] when ember caps are reached.
+  /// - [ChangePackType.random]: includes [CardEnchantment.ember] in the pool
+  ///   only when [enableEmber] is `true` and [emberDisabledReason] is `null`.
   static List<ChangeOption> generateChangeOptions({
     required ChangePackType changePackType,
     required int randomChoiceCount,
     required Random rng,
+    bool enableEmber = false,
+    String? emberDisabledReason,
   }) {
     switch (changePackType) {
       case ChangePackType.suit:
@@ -511,16 +552,25 @@ class ShopGenerator {
             ),
         ];
       case ChangePackType.enchantment:
+        final enchantments = enableEmber
+            ? CardEnchantment.values
+            : CardEnchantment.basicValues;
         return [
-          for (final ench in CardEnchantment.values)
+          for (final ench in enchantments)
             ChangeOption(
               id: 'ench_${ench.name}',
               kind: ChangeEffectKind.toEnchantment,
               label: '赋予附术·${ench.label}',
               enchantment: ench,
+              disabledReason: ench == CardEnchantment.ember
+                  ? emberDisabledReason
+                  : null,
             ),
         ];
       case ChangePackType.random:
+        final enchantments = (enableEmber && emberDisabledReason == null)
+            ? CardEnchantment.values
+            : CardEnchantment.basicValues;
         final pool = <ChangeOption>[
           const ChangeOption(
             id: 'rand_to_7',
@@ -544,7 +594,7 @@ class ShopGenerator {
               label: '花色变为${suit.label}${suit.symbol}',
               suit: suit,
             ),
-          for (final ench in CardEnchantment.values)
+          for (final ench in enchantments)
             ChangeOption(
               id: 'rand_ench_${ench.name}',
               kind: ChangeEffectKind.toEnchantment,

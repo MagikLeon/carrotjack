@@ -1,15 +1,19 @@
 import 'dart:math';
 
 import 'catalog/blessing_catalog.dart';
+import 'catalog/round_modifier_catalog.dart';
 import 'config/game_balance_config.dart';
 import 'game_actions.dart';
 import 'models/blessing_model.dart';
 import 'models/card_model.dart';
 import 'models/game_state.dart';
 import 'models/player_model.dart';
+import 'models/round_modifier_model.dart';
 import 'models/shop_model.dart';
 import 'rules/blessing_effects.dart';
+import 'rules/ember_rules.dart';
 import 'rules/points_standings.dart';
+import 'rules/round_modifier_scheduler.dart';
 import 'rules/score_calculator.dart';
 import 'rules/shop_generator.dart';
 
@@ -64,6 +68,7 @@ class GameEngine {
       rng: _rng,
       nextCardId: _nextCardId,
       nextInteractionId: _nextInteractionId,
+      activeRoundModifier: initialState.activeRoundModifier,
     );
     _state = initialState;
   }
@@ -123,6 +128,11 @@ class GameEngine {
     }
 
     final initialStart = _rng.nextInt(config.playerCount);
+    final scheduledModifierRounds =
+        RoundModifierScheduler.schedulePointsModifierRounds(
+          config: config,
+          rng: _rng,
+        );
     final initial = GameState(
       config: config,
       aiDifficulty: aiDifficulty,
@@ -132,6 +142,7 @@ class GameEngine {
       activePointerSeatIndex: initialStart,
       phase: GamePhase.resolvingStep,
       players: players,
+      scheduledModifierRounds: scheduledModifierRounds,
       battleLog: [
         '对局开始：4 名玩家各从 52 张牌中分得 ${config.initialDeckSize} 张初始牌库，初始 ${config.initialGold} 巫术金块。',
       ],
@@ -147,6 +158,7 @@ class GameEngine {
   /// Dispatches any unified [GameAction] into the state machine.
   GameState dispatch(GameAction action) {
     _runtime.drainEvents();
+    _runtime.activeRoundModifier = _state.activeRoundModifier;
     switch (action) {
       case DrawCardAction():
         _handleStepDecision(action.playerId, StepDecision.draw);
@@ -197,6 +209,17 @@ class GameEngine {
         ? _state.startingPlayerIndex
         : _nextAliveSeat(_state.startingPlayerIndex);
 
+    final modRoll = RoundModifierScheduler.rollForRound(
+      config: config,
+      nextRound: nextRound,
+      scheduledModifierRounds: _state.scheduledModifierRounds,
+      usedRoundModifiers: _state.usedRoundModifiers,
+      normalRoundsSinceModifier: _state.normalRoundsSinceModifier,
+      rng: _rng,
+    );
+    final activeModifier = modRoll.activeModifier;
+    _runtime.activeRoundModifier = activeModifier;
+
     var nextPlayers = <PlayerState>[];
     for (final p in _state.players) {
       if (!p.isAlive) {
@@ -204,6 +227,7 @@ class GameEngine {
           p.copyWith(
             clearShopState: true,
             freeAllPackUsedThisShop: false,
+            goldTideGoldThisRound: 0,
             stepDecision: StepDecision.none,
             roundBonusCarrotPoints: 0,
           ),
@@ -230,6 +254,7 @@ class GameEngine {
           mingJieUsedThisRound: false,
           colossusOverstepTriggeredThisRound: false,
           freeAllPackUsedThisShop: false,
+          goldTideGoldThisRound: 0,
           sevenTransgressionCount: 0,
           roundBonusCarrotPoints: 0,
           clearShopState: true,
@@ -240,6 +265,26 @@ class GameEngine {
     }
 
     nextPlayers = BlessingEffects.onRoundStartAll(nextPlayers, _runtime);
+    nextPlayers = BlessingEffects.onRoundStartModifier(
+      players: nextPlayers,
+      startingPlayerIndex: nextStartIdx,
+      modifier: activeModifier,
+      rt: _runtime,
+    );
+
+    // Anti-bury shuffle: ensure any ember card in a deck > topWindow sits in indices 0..topWindow-1.
+    for (int i = 0; i < nextPlayers.length; i++) {
+      final p = nextPlayers[i];
+      if (!p.isAlive || p.drawPile.isEmpty) continue;
+      final adjusted = EmberRules.applyAntiBuryShuffle(
+        p.drawPile,
+        _rng,
+        topWindow: config.emberShuffleTopWindow,
+      );
+      if (!identical(adjusted, p.drawPile)) {
+        nextPlayers[i] = p.copyWith(drawPile: adjusted);
+      }
+    }
 
     // Players whose drawPile is empty at round start auto-stand immediately!
     final firstStepQueue = <int>[];
@@ -258,9 +303,12 @@ class GameEngine {
     }
 
     final starterName = nextPlayers[nextStartIdx].name;
+    final modifierSuffix = activeModifier != null
+        ? '｜异变：${RoundModifierCatalog.byId(activeModifier).name}'
+        : '';
     final roundStartHeader = config.isPointsFormat
-        ? '=== 第 $nextRound/${config.pointsMatchTotalRounds} 轮开始（起始标识：$starterName${config.isFinalDoubleRound(nextRound) ? '｜决胜轮积分×2' : ''}），自动进入首轮发牌 ==='
-        : '=== 第 $nextRound 轮开始（起始标识：$starterName），自动进入首轮发牌 ===';
+        ? '=== 第 $nextRound/${config.pointsMatchTotalRounds} 轮开始（起始标识：$starterName${config.isFinalDoubleRound(nextRound) ? '｜决胜轮积分×2' : ''}$modifierSuffix），自动进入首轮发牌 ==='
+        : '=== 第 $nextRound 轮开始（起始标识：$starterName$modifierSuffix），自动进入首轮发牌 ===';
     final roundStartLogs = <String>[
       roundStartHeader,
       for (final p in nextPlayers)
@@ -275,6 +323,10 @@ class GameEngine {
           : nextStartIdx,
       phase: GamePhase.resolvingStep,
       players: nextPlayers,
+      activeRoundModifier: activeModifier,
+      clearActiveRoundModifier: activeModifier == null,
+      usedRoundModifiers: modRoll.usedModifiers,
+      normalRoundsSinceModifier: modRoll.normalRoundsSinceModifier,
       revealDrawQueue: firstStepQueue,
       settleQueue: const [],
       settledScores: const {},
@@ -342,6 +394,9 @@ class GameEngine {
           pointLimit: limit,
           pointAdjustment: p.roundPointAdjustment,
           sevenTransgressionCount: p.sevenTransgressionCount,
+          spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+            _state.activeRoundModifier,
+          ),
         );
         players[idx] = p.copyWith(
           stood: true,
@@ -469,12 +524,15 @@ class GameEngine {
     String actionLabel = '抽牌',
   }) {
     // Stage 2: On-card-revealed hooks (drawn from drawPile, before entering hand/scoring, e.g. 附术·回溯)
+    final isActiveDraw = _state.stepNumber >= 2;
     final prevRevealLogCounts = [for (final pl in players) pl.roundLogs.length];
     final revealRes = BlessingEffects.onCardRevealed(
       players: players,
       playerIndex: idx,
       drawnCard: drawn,
       rt: _runtime,
+      isActiveDraw: isActiveDraw,
+      activeRoundModifier: _state.activeRoundModifier,
     );
     if (revealRes.intercepted) {
       for (int i = 0; i < revealRes.players.length; i++) {
@@ -500,6 +558,8 @@ class GameEngine {
       playerIndex: idx,
       drawnCard: revealRes.card,
       rt: _runtime,
+      isActiveDraw: isActiveDraw,
+      activeRoundModifier: _state.activeRoundModifier,
     );
     _recordCardEnteredLogs(
       afterPlayers: after,
@@ -571,6 +631,7 @@ class GameEngine {
         playerIndex: idx,
         discardedCard: card,
         rt: _runtime,
+        activeRoundModifier: _state.activeRoundModifier,
       );
       stepLogs.add(
         '[R${_state.roundNumber}·S${_state.stepNumber}] ${all[idx].name} 回溯丢弃 $card',
@@ -594,6 +655,7 @@ class GameEngine {
         playerIndex: idx,
         drawnCard: card,
         rt: _runtime,
+        activeRoundModifier: _state.activeRoundModifier,
       );
       _recordCardEnteredLogs(
         afterPlayers: all,
@@ -714,7 +776,11 @@ class GameEngine {
     }
 
     final prevLogCount = p.roundLogs.length;
-    final res = BlessingEffects.onSettlePlayer(p, _runtime);
+    final res = BlessingEffects.onSettlePlayer(
+      p,
+      _runtime,
+      activeRoundModifier: _state.activeRoundModifier,
+    );
     players[seatIdx] = res.player;
 
     final triggeredNotes = res.player.roundLogs.length > prevLogCount
@@ -769,7 +835,11 @@ class GameEngine {
       final idx = (_state.startingPlayerIndex + offset) % players.length;
       final p = players[idx];
       if (!p.isAlive || settledScores.containsKey(p.id)) continue;
-      final res = BlessingEffects.onSettlePlayer(p, _runtime);
+      final res = BlessingEffects.onSettlePlayer(
+        p,
+        _runtime,
+        activeRoundModifier: _state.activeRoundModifier,
+      );
       players[idx] = res.player;
       settledScores[p.id] = SettledScoreSnapshot(
         basePoints: res.basePoints,
@@ -1003,7 +1073,13 @@ class GameEngine {
 
     // Enter Witch Shop for all alive players!
     final players = [..._state.players];
-    final enterShopLogs = <String>['--- 进入第 ${_state.roundNumber} 轮巫术商店 ---'];
+    final isNightMarket =
+        _state.activeRoundModifier == RoundModifierId.nightMarket;
+    final enterShopLogs = <String>[
+      '--- 进入第 ${_state.roundNumber} 轮巫术商店 ---',
+      if (isNightMarket)
+        '--- 异变·狂欢夜市生效：前 ${config.nightMarketFreeRefreshes} 次刷新免费，变化包特价 ${config.nightMarketChangePackPrice} 金 ---',
+    ];
     for (int i = 0; i < players.length; i++) {
       if (!players[i].isAlive) continue;
       final prevLogCount = players[i].roundLogs.length;
@@ -1016,6 +1092,12 @@ class GameEngine {
         roundNumber: _state.roundNumber,
         config: config,
         rng: _rng,
+        freeRefreshesRemaining: isNightMarket
+            ? config.nightMarketFreeRefreshes
+            : 0,
+        changePackPriceOverride: isNightMarket
+            ? config.nightMarketChangePackPrice
+            : null,
         lockedSlots: p.lockedShopSlots,
       );
       final keptLocked = shop.slots
@@ -1110,12 +1192,17 @@ class GameEngine {
     final freeAllPackActive =
         p.hasBlessing(BlessingId.quanYuanZhengZhao) &&
         !p.freeAllPackUsedThisShop;
-    final price = slot.effectivePrice(
+    final basePrice = slot.effectivePrice(
       blessingDiscountActive: shop.blessingDiscountActive,
       normalDiscount: config.normalBlessingDiscountPrice,
       extraDiscount: config.extraBlessingDiscountPrice,
       freeCardPackActive: freeAllPackActive,
     );
+    final price =
+        slot.kind == ShopItemKind.changePack &&
+            shop.changePackPriceOverride != null
+        ? shop.changePackPriceOverride!
+        : basePrice;
     if (p.gold < price) return;
 
     final triggeredFreeAllPack =
@@ -1166,26 +1253,47 @@ class GameEngine {
         break;
       case ShopItemKind.cardPack:
         final packType = slot.cardPackType!;
+        final canGainEmber = EmberRules.canPlayerGainEmber(
+          player: p,
+          allPlayers: _state.players,
+          config: config,
+        );
         final candidates = ShopGenerator.generatePackCandidates(
           packType: packType,
           count: config.packChoiceCount,
           rng: _rng,
           nextId: _nextCardId,
+          allowEmber: canGainEmber,
+          maxEmberCards: 1,
         );
         if (triggeredFreeAllPack) {
           final hadKuoJun = p.hasBlessing(BlessingId.kuoJun);
-          for (final card in candidates) {
+          final workingPlayers = [..._state.players];
+          workingPlayers[idx] = p;
+          final addedCards = <PlayingCard>[];
+          for (final rawCard in candidates) {
+            var card = rawCard;
+            if (card.isEmber &&
+                !EmberRules.canPlayerGainEmber(
+                  player: p,
+                  allPlayers: workingPlayers,
+                  config: config,
+                )) {
+              card = card.copyWith(clearEnchantment: true);
+            }
             p = BlessingEffects.gainCard(p, card, _runtime);
+            workingPlayers[idx] = p;
+            addedCards.add(card);
           }
           final loot = ShopPackLoot(
             id: _nextLootId(p.seatIndex),
             packType: packType,
-            cards: List<PlayingCard>.unmodifiable(candidates),
+            cards: List<PlayingCard>.unmodifiable(addedCards),
             doubledByKuoJun: hadKuoJun,
           );
           p = p.copyWith(shopState: p.shopState!.copyWith(lastPackLoot: loot));
           shopLogs.add(
-            '[R${_state.roundNumber}·商店] ${p.name} 触发全员征召免费购买${packType.label}（0金，剩${p.gold}金），全部获得 ${candidates.length} 张牌：[${_formatCards(candidates)}]${hadKuoJun ? '（扩军翻倍）' : ''}',
+            '[R${_state.roundNumber}·商店] ${p.name} 触发全员征召免费购买${packType.label}（0金，剩${p.gold}金），全部获得 ${addedCards.length} 张牌：[${_formatCards(addedCards)}]${hadKuoJun ? '（扩军翻倍）' : ''}',
           );
         } else {
           shopLogs.add(
@@ -1215,6 +1323,12 @@ class GameEngine {
             changePackType: changeType,
             randomChoiceCount: config.randomChangeEffectChoices,
             rng: _rng,
+            enableEmber: config.isEmberEnabled,
+            emberDisabledReason: EmberRules.shopEmberDisabledReason(
+              player: p,
+              allPlayers: _state.players,
+              config: config,
+            ),
           );
           final interaction = PendingInteraction(
             id: _nextInteractionId(),
@@ -1284,9 +1398,15 @@ class GameEngine {
       return;
     }
 
-    final cost = config.refreshCostForCount(shop.refreshesDone);
+    final usedFreeRefresh = shop.freeRefreshesRemaining > 0;
+    final cost = usedFreeRefresh
+        ? 0
+        : config.refreshCostForCount(shop.refreshesDone);
     if (p.gold < cost) return;
 
+    final nextFreeRefreshes = usedFreeRefresh
+        ? shop.freeRefreshesRemaining - 1
+        : 0;
     p = p.copyWith(gold: p.gold - cost);
     final keptLocked = shop.slots
         .where((s) => s.locked && !s.purchased)
@@ -1306,6 +1426,8 @@ class GameEngine {
       rng: _rng,
       preserveDiscountActive: shop.blessingDiscountActive,
       refreshesDone: shop.refreshesDone + 1,
+      freeRefreshesRemaining: nextFreeRefreshes,
+      changePackPriceOverride: shop.changePackPriceOverride,
       lockedSlots: keptLocked,
       excludeOnRefresh: excludeOnRefresh,
     );
@@ -1396,10 +1518,20 @@ class GameEngine {
         (c) => c.id == chosenCardId,
       );
       if (chosen.isNotEmpty) {
-        p = BlessingEffects.gainCard(p, chosen.first, _runtime);
-        shopLogs.add(
-          '[R${_state.roundNumber}·商店] ${p.name} 卡包加入 ${chosen.first}',
-        );
+        var cardToGain = chosen.first;
+        if (cardToGain.isEmber &&
+            !EmberRules.canPlayerGainEmber(
+              player: p,
+              allPlayers: _state.players,
+              config: config,
+            )) {
+          cardToGain = cardToGain.copyWith(clearEnchantment: true);
+          shopLogs.add(
+            '[R${_state.roundNumber}·商店] ${p.name} 火种已达上限，${chosen.first} 的附术·火种自动熄灭',
+          );
+        }
+        p = BlessingEffects.gainCard(p, cardToGain, _runtime);
+        shopLogs.add('[R${_state.roundNumber}·商店] ${p.name} 卡包加入 $cardToGain');
       }
     } else {
       shopLogs.add('[R${_state.roundNumber}·商店] ${p.name} 跳过卡包选牌');
@@ -1445,10 +1577,63 @@ class GameEngine {
       return;
     }
 
-    final option = interaction.changeOptions.firstWhere(
+    final matchingOptions = interaction.changeOptions.where(
       (o) => o.id == optionId,
-      orElse: () => interaction.changeOptions.first,
     );
+    if (matchingOptions.isEmpty) return;
+    final option = matchingOptions.first;
+    if (option.isDisabled) return;
+
+    // Live authoritative cap guard for 「赋予附术·火种」 (defends against bypass or MP race).
+    if (option.kind == ChangeEffectKind.toEnchantment &&
+        option.enchantment == CardEnchantment.ember &&
+        !EmberRules.canPlayerGainEmber(
+          player: p,
+          allPlayers: _state.players,
+          config: config,
+        )) {
+      final reason =
+          EmberRules.shopEmberDisabledReason(
+            player: p,
+            allPlayers: _state.players,
+            config: config,
+          ) ??
+          '当前模式不可用';
+      final refreshedOptions = [
+        for (final o in interaction.changeOptions)
+          o.id == option.id
+              ? ChangeOption(
+                  id: o.id,
+                  kind: o.kind,
+                  label: o.label,
+                  suit: o.suit,
+                  enchantment: o.enchantment,
+                  disabledReason: reason,
+                )
+              : o,
+      ];
+      final updatedInteraction = PendingInteraction(
+        id: interaction.id,
+        kind: interaction.kind,
+        title: interaction.title,
+        subtitle: interaction.subtitle,
+        cardCandidates: interaction.cardCandidates,
+        blessingId: interaction.blessingId,
+        changePackType: interaction.changePackType,
+        targetCardId: interaction.targetCardId,
+        changeOptions: refreshedOptions,
+      );
+      final players = [..._state.players];
+      players[idx] = p.copyWith(
+        pendingInteractions: [
+          updatedInteraction,
+          ...p.pendingInteractions.sublist(1),
+        ],
+      );
+      _state = _state.copyWith(players: players);
+      return;
+    }
+
     PlayingCard? targetBefore;
     for (final c in p.permanentDeck) {
       if (c.id == targetCardId) {
@@ -1491,7 +1676,12 @@ class GameEngine {
         nextDeck = [
           for (final c in p.permanentDeck)
             c.id == targetCardId
-                ? c.copyWith(enchantment: option.enchantment)
+                ? c.copyWith(
+                    enchantment: option.enchantment,
+                    emberTier: option.enchantment == CardEnchantment.ember
+                        ? 1
+                        : null,
+                  )
                 : c,
         ];
         break;
@@ -1562,6 +1752,9 @@ class GameEngine {
       pointLimit: limit,
       pointAdjustment: p.roundPointAdjustment,
       sevenTransgressionCount: p.sevenTransgressionCount,
+      spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+        _state.activeRoundModifier,
+      ),
     );
     final statusSuffix = p.busted ? ' [爆牌]' : (p.stood ? ' [停牌]' : '');
     out.add(

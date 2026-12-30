@@ -9,9 +9,11 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
+import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 
 void main() {
@@ -4406,6 +4408,1356 @@ void main() {
       );
       expect(armyPick2, isA<ShopBuySlotAction>());
       expect((armyPick2 as ShopBuySlotAction).slotIndex, 1);
+    });
+  });
+
+  group('附术·火种 (CardEnchantment.ember) Rules & Combos', () {
+    BlessingRuntime makeReverieRt([int seed = 1]) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        rng: Random(seed),
+        nextCardId: () => 'ec_${++cId}',
+        nextInteractionId: () => 'ei_${++iId}',
+      );
+    }
+
+    test('Tier 1/2 non-bust consume (-1/-2 limit), reward, and escalate-pass to opponent; Tier 3 defuses & destroys', () {
+      final rt = makeReverieRt(11);
+      const emberT1 = PlayingCard(
+        id: 'e1',
+        suit: CardSuit.heart,
+        rank: CardRank.five,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const oppPlain = PlayingCard(
+        id: 'op1',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+      );
+      const oppGold = PlayingCard(
+        id: 'op_g',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.gold,
+      );
+
+      const carrier = PlayerState(
+        id: 'p0',
+        name: 'Carrier',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 1,
+        permanentDeck: [emberT1],
+        hand: [PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.ten)],
+        blessings: [],
+      );
+      const opp = PlayerState(
+        id: 'p1',
+        name: 'Opp',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [oppGold, oppPlain],
+        drawPile: [oppGold, oppPlain],
+        blessings: [],
+      );
+
+      // Tier 1 draw: 10 + 5 = 15 <= 20 (limit 21 - 1) -> +2 gold, pass Tier 2 to oppPlain
+      final afterT1 = BlessingEffects.onCardEnteredHand(
+        players: const [carrier, opp],
+        playerIndex: 0,
+        drawnCard: emberT1,
+        rt: rt,
+      );
+      final eventsT1 = rt.drainEvents();
+      final p0AfterT1 = afterT1[0];
+      final p1AfterT1 = afterT1[1];
+
+      expect(p0AfterT1.busted, isFalse);
+      expect(p0AfterT1.pointLimit(21), 20);
+      expect(p0AfterT1.gold, 3); // 1 + 2
+      expect(p0AfterT1.roundExtraPoints, 0);
+      expect(p0AfterT1.permanentDeck.first.enchantment, isNull);
+      expect(p0AfterT1.hand.last.enchantment, isNull);
+      expect(EmberRules.playerHasEmber(p0AfterT1), isFalse);
+
+      // Opp received Tier 2 ember on oppPlain (never overwriting oppGold)
+      expect(EmberRules.playerHasEmber(p1AfterT1), isTrue);
+      final passedDeckCard = p1AfterT1.permanentDeck.firstWhere(
+        (c) => c.id == 'op1',
+      );
+      final passedPileCard = p1AfterT1.drawPile.firstWhere(
+        (c) => c.id == 'op1',
+      );
+      expect(passedDeckCard.enchantment, CardEnchantment.ember);
+      expect(passedDeckCard.resolvedEmberTier, 2);
+      expect(passedPileCard.enchantment, CardEnchantment.ember);
+      expect(passedPileCard.resolvedEmberTier, 2);
+      expect(
+        p1AfterT1.permanentDeck.firstWhere((c) => c.id == 'op_g').enchantment,
+        CardEnchantment.gold,
+      );
+
+      // Events include consume flip with subjectCardId and post-bust pass event without subjectCardId
+      final consumeEv = eventsT1.firstWhere(
+        (e) =>
+            e.enchantment == CardEnchantment.ember && e.subjectCardId != null,
+      );
+      expect(consumeEv.subjectCardId, 'e1');
+      expect(consumeEv.seatDeltas.first.limitDelta, -1);
+      final passEv = eventsT1.lastWhere(
+        (e) =>
+            e.enchantment == CardEnchantment.ember && e.subjectCardId == null,
+      );
+      expect(passEv.sourceSubtitle, contains('2 阶'));
+
+      // Tier 2 draw by Opp: 6 <= 19 (21 - 2) -> +3 gold, +3 extra, pass Tier 3 back to p0
+      final afterT2 = BlessingEffects.onCardEnteredHand(
+        players: afterT1,
+        playerIndex: 1,
+        drawnCard: passedPileCard,
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(afterT2[1].busted, isFalse);
+      expect(afterT2[1].pointLimit(21), 19);
+      expect(afterT2[1].gold, 3);
+      expect(afterT2[1].roundExtraPoints, 3);
+      expect(EmberRules.playerHasEmber(afterT2[1]), isFalse);
+      expect(EmberRules.playerHasEmber(afterT2[0]), isTrue);
+      final tier3Card = afterT2[0].permanentDeck.firstWhere((c) => c.isEmber);
+      expect(tier3Card.resolvedEmberTier, 3);
+
+      // Tier 3 draw (extreme defuse) with 火种空投 bonus: +4 +2 = +6 gold, +8 extra, destroyed!
+      final p0ReadyT3 = afterT2[0].copyWith(
+        hand: const [],
+        roundLimitBonus: 0,
+        roundExtraPoints: 0,
+        gold: 0,
+        permanentDeck: [tier3Card],
+      );
+      final afterT3 = BlessingEffects.onCardEnteredHand(
+        players: [p0ReadyT3, afterT2[1]],
+        playerIndex: 0,
+        drawnCard: tier3Card,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.emberAirdrop,
+      );
+      rt.drainEvents();
+      expect(afterT3[0].busted, isFalse);
+      expect(afterT3[0].pointLimit(21), 18); // 21 - 3
+      expect(afterT3[0].gold, 6); // 4 base + 2 airdrop
+      expect(afterT3[0].roundExtraPoints, 8);
+      expect(EmberRules.globalEmberCount(afterT3), 0);
+    });
+
+    test('Bust-prevention saves (复生 / 命结 / 巨像越界) count as non-bust for ember reward & pass/defuse', () {
+      final rt = makeReverieRt(22);
+      const emberT2 = PlayingCard(
+        id: 'e2',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const oppCard = PlayingCard(
+        id: 'oc1',
+        suit: CardSuit.club,
+        rank: CardRank.three,
+      );
+
+      // 1. 复生 saves 10 + 10 = 20 against limit 19 (21 - 2) -> 复生 raises limit to 21 -> NOT busted!
+      const carrierFuSheng = PlayerState(
+        id: 'p0',
+        name: 'FuSheng',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 8,
+        gold: 0,
+        permanentDeck: [emberT2],
+        hand: [PlayingCard(id: 'h1', suit: CardSuit.spade, rank: CardRank.ten)],
+        blessings: [OwnedBlessing(id: BlessingId.fuSheng)],
+      );
+      const opp = PlayerState(
+        id: 'p1',
+        name: 'Opp',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [oppCard],
+        drawPile: [oppCard],
+        blessings: [],
+      );
+
+      final res1 = BlessingEffects.onCardEnteredHand(
+        players: const [carrierFuSheng, opp],
+        playerIndex: 0,
+        drawnCard: emberT2,
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(res1[0].busted, isFalse);
+      expect(res1[0].fuShengUsedThisRound, isTrue);
+      expect(res1[0].gold, 6); // 复生 +3 & Tier 2 ember +3
+      expect(res1[0].roundExtraPoints, 3);
+      expect(EmberRules.playerHasEmber(res1[1]), isTrue);
+      expect(
+        res1[1].permanentDeck.firstWhere((c) => c.isEmber).resolvedEmberTier,
+        3,
+      );
+
+      // 2. 巨像越界 saves heavy number card carrying Tier 3 ember -> forced stand + Tier 3 defuse
+      const heavyEmberT3 = PlayingCard(
+        id: 'e3',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.ember,
+        emberTier: 3,
+      );
+      const carrierColossus = PlayerState(
+        id: 'p0',
+        name: 'Colossus',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [heavyEmberT3],
+        hand: [
+          PlayingCard(id: 'h1', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'h2', suit: CardSuit.club, rank: CardRank.five),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.juXiangYueJie)],
+      );
+      final res2 = BlessingEffects.onCardEnteredHand(
+        players: const [carrierColossus, opp],
+        playerIndex: 0,
+        drawnCard: heavyEmberT3,
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(res2[0].busted, isFalse);
+      expect(res2[0].stood, isTrue);
+      expect(res2[0].colossusOverstepTriggeredThisRound, isTrue);
+      expect(res2[0].gold, 4);
+      expect(res2[0].roundExtraPoints, 8);
+      expect(EmberRules.globalEmberCount(res2), 0);
+    });
+
+    test('Bust explosion destroys ember with no carrier reward and grants +0/+1/+2 gold to alive opponents (respecting 孤注一掷)', () {
+      final rt = makeReverieRt(33);
+      PlayerState makeOpp(
+        String id,
+        int seat, {
+        bool eliminated = false,
+        bool guZhu = false,
+      }) => PlayerState(
+        id: id,
+        name: id,
+        seatIndex: seat,
+        seatType: SeatType.ai,
+        hp: eliminated ? 0 : 10,
+        eliminated: eliminated,
+        gold: 0,
+        permanentDeck: const [
+          PlayingCard(id: 'c', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        blessings: guZhu
+            ? const [OwnedBlessing(id: BlessingId.guZhuYiZhi)]
+            : const [],
+      );
+
+      for (final tier in [1, 2, 3]) {
+        final emberCard = PlayingCard(
+          id: 'boom_$tier',
+          suit: CardSuit.spade,
+          rank: CardRank.ten,
+          enchantment: CardEnchantment.ember,
+          emberTier: tier,
+        );
+        final carrier = PlayerState(
+          id: 'p0',
+          name: 'Carrier',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 2,
+          permanentDeck: [emberCard],
+          hand: const [
+            PlayingCard(id: 'h1', suit: CardSuit.heart, rank: CardRank.ten),
+            PlayingCard(id: 'h2', suit: CardSuit.club, rank: CardRank.five),
+          ],
+          blessings: const [],
+        );
+        final players = [
+          carrier,
+          makeOpp('alive_1', 1),
+          makeOpp('guzhu_2', 2, guZhu: true),
+          makeOpp('dead_3', 3, eliminated: true),
+        ];
+
+        final after = BlessingEffects.onCardEnteredHand(
+          players: players,
+          playerIndex: 0,
+          drawnCard: emberCard,
+          rt: rt,
+        );
+        rt.drainEvents();
+        final expectedOppGold = tier == 1 ? 0 : (tier == 2 ? 1 : 2);
+        expect(after[0].busted, isTrue);
+        expect(after[0].gold, 2); // no reward
+        expect(after[0].roundExtraPoints, 0);
+        expect(EmberRules.globalEmberCount(after), 0);
+        expect(after[1].gold, expectedOppGold);
+        expect(after[2].gold, 0); // 孤注一掷 blocks gold
+        expect(after[3].gold, 0); // eliminated player gets nothing
+      }
+    });
+
+    test('No eligible opponent safely extinguishes ember while carrier still keeps survival reward', () {
+      final rt = makeReverieRt(44);
+      const emberT2 = PlayingCard(
+        id: 'e2',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const carrier = PlayerState(
+        id: 'p0',
+        name: 'Carrier',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 1,
+        permanentDeck: [emberT2],
+        blessings: [],
+      );
+      // Opp 1 already holds an ember; Opp 2 has only enchanted cards; Opp 3 is eliminated.
+      const oppWithEmber = PlayerState(
+        id: 'p1',
+        name: 'HasEmber',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [
+          PlayingCard(
+            id: 'o1_e',
+            suit: CardSuit.spade,
+            rank: CardRank.two,
+            enchantment: CardEnchantment.ember,
+            emberTier: 1,
+          ),
+          PlayingCard(id: 'o1_p', suit: CardSuit.club, rank: CardRank.three),
+        ],
+        blessings: [],
+      );
+      const oppAllEnchanted = PlayerState(
+        id: 'p2',
+        name: 'AllEnch',
+        seatIndex: 2,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [
+          PlayingCard(
+            id: 'o2_g',
+            suit: CardSuit.diamond,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.gold,
+          ),
+        ],
+        blessings: [],
+      );
+      const oppDead = PlayerState(
+        id: 'p3',
+        name: 'Dead',
+        seatIndex: 3,
+        seatType: SeatType.ai,
+        hp: 0,
+        eliminated: true,
+        gold: 0,
+        permanentDeck: [
+          PlayingCard(id: 'o3_p', suit: CardSuit.heart, rank: CardRank.two),
+        ],
+        blessings: [],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: const [carrier, oppWithEmber, oppAllEnchanted, oppDead],
+        playerIndex: 0,
+        drawnCard: emberT2,
+        rt: rt,
+      );
+      final events = rt.drainEvents();
+
+      expect(after[0].busted, isFalse);
+      expect(after[0].gold, 4); // 1 + 3
+      expect(after[0].roundExtraPoints, 3);
+      expect(EmberRules.playerHasEmber(after[0]), isFalse);
+      expect(
+        EmberRules.globalEmberCount(after),
+        1,
+      ); // only oppWithEmber's original ember
+      expect(
+        events.any(
+          (e) => e.effects.any((it) => it.label.contains('无合适目标，火种安全熄灭')),
+        ),
+        isTrue,
+      );
+    });
+
+    test('3-tier fallback target card selection prioritizes drawPile[0..2] -> drawPile[3..] -> permanentDeck without mutating hand', () {
+      final rng = Random(55);
+      const c0 = PlayingCard(
+        id: 'c0',
+        suit: CardSuit.spade,
+        rank: CardRank.two,
+        enchantment: CardEnchantment.gold,
+      );
+      const c1 = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.heart,
+        rank: CardRank.three,
+      );
+      const c2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const c3 = PlayingCard(
+        id: 'c3',
+        suit: CardSuit.diamond,
+        rank: CardRank.five,
+      );
+      const cHand = PlayingCard(
+        id: 'cH',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+      );
+
+      // Tier 1: c1 is the only unenchanted card in drawPile[0..2]
+      const targetTier1 = PlayerState(
+        id: 't',
+        name: 'T',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [c0, c1, c2, c3, cHand],
+        drawPile: [c0, c1, c2, c3],
+        hand: [cHand],
+        blessings: [],
+      );
+      for (int i = 0; i < 20; i++) {
+        expect(EmberRules.pickPassTargetCardId(targetTier1, rng), 'c1');
+      }
+
+      // Tier 2: drawPile[0..2] all enchanted -> falls back to drawPile[3] (c3)
+      final targetTier2 = targetTier1.copyWith(
+        permanentDeck: [
+          c0,
+          c1.copyWith(enchantment: CardEnchantment.kingdom),
+          c2,
+          c3,
+          cHand,
+        ],
+        drawPile: [
+          c0,
+          c1.copyWith(enchantment: CardEnchantment.kingdom),
+          c2,
+          c3,
+        ],
+      );
+      for (int i = 0; i < 20; i++) {
+        expect(EmberRules.pickPassTargetCardId(targetTier2, rng), 'c3');
+      }
+
+      // Tier 3: drawPile has no unenchanted cards -> falls back to permanentDeck (cHand) without mutating hand
+      final targetTier3 = targetTier2.copyWith(
+        permanentDeck: [
+          c0,
+          c1.copyWith(enchantment: CardEnchantment.kingdom),
+          c2,
+          c3.copyWith(enchantment: CardEnchantment.multicolor),
+          cHand,
+        ],
+        drawPile: [
+          c0,
+          c1.copyWith(enchantment: CardEnchantment.kingdom),
+          c2,
+          c3.copyWith(enchantment: CardEnchantment.multicolor),
+        ],
+      );
+      expect(EmberRules.pickPassTargetCardId(targetTier3, rng), 'cH');
+      final applied = EmberRules.applyEmberToCard(targetTier3, 'cH', 2);
+      expect(
+        applied.permanentDeck.firstWhere((c) => c.id == 'cH').isEmber,
+        isTrue,
+      );
+      expect(
+        applied.permanentDeck.firstWhere((c) => c.id == 'cH').resolvedEmberTier,
+        2,
+      );
+      // Active tabletop hand must remain unmutated!
+      expect(applied.hand.first.enchantment, isNull);
+    });
+
+    test('扩军 strips ember on duplicated card, 玫瑰回应 strips ember on opponent copy, and 裁军 discard never triggers/consumes ember', () {
+      final rt = makeReverieRt(66);
+      const emberCard = PlayingCard(
+        id: 'e1',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+
+      // 1. 扩军 copy strips ember
+      const kuoJunPlayer = PlayerState(
+        id: 'p0',
+        name: 'KuoJun',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [],
+        blessings: [OwnedBlessing(id: BlessingId.kuoJun)],
+      );
+      final afterGain = BlessingEffects.gainCard(kuoJunPlayer, emberCard, rt);
+      expect(afterGain.permanentDeck.length, 2);
+      expect(afterGain.permanentDeck.where((c) => c.isEmber).length, 1);
+      expect(afterGain.permanentDeck.last.enchantment, isNull);
+      expect(afterGain.permanentDeck.last.emberTier, isNull);
+
+      // 2. 玫瑰回应 copy to opponents strips ember
+      const roseOwner = PlayerState(
+        id: 'p0',
+        name: 'Rose',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [emberCard],
+        drawPile: [emberCard],
+        blessings: [OwnedBlessing(id: BlessingId.meiGuiHuiYing)],
+      );
+      const opp = PlayerState(
+        id: 'p1',
+        name: 'Opp',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [
+          PlayingCard(id: 'o1', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        drawPile: [
+          PlayingCard(id: 'o1', suit: CardSuit.club, rank: CardRank.two),
+        ],
+        blessings: [],
+      );
+      final afterRose = BlessingEffects.onRoundStartAll([roseOwner, opp], rt);
+      rt.drainEvents();
+      expect(EmberRules.playerHasEmber(afterRose[0]), isTrue);
+      expect(EmberRules.playerHasEmber(afterRose[1]), isFalse);
+
+      // 3. 裁军 FIFO drop of an index-0 ember card does NOT consume or trigger ember
+      const caiJunPlayer = PlayerState(
+        id: 'p0',
+        name: 'CaiJun',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [emberCard],
+        hand: [
+          emberCard,
+          PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(id: 'h3', suit: CardSuit.club, rank: CardRank.five),
+        ],
+        blessings: [OwnedBlessing(id: BlessingId.caiJun)],
+      );
+      final afterCaiJun = BlessingEffects.onCardEnteredHand(
+        players: const [caiJunPlayer, opp],
+        playerIndex: 0,
+        drawnCard: const PlayingCard(
+          id: 'h4',
+          suit: CardSuit.diamond,
+          rank: CardRank.six,
+        ),
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(afterCaiJun[0].pointLimit(21), 21); // no -1 limit penalty
+      expect(afterCaiJun[0].gold, 0); // no ember reward
+      expect(afterCaiJun[0].permanentDeck.first.isEmber, isTrue);
+      expect(EmberRules.playerHasEmber(afterCaiJun[1]), isFalse);
+    });
+
+    test('Random enchantment blessings (randomEnchantment / 一即为三 / 众魂 / 7的膨胀 / 精英化 / 众王之礼 / 食腐者) never roll ember', () {
+      final rt = makeReverieRt(77);
+      for (int i = 0; i < 200; i++) {
+        expect(rt.randomEnchantment(), isNot(CardEnchantment.ember));
+      }
+
+      // Exercise 一即为三, 众魂, 7的膨胀, 众王之礼, 精英化, 食腐者 across repeated runs
+      for (int seed = 0; seed < 25; seed++) {
+        final runRt = makeReverieRt(100 + seed);
+        var p = PlayerState(
+          id: 'p0',
+          name: 'RandomTest',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [
+            for (int k = 0; k < 12; k++)
+              PlayingCard(
+                id: 'd_$k',
+                suit: CardSuit.spade,
+                rank: CardRank.seven,
+              ),
+          ],
+          blessings: const [],
+        );
+        p = BlessingEffects.onObtainBlessing(
+          p,
+          BlessingId.zhongWangZhiLi,
+          runRt,
+        );
+        p = BlessingEffects.onObtainBlessing(p, BlessingId.jingYingHua, runRt);
+        p = BlessingEffects.onObtainBlessing(p, BlessingId.shiFuZhe, runRt);
+        p = p.copyWith(
+          blessings: [
+            ...p.blessings,
+            const OwnedBlessing(id: BlessingId.yiJiWeiSan),
+            const OwnedBlessing(id: BlessingId.zhongHun),
+            const OwnedBlessing(id: BlessingId.qiDePengZhang),
+          ],
+          hand: const [
+            PlayingCard(id: 'd_0', suit: CardSuit.spade, rank: CardRank.seven),
+            PlayingCard(id: 'd_1', suit: CardSuit.spade, rank: CardRank.seven),
+            PlayingCard(id: 'd_2', suit: CardSuit.spade, rank: CardRank.seven),
+          ],
+        );
+        final drawn = BlessingEffects.onCardEnteredHand(
+          players: [p],
+          playerIndex: 0,
+          drawnCard: const PlayingCard(
+            id: 'd_3',
+            suit: CardSuit.spade,
+            rank: CardRank.seven,
+          ),
+          rt: runRt,
+        );
+        final settled = BlessingEffects.onSettlePlayer(drawn.first, runRt);
+        runRt.drainEvents();
+        expect(EmberRules.playerHasEmber(settled.player), isFalse);
+      }
+    });
+  });
+
+  group('9 Round Modifiers Engine Rules (T3)', () {
+    BlessingRuntime makeModRt(
+      RoundModifierId? modifier, {
+      int seed = 42,
+      CardPoolMode pool = CardPoolMode.reverie,
+    }) {
+      int cId = 0;
+      int iId = 0;
+      return BlessingRuntime(
+        config: GameBalanceConfig(
+          cardPoolMode: pool,
+          enableRoundModifiers: true,
+        ),
+        rng: Random(seed),
+        nextCardId: () => 'mc_${++cId}',
+        nextInteractionId: () => 'mi_${++iId}',
+        activeRoundModifier: modifier,
+      );
+    }
+
+    test('《火种空投》 upgrades existing embers (+1 tier capped at 3), fills global cap to 2 with tier-2 embers, and adds +2 gold on non-bust pass/defuse', () {
+      final rt = makeModRt(RoundModifierId.emberAirdrop, seed: 12);
+      const t1Ember = PlayingCard(
+        id: 'e1',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const p0Plain = PlayingCard(
+        id: 'p0_2',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      const p1Plain = PlayingCard(
+        id: 'p1_1',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+      );
+      const p2Plain = PlayingCard(
+        id: 'p2_1',
+        suit: CardSuit.diamond,
+        rank: CardRank.three,
+      );
+      final players = const [
+        PlayerState(
+          id: 'p0',
+          name: '甲',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [t1Ember, p0Plain],
+          drawPile: [t1Ember, p0Plain],
+          blessings: [],
+        ),
+        PlayerState(
+          id: 'p1',
+          name: '乙',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [p1Plain],
+          drawPile: [p1Plain],
+          blessings: [],
+        ),
+        PlayerState(
+          id: 'p2',
+          name: '丙',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [p2Plain],
+          drawPile: [p2Plain],
+          blessings: [],
+        ),
+      ];
+
+      final afterStart = BlessingEffects.onRoundStartModifier(
+        players: players,
+        startingPlayerIndex: 0,
+        modifier: RoundModifierId.emberAirdrop,
+        rt: rt,
+      );
+      final startEvents = rt.drainEvents();
+      expect(startEvents.single.modifierId, RoundModifierId.emberAirdrop);
+      // p0's tier-1 ember upgraded to tier-2 in both permanentDeck and drawPile
+      expect(afterStart[0].permanentDeck.first.resolvedEmberTier, 2);
+      expect(afterStart[0].drawPile.first.resolvedEmberTier, 2);
+      // Global ember count filled to 2; the newly airdropped ember is tier-2
+      expect(EmberRules.globalEmberCount(afterStart), 2);
+      final airdroppedSeat = afterStart
+          .skip(1)
+          .singleWhere(EmberRules.playerHasEmber);
+      expect(airdroppedSeat.permanentDeck.single.resolvedEmberTier, 2);
+      expect(airdroppedSeat.drawPile.single.resolvedEmberTier, 2);
+
+      // Drawing that tier-2 ember without busting under 《火种空投》 grants 3 + 2 = 5 gold & +3 extra
+      final afterDraw = BlessingEffects.onCardEnteredHand(
+        players: afterStart,
+        playerIndex: 0,
+        drawnCard: afterStart[0].drawPile.first,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.emberAirdrop,
+      );
+      rt.drainEvents();
+      expect(afterDraw[0].busted, isFalse);
+      expect(afterDraw[0].gold, 5);
+      expect(afterDraw[0].roundExtraPoints, 3);
+    });
+
+    test('《黄金潮汐》 ignores step 1 auto-deal, grants +1 gold per active draw up to 6, and counts retrospect once on reveal', () {
+      final rt = makeModRt(RoundModifierId.goldTide);
+      const plain = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.heart,
+        rank: CardRank.two,
+      );
+      const retro = PlayingCard(
+        id: 'c_retro',
+        suit: CardSuit.club,
+        rank: CardRank.three,
+        enchantment: CardEnchantment.retrospect,
+      );
+      var p = const PlayerState(
+        id: 'p0',
+        name: '甲',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [plain, retro],
+        blessings: [],
+      );
+
+      // Step 1 auto-deal (isActiveDraw: false) -> 0 gold
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: plain,
+        rt: rt,
+        isActiveDraw: false,
+      ).single;
+      rt.drainEvents();
+      expect(p.gold, 0);
+      expect(p.goldTideGoldThisRound, 0);
+
+      // Retrospect active draw -> +1 gold on reveal; keeping or discarding does NOT double-count
+      final rev = BlessingEffects.onCardRevealed(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: retro,
+        rt: rt,
+        isActiveDraw: true,
+      );
+      rt.drainEvents();
+      expect(rev.intercepted, isTrue);
+      expect(rev.players.single.gold, 1);
+      expect(rev.players.single.goldTideGoldThisRound, 1);
+
+      final kept = BlessingEffects.completeRetrospectKeep(
+        players: rev.players,
+        playerIndex: 0,
+        drawnCard: rev.card,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(kept.gold, 1);
+      expect(kept.goldTideGoldThisRound, 1);
+
+      final discarded = BlessingEffects.completeRetrospectDiscard(
+        players: rev.players,
+        playerIndex: 0,
+        discardedCard: rev.card,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(discarded.gold, 1);
+      expect(discarded.goldTideGoldThisRound, 1);
+
+      // 7 more active draws -> caps strictly at 6 total gold this round
+      var cur = discarded.copyWith(hand: const [], roundLimitBonus: 50);
+      for (int i = 0; i < 7; i++) {
+        cur = BlessingEffects.onCardEnteredHand(
+          players: [cur],
+          playerIndex: 0,
+          drawnCard: PlayingCard(
+            id: 'g_$i',
+            suit: CardSuit.diamond,
+            rank: CardRank.two,
+          ),
+          rt: rt,
+          isActiveDraw: true,
+        ).single;
+        rt.drainEvents();
+      }
+      expect(cur.gold, 6);
+      expect(cur.goldTideGoldThisRound, 6);
+    });
+
+    test('《薄牌竞速》 grants +8 extra points when non-bust settledHand <= 2 (including after 7的膨胀 deletion)', () {
+      final rt = makeModRt(RoundModifierId.thinDeckSprint);
+      const s7 = PlayingCard(
+        id: 's7',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+      );
+      const h7 = PlayingCard(
+        id: 'h7',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const c4 = PlayingCard(
+        id: 'c4',
+        suit: CardSuit.club,
+        rank: CardRank.four,
+      );
+
+      // 3 cards without 7的膨胀 -> no bonus
+      const p3 = PlayerState(
+        id: 'p0',
+        name: '甲',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [s7, h7, c4],
+        hand: [s7, h7, c4],
+        stood: true,
+        blessings: [],
+      );
+      final res3 = BlessingEffects.onSettlePlayer(p3, rt);
+      rt.drainEvents();
+      expect(res3.extraPoints, 0);
+      expect(res3.finalPoints, 18);
+
+      // 3 cards WITH 7的膨胀 -> deletes c4 leaving 2 sevens -> triggers +8!
+      final pExpand = p3.copyWith(
+        blessings: const [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+      );
+      final resExpand = BlessingEffects.onSettlePlayer(pExpand, rt);
+      final events = rt.drainEvents();
+      expect(resExpand.settledHand.length, 2);
+      expect(resExpand.basePoints, 14);
+      expect(resExpand.extraPoints, 8);
+      expect(resExpand.finalPoints, 22);
+      expect(
+        events.any((e) => e.modifierId == RoundModifierId.thinDeckSprint),
+        isTrue,
+      );
+
+      // Busted 2-card hand -> no bonus
+      final pBust = p3.copyWith(hand: const [s7, h7], busted: true);
+      final resBust = BlessingEffects.onSettlePlayer(pBust, rt);
+      rt.drainEvents();
+      expect(resBust.extraPoints, 0);
+      expect(resBust.finalPoints, 0);
+    });
+
+    test('《踩线狂欢》 checks frozen original basePoints == limit BEFORE 三位魔王 & 7的解放 and excludes 巨像越界', () {
+      final rt = makeModRt(RoundModifierId.onTheLine);
+      const s7 = PlayingCard(
+        id: 's7',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+      );
+      const h7 = PlayingCard(
+        id: 'h7',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const d7 = PlayingCard(
+        id: 'd7',
+        suit: CardSuit.diamond,
+        rank: CardRank.seven,
+      );
+
+      // 21/21 + 7的解放 -> 踩线狂欢 (+10 extra, +4 gold) BEFORE 7的解放 (21->42, +3 gold) -> 52 pts, 7 gold
+      const pSeven = PlayerState(
+        id: 'p0',
+        name: '甲',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [s7, h7, d7],
+        hand: [s7, h7, d7],
+        stood: true,
+        blessings: [OwnedBlessing(id: BlessingId.qiDeJieFang)],
+      );
+      final resSeven = BlessingEffects.onSettlePlayer(pSeven, rt);
+      final evSeven = rt.drainEvents();
+      expect(resSeven.basePoints, 42);
+      expect(resSeven.extraPoints, 10);
+      expect(resSeven.finalPoints, 52);
+      expect(resSeven.player.gold, 7);
+      expect(evSeven.first.modifierId, RoundModifierId.onTheLine);
+      expect(evSeven[1].blessingId, BlessingId.qiDeJieFang);
+
+      // 三位魔王 (J+Q+K = 30) with limit 30 -> triggers 踩线狂欢 BEFORE 三位魔王 sets 66!
+      const j = PlayingCard(id: 'j', suit: CardSuit.spade, rank: CardRank.jack);
+      const q = PlayingCard(
+        id: 'q',
+        suit: CardSuit.heart,
+        rank: CardRank.queen,
+      );
+      const k = PlayingCard(id: 'k', suit: CardSuit.club, rank: CardRank.king);
+      const pDemonAt30 = PlayerState(
+        id: 'p1',
+        name: '乙',
+        seatIndex: 1,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [j, q, k],
+        hand: [j, q, k],
+        roundLimitBonus: 9, // limit = 30
+        stood: true,
+        blessings: [OwnedBlessing(id: BlessingId.sanWeiMoWang)],
+      );
+      final resDemon30 = BlessingEffects.onSettlePlayer(pDemonAt30, rt);
+      rt.drainEvents();
+      expect(resDemon30.basePoints, 66);
+      expect(resDemon30.extraPoints, 10);
+      expect(resDemon30.finalPoints, 76);
+      expect(resDemon30.player.gold, 4);
+
+      // 三位魔王 with limit 66 (originalBase 30 != 66) -> must NOT falsely trigger 踩线狂欢!
+      final pDemonAt66 = pDemonAt30.copyWith(roundLimitBonus: 45);
+      final resDemon66 = BlessingEffects.onSettlePlayer(pDemonAt66, rt);
+      rt.drainEvents();
+      expect(resDemon66.basePoints, 66);
+      expect(resDemon66.extraPoints, 0);
+      expect(resDemon66.player.gold, 0);
+
+      // 巨像越界 flag prevents 踩线狂欢 even if limit later rose to match score
+      final pOverstep = pSeven.copyWith(
+        blessings: const [],
+        colossusOverstepTriggeredThisRound: true,
+      );
+      final resOverstep = BlessingEffects.onSettlePlayer(pOverstep, rt);
+      rt.drainEvents();
+      expect(resOverstep.extraPoints, 0);
+      expect(resOverstep.player.gold, 0);
+    });
+
+    test('《高压牌桌》 reduces all alive round limits by -3 at round start and awards +4 gold at settlement when originalBase >= limit - 3', () {
+      final rt = makeModRt(RoundModifierId.highPressureTable);
+      const c10 = PlayingCard(
+        id: 'c10',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+      const c5 = PlayingCard(
+        id: 'c5',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      const c4 = PlayingCard(
+        id: 'c4',
+        suit: CardSuit.diamond,
+        rank: CardRank.four,
+      );
+      final players = const [
+        PlayerState(
+          id: 'p0',
+          name: '甲',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [c10, c5],
+          blessings: [],
+        ),
+        PlayerState(
+          id: 'p1',
+          name: '乙',
+          seatIndex: 1,
+          seatType: SeatType.ai,
+          hp: 10,
+          gold: 0,
+          permanentDeck: [c10, c4],
+          blessings: [],
+        ),
+        PlayerState(
+          id: 'p2',
+          name: '死',
+          seatIndex: 2,
+          seatType: SeatType.ai,
+          hp: 0,
+          eliminated: true,
+          gold: 0,
+          permanentDeck: [],
+          blessings: [],
+        ),
+      ];
+
+      final started = BlessingEffects.onRoundStartModifier(
+        players: players,
+        startingPlayerIndex: 0,
+        modifier: RoundModifierId.highPressureTable,
+        rt: rt,
+      );
+      final startEv = rt.drainEvents().single;
+      expect(startEv.modifierId, RoundModifierId.highPressureTable);
+      expect(startEv.seatDeltas.length, 2);
+      expect(started[0].pointLimit(21), 18);
+      expect(started[1].pointLimit(21), 18);
+      expect(started[2].roundLimitBonus, 0);
+
+      // 15 >= 18 - 3 -> +4 gold
+      final resPass = BlessingEffects.onSettlePlayer(
+        started[0].copyWith(hand: const [c10, c5], stood: true),
+        rt,
+      );
+      rt.drainEvents();
+      expect(resPass.player.gold, 4);
+
+      // 14 < 18 - 3 -> 0 gold
+      final resMiss = BlessingEffects.onSettlePlayer(
+        started[1].copyWith(hand: const [c10, c4], stood: true),
+        rt,
+      );
+      rt.drainEvents();
+      expect(resMiss.player.gold, 0);
+
+      // Busted -> 0 gold
+      final resBust = BlessingEffects.onSettlePlayer(
+        started[0].copyWith(hand: const [c10, c5], busted: true, stood: true),
+        rt,
+      );
+      rt.drainEvents();
+      expect(resBust.player.gold, 0);
+    });
+
+    test('《黑桃刺客》 adds +2 per spade/multicolor before Ace downgrade without polluting effectiveValue, integrates preview/AI/bustProb, and settles +4 extra per spade', () {
+      final rt = makeModRt(RoundModifierId.spadeAssassin);
+      const spadeA = PlayingCard(
+        id: 'sa',
+        suit: CardSuit.spade,
+        rank: CardRank.ace,
+      );
+      const spade8 = PlayingCard(
+        id: 's8',
+        suit: CardSuit.spade,
+        rank: CardRank.eight,
+      );
+      const multi7 = PlayingCard(
+        id: 'm7',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+        enchantment: CardEnchantment.multicolor,
+      );
+      const spade7 = PlayingCard(
+        id: 's7',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+      );
+      const heart9 = PlayingCard(
+        id: 'h9',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+
+      // ♠A + ♠8: 11+8+4=23 > 21 -> Ace downgrades to 1 -> 1+8+4=13 (safe!)
+      final aceScore = ScoreCalculator.evaluate(
+        hand: const [spadeA, spade8],
+        pointLimit: 21,
+        spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+          RoundModifierId.spadeAssassin,
+        ),
+      );
+      expect(aceScore.currentPoints, 13);
+      expect(aceScore.acesAsEleven, 0);
+      expect(aceScore.isBusted, isFalse);
+
+      // Multicolor counts as spade: ♥7[多彩] + ♠7 = 7+7+4 = 18
+      // Drawing ♠7 with 夺城 must NOT trigger 夺城 (effectiveValue stays 7, not 9!)
+      const pDuoCheng = PlayerState(
+        id: 'p0',
+        name: '甲',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [multi7, spade7],
+        hand: [multi7],
+        blessings: [OwnedBlessing(id: BlessingId.duoCheng)],
+      );
+      final afterDraw = BlessingEffects.onCardEnteredHand(
+        players: const [pDuoCheng],
+        playerIndex: 0,
+        drawnCard: spade7,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(afterDraw.roundLimitBonus, 0); // 夺城 did NOT trigger on ♠7!
+      expect(afterDraw.busted, isFalse);
+
+      // Raw bust probability & previewDrawOutcome account for +2 spade bonus:
+      // Hand is ♥7[多彩] + ♠7 (18 pts); drawing ♠8 adds 8+2=10 -> 28 bust; drawing ♥2 adds 2 -> 20 safe
+      final prob = ScoreCalculator.calculateRawBustProbability(
+        hand: afterDraw.hand,
+        drawPile: const [
+          spade8,
+          PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.two),
+        ],
+        pointLimit: 21,
+        spadeBonusPerCard: 2,
+      );
+      expect(prob.bustCount, 1);
+      expect(prob.percent, 50);
+
+      final previewSpade = BlessingEffects.previewDrawOutcome(
+        player: afterDraw,
+        card: const PlayingCard(
+          id: 's3',
+          suit: CardSuit.spade,
+          rank: CardRank.three,
+        ),
+        defaultPointLimit: 21,
+        spadeBonusPerCard: 2,
+      );
+      // 18 + 3 + 2 = 23 > 21 -> busted!
+      expect(previewSpade.points, 23);
+      expect(previewSpade.isBusted, isTrue);
+
+      // AI stands when hand is 19 under 《黑桃刺客》 and only remaining card is ♠2 (19+2+2=23 bust!)
+      final aiState = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.hard,
+        roundNumber: 2,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        activeRoundModifier: RoundModifierId.spadeAssassin,
+        players: [
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI',
+            seatIndex: 0,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: const [
+              heart9,
+              spade8,
+              PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.two),
+            ],
+            hand: const [heart9, spade8], // 9 + 8 + 2 = 19
+            drawPile: const [
+              PlayingCard(id: 's2', suit: CardSuit.spade, rank: CardRank.two),
+            ],
+            blessings: const [],
+          ),
+        ],
+      );
+      expect(
+        AiStrategy.decideStepAction(
+          state: aiState,
+          ai: aiState.players.first,
+          rng: Random(1),
+        ),
+        isA<StandAction>(),
+      );
+
+      // Settlement: 2 spade-matching cards (multi7 + spade7) -> +8 extra points, base 18 -> final 26
+      final settled = BlessingEffects.onSettlePlayer(afterDraw, rt);
+      final settleEvents = rt.drainEvents();
+      expect(settled.basePoints, 18);
+      expect(settled.extraPoints, 8);
+      expect(settled.finalPoints, 26);
+      expect(settleEvents.single.modifierId, RoundModifierId.spadeAssassin);
+    });
+
+    test('《附术狂欢》 grants 1 basic enchantment (never ember) at round start and awards +3 extra on kept enchanted cards (including consumed one-shots & retrospect keep, excluding discard)', () {
+      final rt = makeModRt(RoundModifierId.enchantmentCarnival, seed: 19);
+      const c1 = PlayingCard(
+        id: 'c1',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+      );
+      const c2 = PlayingCard(
+        id: 'c2',
+        suit: CardSuit.spade,
+        rank: CardRank.five,
+      );
+      const p0 = PlayerState(
+        id: 'p0',
+        name: '甲',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [c1, c2],
+        drawPile: [c1, c2],
+        blessings: [],
+      );
+
+      // Round start: grants 1 basic enchantment (never ember) synced in permanentDeck & drawPile
+      for (int seed = 0; seed < 30; seed++) {
+        final runRt = makeModRt(
+          RoundModifierId.enchantmentCarnival,
+          seed: seed,
+        );
+        final started = BlessingEffects.onRoundStartModifier(
+          players: const [p0],
+          startingPlayerIndex: 0,
+          modifier: RoundModifierId.enchantmentCarnival,
+          rt: runRt,
+        );
+        runRt.drainEvents();
+        final enchantedDeck = started[0].permanentDeck
+            .where((c) => c.enchantment != null)
+            .toList();
+        expect(enchantedDeck.length, 1);
+        expect(enchantedDeck.single.enchantment, isNot(CardEnchantment.ember));
+        expect(
+          started[0].drawPile
+              .firstWhere((c) => c.id == enchantedDeck.single.id)
+              .enchantment,
+          enchantedDeck.single.enchantment,
+        );
+      }
+
+      // Drawing one-shot gold card -> consumed to null, yet 《附术狂欢》 checks rawEnchantment BEFORE consume -> +3 extra!
+      const goldCard = PlayingCard(
+        id: 'g1',
+        suit: CardSuit.diamond,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.gold,
+      );
+      final afterGold = BlessingEffects.onCardEnteredHand(
+        players: [
+          p0.copyWith(permanentDeck: const [goldCard]),
+        ],
+        playerIndex: 0,
+        drawnCard: goldCard,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(afterGold.hand.single.enchantment, isNull);
+      expect(afterGold.roundExtraPoints, 3);
+
+      // Drawing plain card -> +0 extra
+      final afterPlain = BlessingEffects.onCardEnteredHand(
+        players: [afterGold],
+        playerIndex: 0,
+        drawnCard: c1,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(afterPlain.roundExtraPoints, 3);
+
+      // Retrospect keep -> +3 extra; retrospect discard -> +0 extra
+      const retroCard = PlayingCard(
+        id: 'r1',
+        suit: CardSuit.club,
+        rank: CardRank.three,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final rev = BlessingEffects.onCardRevealed(
+        players: [afterPlain],
+        playerIndex: 0,
+        drawnCard: retroCard,
+        rt: rt,
+      );
+      rt.drainEvents();
+      expect(rev.players.single.roundExtraPoints, 3);
+
+      final discarded = BlessingEffects.completeRetrospectDiscard(
+        players: rev.players,
+        playerIndex: 0,
+        discardedCard: rev.card,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(discarded.roundExtraPoints, 3);
+
+      final kept = BlessingEffects.completeRetrospectKeep(
+        players: rev.players,
+        playerIndex: 0,
+        drawnCard: rev.card,
+        rt: rt,
+      ).single;
+      rt.drainEvents();
+      expect(kept.roundExtraPoints, 6);
     });
   });
 }

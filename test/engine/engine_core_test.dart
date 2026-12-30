@@ -10,10 +10,13 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
+import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/engine/rules/match_log_exporter.dart';
 import 'package:carrotjack/engine/rules/points_standings.dart';
+import 'package:carrotjack/engine/rules/round_modifier_scheduler.dart';
 import 'package:carrotjack/engine/rules/score_calculator.dart';
 import 'package:carrotjack/engine/rules/shop_generator.dart';
 import 'package:carrotjack/engine/serialization/engine_json.dart';
@@ -4908,6 +4911,994 @@ void main() {
         classicAfter.playerById('human').currentInteraction?.kind,
         PendingInteractionKind.choosePackCard,
       );
+    });
+  });
+
+  group('附术·火种 Shop Caps, Anti-Bury Shuffle & AI', () {
+    test('EmberRules deduplicates card IDs across deck/hand/drawPile/discard and ignores eliminated players', () {
+      const emberA = PlayingCard(
+        id: 'eA',
+        suit: CardSuit.heart,
+        rank: CardRank.five,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const emberDead = PlayingCard(
+        id: 'eDead',
+        suit: CardSuit.spade,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const pAlive = PlayerState(
+        id: 'p0',
+        name: 'Alive',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [emberA],
+        drawPile: [emberA],
+        discardedThisRound: [emberA],
+        blessings: [],
+      );
+      const pEliminated = PlayerState(
+        id: 'p1',
+        name: 'Dead',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 0,
+        eliminated: true,
+        gold: 0,
+        permanentDeck: [emberDead],
+        blessings: [],
+      );
+
+      expect(EmberRules.playerEmberCount(pAlive), 1);
+      expect(EmberRules.playerHasEmber(pAlive), isTrue);
+      expect(EmberRules.globalEmberCount(const [pAlive, pEliminated]), 1);
+      // Top-card ember back disguise: visibleTopDrawEnchantment returns null
+      expect(pAlive.visibleTopDrawEnchantment, isNull);
+    });
+
+    test('Anti-bury shuffle places ember within top 6 when drawPile.length > 6 and leaves <= 6 untouched', () {
+      final deck10 = <PlayingCard>[
+        for (int i = 0; i < 9; i++)
+          PlayingCard(id: 'p_$i', suit: CardSuit.club, rank: CardRank.two),
+        const PlayingCard(
+          id: 'ember_last',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.ember,
+          emberTier: 1,
+        ),
+      ];
+
+      final seenIndices = <int>{};
+      for (int seed = 0; seed < 120; seed++) {
+        final rng = Random(seed);
+        final shuffled = [...deck10]..shuffle(rng);
+        final adjusted = EmberRules.applyAntiBuryShuffle(shuffled, rng);
+        final emberIdx = adjusted.indexWhere((c) => c.isEmber);
+        expect(emberIdx, inInclusiveRange(0, 5));
+        seenIndices.add(emberIdx);
+      }
+      // Should spread across the top 6 window, not pin to index 0
+      expect(seenIndices.length, greaterThanOrEqualTo(4));
+
+      // Length <= 6: unchanged
+      final deck6 = deck10.sublist(4);
+      expect(deck6.length, 6);
+      final untouched = EmberRules.applyAntiBuryShuffle(deck6, Random(1));
+      expect(identical(untouched, deck6), isTrue);
+
+      // End-to-end GameEngine._startNextRound enforces top-6 placement
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      final shopState = GameState(
+        config: reverieConfig,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 1,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 0,
+            permanentDeck: deck10,
+            blessings: const [],
+            shopState: const ShopState(
+              slots: [],
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: false,
+            ),
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 0,
+            permanentDeck: [
+              PlayingCard(id: 'a1', suit: CardSuit.spade, rank: CardRank.two),
+            ],
+            blessings: [],
+            shopState: ShopState(
+              slots: [],
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: true,
+            ),
+          ),
+        ],
+      );
+      for (int seed = 1; seed <= 30; seed++) {
+        final engine = GameEngine.fromState(shopState, seed: seed);
+        final next = engine.dispatch(const ShopReadyAction(playerId: 'human'));
+        expect(next.roundNumber, 2);
+        final idx = next
+            .playerById('human')
+            .drawPile
+            .indexWhere((c) => c.isEmber);
+        expect(idx, inInclusiveRange(0, 5));
+      }
+    });
+
+    test('Shop ember whitelist, classic exclusion, per-player/global cap disabling, live guard, and paid defuse', () {
+      final rng = Random(42);
+      int seq = 0;
+
+      // 1. Classic mode never rolls ember in packs or change options
+      for (int i = 0; i < 60; i++) {
+        final cards = ShopGenerator.generatePackCandidates(
+          packType: CardPackType.enchanted,
+          count: 3,
+          rng: rng,
+          nextId: () => 'cl_${++seq}',
+          allowEmber: false,
+        );
+        expect(cards.any((c) => c.isEmber), isFalse);
+      }
+      final classicEnchOpts = ShopGenerator.generateChangeOptions(
+        changePackType: ChangePackType.enchantment,
+        randomChoiceCount: 4,
+        rng: rng,
+        enableEmber: false,
+      );
+      expect(classicEnchOpts.length, 4);
+      expect(
+        classicEnchOpts.any((o) => o.enchantment == CardEnchantment.ember),
+        isFalse,
+      );
+
+      // 2. Reverie mode: enchanted pack caps ember at <= 1 per pack (initial tier 1)
+      bool sawEmberInPack = false;
+      for (int i = 0; i < 60; i++) {
+        final cards = ShopGenerator.generatePackCandidates(
+          packType: CardPackType.enchanted,
+          count: 10,
+          rng: rng,
+          nextId: () => 'rv_${++seq}',
+          allowEmber: true,
+          maxEmberCards: 1,
+        );
+        final embers = cards.where((c) => c.isEmber).toList();
+        expect(embers.length, lessThanOrEqualTo(1));
+        if (embers.isNotEmpty) {
+          sawEmberInPack = true;
+          expect(embers.first.resolvedEmberTier, 1);
+        }
+      }
+      expect(sawEmberInPack, isTrue);
+
+      // 3. Reverie random change pool includes ember when under cap, omits when capped
+      bool sawEmberInRandom = false;
+      for (int i = 0; i < 80; i++) {
+        final opts = ShopGenerator.generateChangeOptions(
+          changePackType: ChangePackType.random,
+          randomChoiceCount: 4,
+          rng: rng,
+          enableEmber: true,
+          emberDisabledReason: null,
+        );
+        if (opts.any((o) => o.enchantment == CardEnchantment.ember)) {
+          sawEmberInRandom = true;
+          break;
+        }
+      }
+      expect(sawEmberInRandom, isTrue);
+
+      for (int i = 0; i < 60; i++) {
+        final opts = ShopGenerator.generateChangeOptions(
+          changePackType: ChangePackType.random,
+          randomChoiceCount: 4,
+          rng: rng,
+          enableEmber: true,
+          emberDisabledReason: '全桌已满 2 颗',
+        );
+        expect(
+          opts.any((o) => o.enchantment == CardEnchantment.ember),
+          isFalse,
+        );
+      }
+
+      // 4. GameEngine: 附术变化 shows disabled reason when player holds 1 ember or global holds 2,
+      // rejects bypass, and allows paid defuse via overwriting or deleting the ember card.
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      const hEmber = PlayingCard(
+        id: 'h_e',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const hPlain = PlayingCard(
+        id: 'h_p',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      const a1Ember = PlayingCard(
+        id: 'a1_e',
+        suit: CardSuit.spade,
+        rank: CardRank.three,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+      const a2Ember = PlayingCard(
+        id: 'a2_e',
+        suit: CardSuit.diamond,
+        rank: CardRank.six,
+        enchantment: CardEnchantment.ember,
+        emberTier: 1,
+      );
+
+      const shopSlotChange = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.changePack,
+        basePrice: 2,
+        purchased: false,
+        changePackType: ChangePackType.enchantment,
+      );
+
+      // 4a. Personal cap reached (human holds hEmber)
+      final personalCapState = GameState(
+        config: reverieConfig,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 10,
+            permanentDeck: [hEmber, hPlain],
+            blessings: [],
+            shopState: ShopState(
+              slots: [shopSlotChange],
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: false,
+            ),
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [a1Ember],
+            blessings: [],
+          ),
+        ],
+      );
+      final engPersonal = GameEngine.fromState(personalCapState, seed: 9);
+      var s = engPersonal.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      final inter = s.playerById('human').currentInteraction!;
+      expect(inter.changeOptions.length, 5);
+      final emberOpt = inter.changeOptions.firstWhere(
+        (o) => o.enchantment == CardEnchantment.ember,
+      );
+      expect(emberOpt.disabledReason, '已持有火种');
+
+      // Attempting to bypass disabled option is ignored (interaction remains open)
+      s = engPersonal.dispatch(
+        ResolveChangeAction(
+          playerId: 'human',
+          targetCardId: 'h_p',
+          optionId: emberOpt.id,
+        ),
+      );
+      expect(s.playerById('human').hasPendingInteraction, isTrue);
+      expect(EmberRules.playerEmberCount(s.playerById('human')), 1);
+
+      // Paid defuse: overwrite h_e with 黄金 -> frees personal & global slot immediately!
+      s = engPersonal.dispatch(
+        const ResolveChangeAction(
+          playerId: 'human',
+          targetCardId: 'h_e',
+          optionId: 'ench_gold',
+        ),
+      );
+      expect(s.playerById('human').hasPendingInteraction, isFalse);
+      expect(EmberRules.playerEmberCount(s.playerById('human')), 0);
+      expect(EmberRules.globalEmberCount(s.players), 1);
+      final defusedCard = s
+          .playerById('human')
+          .permanentDeck
+          .firstWhere((c) => c.id == 'h_e');
+      expect(defusedCard.enchantment, CardEnchantment.gold);
+      expect(defusedCard.emberTier, isNull);
+
+      // 4b. Global cap reached (ai_1 + ai_2 hold 2 embers; human holds 0)
+      final globalCapState = personalCapState.copyWith(
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 10,
+            permanentDeck: [hPlain],
+            blessings: [],
+            shopState: ShopState(
+              slots: [shopSlotChange],
+              blessingDiscountActive: false,
+              refreshesDone: 0,
+              ready: false,
+            ),
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [a1Ember],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: 'AI2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [a2Ember],
+            blessings: [],
+          ),
+        ],
+      );
+      final engGlobal = GameEngine.fromState(globalCapState, seed: 10);
+      var gs = engGlobal.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+      );
+      final gEmberOpt = gs
+          .playerById('human')
+          .currentInteraction!
+          .changeOptions
+          .firstWhere((o) => o.enchantment == CardEnchantment.ember);
+      expect(gEmberOpt.disabledReason, '全桌已满 2 颗');
+
+      // 4c. Live race guard: human has enabled ember option, but global fills to 2 before submit
+      final raceState = globalCapState.copyWith(
+        players: [
+          globalCapState.players[0].copyWith(
+            pendingInteractions: const [
+              PendingInteraction(
+                id: 'race_i',
+                kind: PendingInteractionKind.chooseChangeCardAndEffect,
+                title: '附术变化',
+                subtitle: '',
+                cardCandidates: [hPlain],
+                changePackType: ChangePackType.enchantment,
+                changeOptions: [
+                  ChangeOption(
+                    id: 'ench_ember',
+                    kind: ChangeEffectKind.toEnchantment,
+                    label: '赋予附术·火种',
+                    enchantment: CardEnchantment.ember,
+                  ),
+                  ChangeOption(
+                    id: 'ench_gold',
+                    kind: ChangeEffectKind.toEnchantment,
+                    label: '赋予附术·黄金',
+                    enchantment: CardEnchantment.gold,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          globalCapState.players[1],
+          globalCapState.players[2],
+        ],
+      );
+      final engRace = GameEngine.fromState(raceState, seed: 11);
+      final afterRace = engRace.dispatch(
+        const ResolveChangeAction(
+          playerId: 'human',
+          targetCardId: 'h_p',
+          optionId: 'ench_ember',
+        ),
+      );
+      expect(afterRace.playerById('human').hasPendingInteraction, isTrue);
+      expect(EmberRules.globalEmberCount(afterRace.players), 2);
+      expect(
+        afterRace
+            .playerById('human')
+            .currentInteraction!
+            .changeOptions
+            .first
+            .disabledReason,
+        '全桌已满 2 颗',
+      );
+
+      // 4d. Delete card defuse frees slot immediately
+      final deleteDefuseState = personalCapState.copyWith(
+        players: [
+          personalCapState.players[0].copyWith(
+            pendingInteractions: const [
+              PendingInteraction(
+                id: 'del_i',
+                kind: PendingInteractionKind.chooseChangeCardAndEffect,
+                title: '随机变化',
+                subtitle: '',
+                cardCandidates: [hEmber, hPlain],
+                changePackType: ChangePackType.random,
+                changeOptions: [
+                  ChangeOption(
+                    id: 'rand_delete',
+                    kind: ChangeEffectKind.deleteCard,
+                    label: '删除该卡牌',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          personalCapState.players[1],
+        ],
+      );
+      final engDel = GameEngine.fromState(deleteDefuseState, seed: 12);
+      final afterDel = engDel.dispatch(
+        const ResolveChangeAction(
+          playerId: 'human',
+          targetCardId: 'h_e',
+          optionId: 'rand_delete',
+        ),
+      );
+      expect(EmberRules.playerHasEmber(afterDel.playerById('human')), isFalse);
+      expect(EmberRules.globalEmberCount(afterDel.players), 1);
+    });
+
+    test('全员征召 + 附术牌包 + 扩军 respects ember player/global cap and AI handles disabled ember & pack selection cleanly', () {
+      const reverieConfig = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+      );
+      const hPlain = PlayingCard(
+        id: 'hp1',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+      );
+      const enchantedSlot = ShopSlot(
+        slotIndex: 0,
+        kind: ShopItemKind.cardPack,
+        basePrice: 1,
+        purchased: false,
+        cardPackType: CardPackType.enchanted,
+      );
+
+      for (int seed = 1; seed <= 30; seed++) {
+        final state = GameState(
+          config: reverieConfig,
+          aiDifficulty: AiDifficulty.hard,
+          roundNumber: 2,
+          stepNumber: 1,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.shop,
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [hPlain],
+              blessings: [
+                OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
+                OwnedBlessing(id: BlessingId.kuoJun),
+              ],
+              shopState: ShopState(
+                slots: [enchantedSlot],
+                blessingDiscountActive: false,
+                refreshesDone: 0,
+                ready: false,
+              ),
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: 'AI1',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: [
+                PlayingCard(
+                  id: 'a1_e',
+                  suit: CardSuit.spade,
+                  rank: CardRank.two,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 1,
+                ),
+              ],
+              blessings: [],
+            ),
+          ],
+        );
+        final eng = GameEngine.fromState(state, seed: seed);
+        final after = eng.dispatch(
+          const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
+        );
+        expect(
+          EmberRules.playerEmberCount(after.playerById('human')),
+          lessThanOrEqualTo(1),
+        );
+        expect(
+          EmberRules.globalEmberCount(after.players),
+          lessThanOrEqualTo(2),
+        );
+      }
+
+      // AI skips disabled ember option and avoids blindly picking ember over basic enchantments
+      const aiWithDisabledEmber = PlayerState(
+        id: 'ai_1',
+        name: 'AI1',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 5,
+        permanentDeck: [
+          PlayingCard(
+            id: 'c_ember',
+            suit: CardSuit.heart,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          PlayingCard(id: 'c_plain', suit: CardSuit.club, rank: CardRank.six),
+        ],
+        blessings: [],
+        pendingInteractions: [
+          PendingInteraction(
+            id: 'ai_chg',
+            kind: PendingInteractionKind.chooseChangeCardAndEffect,
+            title: '附术变化',
+            subtitle: '',
+            cardCandidates: [
+              PlayingCard(
+                id: 'c_ember',
+                suit: CardSuit.heart,
+                rank: CardRank.five,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+              PlayingCard(
+                id: 'c_plain',
+                suit: CardSuit.club,
+                rank: CardRank.six,
+              ),
+            ],
+            changePackType: ChangePackType.enchantment,
+            changeOptions: [
+              ChangeOption(
+                id: 'ench_ember',
+                kind: ChangeEffectKind.toEnchantment,
+                label: '赋予附术·火种',
+                enchantment: CardEnchantment.ember,
+                disabledReason: '已持有火种',
+              ),
+              ChangeOption(
+                id: 'ench_gold',
+                kind: ChangeEffectKind.toEnchantment,
+                label: '赋予附术·黄金',
+                enchantment: CardEnchantment.gold,
+              ),
+            ],
+          ),
+        ],
+      );
+      final aiChangeState = GameState(
+        config: reverieConfig,
+        aiDifficulty: AiDifficulty.hard,
+        roundNumber: 2,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.shop,
+        players: const [aiWithDisabledEmber],
+      );
+      final aiAct = AiStrategy.resolvePendingInteraction(
+        state: aiChangeState,
+        ai: aiWithDisabledEmber,
+        rng: Random(7),
+      );
+      expect(aiAct, isA<ResolveChangeAction>());
+      final changeAct = aiAct as ResolveChangeAction;
+      expect(changeAct.optionId, 'ench_gold');
+      // AI prefers defusing its held ember card when applying a non-ember enchantment!
+      expect(changeAct.targetCardId, 'c_ember');
+
+      // Raw bust probability does not leak ember's -tier penalty, whereas previewDrawOutcome accounts for it
+      const emberSeven = PlayingCard(
+        id: 'e7',
+        suit: CardSuit.spade,
+        rank: CardRank.seven,
+        enchantment: CardEnchantment.ember,
+        emberTier: 3,
+      );
+      const pRisk = PlayerState(
+        id: 'p0',
+        name: 'Risk',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 0,
+        permanentDeck: [emberSeven],
+        drawPile: [emberSeven],
+        hand: [
+          PlayingCard(id: 'h1', suit: CardSuit.club, rank: CardRank.ten),
+          PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.three),
+        ],
+        blessings: [],
+      );
+      // Raw bust prob: 13 + 7 = 20 <= 21 -> 0% (does NOT leak -3 ember penalty!)
+      final rawProb = ScoreCalculator.calculateRawBustProbability(
+        hand: pRisk.hand,
+        drawPile: pRisk.drawPile,
+        pointLimit: 21,
+      );
+      expect(rawProb.percent, 0);
+      // Deterministic draw preview accounts for -3 limit -> 20 > 18 -> busted
+      final preview = BlessingEffects.previewDrawOutcome(
+        player: pRisk,
+        card: emberSeven,
+        defaultPointLimit: 21,
+      );
+      expect(preview.pointLimit, 18);
+      expect(preview.isBusted, isTrue);
+    });
+  });
+
+  group('RoundModifierScheduler & 《狂欢夜市》 Shop Rules (T3)', () {
+    test('Disabled modifiers never trigger and consume zero RNG', () {
+      const disabledPoints = GameBalanceConfig(
+        matchFormat: MatchFormat.points,
+        cardPoolMode: CardPoolMode.reverie,
+        enableRoundModifiers: false,
+      );
+      final rngA = Random(42);
+      final rngB = Random(42);
+
+      final sched = RoundModifierScheduler.schedulePointsModifierRounds(
+        config: disabledPoints,
+        rng: rngA,
+      );
+      expect(sched, isEmpty);
+      expect(rngA.nextInt(100000), rngB.nextInt(100000));
+
+      final rngC = Random(99);
+      final rngD = Random(99);
+      for (int r = 1; r <= 8; r++) {
+        final roll = RoundModifierScheduler.rollForRound(
+          config: disabledPoints,
+          nextRound: r,
+          scheduledModifierRounds: const [],
+          usedRoundModifiers: const [],
+          normalRoundsSinceModifier: 2,
+          rng: rngC,
+        );
+        expect(roll.activeModifier, isNull);
+      }
+      expect(rngC.nextInt(100000), rngD.nextInt(100000));
+    });
+
+    test('Points format schedules 3 non-adjacent unique modifiers across [R2~3], [R4~5], [R6~8] with conditional filters', () {
+      const reveriePoints = GameBalanceConfig(
+        matchFormat: MatchFormat.points,
+        cardPoolMode: CardPoolMode.reverie,
+        enableRoundModifiers: true,
+      );
+      const classicPoints = GameBalanceConfig(
+        matchFormat: MatchFormat.points,
+        cardPoolMode: CardPoolMode.classic,
+        enableRoundModifiers: true,
+      );
+
+      bool sawR8Trigger = false;
+      for (int seed = 0; seed < 120; seed++) {
+        final config = seed.isEven ? reveriePoints : classicPoints;
+        final rng = Random(seed + 1000);
+        final scheduled = RoundModifierScheduler.schedulePointsModifierRounds(
+          config: config,
+          rng: rng,
+        );
+        expect(scheduled.length, 3);
+        expect(scheduled[0], inInclusiveRange(2, 3));
+        expect(scheduled[1], inInclusiveRange(4, 5));
+        expect(scheduled[2], inInclusiveRange(6, 8));
+        expect(scheduled[1] - scheduled[0], greaterThanOrEqualTo(2));
+        expect(scheduled[2] - scheduled[1], greaterThanOrEqualTo(2));
+        if (scheduled[2] == 8) sawR8Trigger = true;
+
+        var used = const <RoundModifierId>[];
+        var normalSince = 0;
+        final triggeredRounds = <int>[];
+        final triggeredMods = <RoundModifierId>[];
+
+        for (int r = 1; r <= 8; r++) {
+          final roll = RoundModifierScheduler.rollForRound(
+            config: config,
+            nextRound: r,
+            scheduledModifierRounds: scheduled,
+            usedRoundModifiers: used,
+            normalRoundsSinceModifier: normalSince,
+            rng: rng,
+          );
+          used = roll.usedModifiers;
+          normalSince = roll.normalRoundsSinceModifier;
+          if (r == 1) {
+            expect(roll.activeModifier, isNull);
+          }
+          final mod = roll.activeModifier;
+          if (mod != null) {
+            triggeredRounds.add(r);
+            triggeredMods.add(mod);
+            if (!config.isEmberEnabled) {
+              expect(mod, isNot(RoundModifierId.emberAirdrop));
+            }
+            if (r > 5) {
+              expect(mod, isNot(RoundModifierId.thinDeckSprint));
+            }
+            if (r == 8) {
+              expect(mod, isNot(RoundModifierId.nightMarket));
+            }
+          }
+        }
+        expect(triggeredRounds, scheduled);
+        expect(triggeredMods.toSet().length, 3);
+      }
+      expect(sawR8Trigger, isTrue);
+    });
+
+    test('Survival format guarantees R2~3 first modifier, 1..2 normal-round gap, no repeats before cycle reset', () {
+      const reverieSurvival = GameBalanceConfig(
+        matchFormat: MatchFormat.survival,
+        cardPoolMode: CardPoolMode.reverie,
+        enableRoundModifiers: true,
+      );
+
+      for (int seed = 0; seed < 60; seed++) {
+        final rng = Random(seed + 5000);
+        var used = const <RoundModifierId>[];
+        var normalSince = 0;
+        int? lastModRound;
+        RoundModifierId? lastMod;
+        final allSeen = <RoundModifierId>[];
+
+        for (int r = 1; r <= 24; r++) {
+          final roll = RoundModifierScheduler.rollForRound(
+            config: reverieSurvival,
+            nextRound: r,
+            scheduledModifierRounds: const [],
+            usedRoundModifiers: used,
+            normalRoundsSinceModifier: normalSince,
+            rng: rng,
+          );
+          used = roll.usedModifiers;
+          normalSince = roll.normalRoundsSinceModifier;
+
+          if (r == 1) {
+            expect(roll.activeModifier, isNull);
+            continue;
+          }
+          final mod = roll.activeModifier;
+          if (mod != null) {
+            if (lastModRound == null) {
+              expect(r, inInclusiveRange(2, 3));
+            } else {
+              final normalGap = r - lastModRound - 1;
+              expect(normalGap, inInclusiveRange(1, 2));
+            }
+            if (lastMod != null) {
+              expect(mod, isNot(lastMod));
+            }
+            if (r > 5) {
+              expect(mod, isNot(RoundModifierId.thinDeckSprint));
+            }
+            lastModRound = r;
+            lastMod = mod;
+            allSeen.add(mod);
+          }
+        }
+        // First 8 modifiers (at most 8 eligible after R5) must have zero duplicates
+        expect(allSeen.length, greaterThanOrEqualTo(8));
+        expect(allSeen.take(8).toSet().length, 8);
+      }
+    });
+
+    test('《狂欢夜市》 grants 3 free refreshes (4th costs 3g), discounts change packs to 1g across locks/refreshes, and resets next round', () {
+      const config = GameBalanceConfig(
+        cardPoolMode: CardPoolMode.reverie,
+        enableRoundModifiers: true,
+      );
+      const lockedChangeFromPrev = ShopSlot(
+        slotIndex: 4,
+        kind: ShopItemKind.changePack,
+        basePrice: 2,
+        purchased: false,
+        locked: true,
+        changePackType: ChangePackType.enchantment,
+      );
+      final basePlayer = PlayerState(
+        id: 'human',
+        name: '夜市测试',
+        seatIndex: 0,
+        seatType: SeatType.human,
+        hp: 10,
+        gold: 10,
+        permanentDeck: const [
+          PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.five),
+          PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.six),
+        ],
+        blessings: const [],
+        lockedShopSlots: const [lockedChangeFromPrev],
+      );
+      final ai1 = const PlayerState(
+        id: 'ai_1',
+        name: 'AI1',
+        seatIndex: 1,
+        seatType: SeatType.ai,
+        hp: 10,
+        gold: 10,
+        permanentDeck: [
+          PlayingCard(id: 'a1', suit: CardSuit.club, rank: CardRank.seven),
+        ],
+        blessings: [],
+      );
+
+      final preShopState = GameState(
+        config: config,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.roundSettlement,
+        activeRoundModifier: RoundModifierId.nightMarket,
+        players: [
+          basePlayer,
+          ai1,
+          ai1.copyWith(name: 'AI2', hp: 0, eliminated: true),
+          ai1.copyWith(name: 'AI3', hp: 0, eliminated: true),
+        ],
+      );
+
+      final engine = GameEngine.fromState(preShopState, seed: 303);
+      var s = engine.dispatch(
+        const ProceedFromSettlementAction(playerId: 'human'),
+      );
+      expect(s.phase, GamePhase.shop);
+
+      var human = s.playerById('human');
+      var shop = human.shopState!;
+      expect(shop.freeRefreshesRemaining, 3);
+      expect(shop.changePackPriceOverride, 1);
+      // Previously locked change pack is normalized to 1g inside 《狂欢夜市》!
+      expect(shop.slots[4].kind, ShopItemKind.changePack);
+      expect(shop.slots[4].locked, isTrue);
+      expect(shop.slots[4].basePrice, 1);
+
+      // 1st, 2nd, 3rd refreshes are all 0 gold, while refreshesDone increments 1 -> 2 -> 3
+      final goldStart = human.gold;
+      for (int i = 1; i <= 3; i++) {
+        s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+        human = s.playerById('human');
+        shop = human.shopState!;
+        expect(human.gold, goldStart);
+        expect(shop.refreshesDone, i);
+        expect(shop.freeRefreshesRemaining, 3 - i);
+        expect(shop.changePackPriceOverride, 1);
+        expect(shop.slots[4].basePrice, 1);
+      }
+
+      // 4th refresh falls through to refreshCosts[3] == 3 gold!
+      s = engine.dispatch(const ShopRefreshAction(playerId: 'human'));
+      human = s.playerById('human');
+      shop = human.shopState!;
+      expect(human.gold, goldStart - 3);
+      expect(shop.refreshesDone, 4);
+      expect(shop.freeRefreshesRemaining, 0);
+
+      // Buying the discounted change pack costs exactly 1 gold
+      final goldBeforeBuy = human.gold;
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 4),
+      );
+      human = s.playerById('human');
+      expect(human.gold, goldBeforeBuy - 1);
+      s = engine.dispatch(
+        const ResolveChangeAction(playerId: 'human', skip: true),
+      );
+
+      // Verify a changePack locked during 《狂欢夜市》 restores to 2g in a normal shop
+      final restoredNormalShop = ShopGenerator.generateShop(
+        player: human,
+        roundNumber: 3,
+        config: config,
+        rng: Random(7),
+        lockedSlots: const [
+          ShopSlot(
+            slotIndex: 4,
+            kind: ShopItemKind.changePack,
+            basePrice: 1,
+            purchased: false,
+            locked: true,
+            changePackType: ChangePackType.suit,
+          ),
+        ],
+      );
+      expect(restoredNormalShop.freeRefreshesRemaining, 0);
+      expect(restoredNormalShop.changePackPriceOverride, isNull);
+      expect(restoredNormalShop.slots[4].basePrice, 2);
+
+      // AI takes advantage of 《狂欢夜市》 free refreshes when slots aren't worth buying
+      final aiWithFreeRefresh = ai1.copyWith(
+        gold: 1,
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 6,
+              purchased: false,
+              blessingId: BlessingId.baoJun,
+            ),
+          ],
+          blessingDiscountActive: false,
+          refreshesDone: 2,
+          ready: false,
+          freeRefreshesRemaining: 1,
+          changePackPriceOverride: 1,
+        ),
+      );
+      final aiAct = AiStrategy.decideShopAction(
+        state: s.copyWith(players: [human, aiWithFreeRefresh]),
+        ai: aiWithFreeRefresh,
+        rng: Random(5),
+      );
+      expect(aiAct, isA<ShopRefreshAction>());
     });
   });
 }

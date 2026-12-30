@@ -1,7 +1,9 @@
+import '../models/blessing_model.dart';
 import '../models/card_model.dart';
 import '../models/game_state.dart';
 import '../models/player_model.dart';
 import '../models/shop_model.dart';
+import '../models/trigger_event.dart';
 
 /// Projects an authoritative [GameState] into a viewer-safe snapshot for [viewerId].
 ///
@@ -15,7 +17,7 @@ import '../models/shop_model.dart';
 ///    [ShopState.lastPackLoot], [PlayerState.freeAllPackUsedThisShop], or
 ///    [PendingInteraction] candidates (e.g. 入伍检查 top-3, 回溯, pack choices).
 /// 4. Public round & standings state — including
-///    [PlayerState.sevenTransgressionCount],
+///    [PlayerState.sevenTransgressionCount] (outside 《盲盒牌桌》),
 ///    [PlayerState.colossusOverstepTriggeredThisRound],
 ///    [PlayerState.carrotPoints],
 ///    [PlayerState.roundWinCount], [PlayerState.bustCount],
@@ -25,6 +27,11 @@ import '../models/shop_model.dart';
 ///    and points leaderboards consistently with the server.
 /// 5. [PlayerState.shopSeenBlessingCounts] is internal anti-repeat sampling
 ///    state and is always cleared on projected snapshots for every seat.
+/// 6. [CardEnchantment.ember] on the top of any drawPile is always disguised as
+///    `null` (`topDrawEnchantment`) so even the seat owner cannot peek at embers.
+/// 7. Under 《盲盒牌桌》 ([GameState.isBlindBoxActive]), opponent hands, round
+///    discards, drawPile contents, round point adjustments, current-round battle
+///    logs, and opponent [TriggerEvent] payloads are redacted until settlement.
 abstract final class StateProjector {
   static int _compareCardsDeterministically(PlayingCard a, PlayingCard b) {
     final suitCmp = a.suit.index.compareTo(b.suit.index);
@@ -46,21 +53,497 @@ abstract final class StateProjector {
     return List<PlayingCard>.unmodifiable(sorted);
   }
 
+  static PlayingCard _blindMaskCard(
+    PlayingCard card, {
+    required bool keepBackEnchantment,
+  }) {
+    final backEnch =
+        keepBackEnchantment && card.enchantment != CardEnchantment.ember
+        ? card.enchantment
+        : null;
+    return PlayingCard(
+      id: card.id,
+      suit: CardSuit.spade,
+      rank: CardRank.two,
+      enchantment: backEnch,
+      isTemporary: card.isTemporary,
+      isBlindHidden: true,
+    );
+  }
+
+  static List<PlayingCard> _blindHiddenDrawPile(PlayerState p) {
+    if (p.drawPile.isEmpty) return const [];
+    return List<PlayingCard>.unmodifiable([
+      for (int i = 0; i < p.drawPile.length; i++)
+        PlayingCard(
+          id: 'blind_draw_${p.id}_$i',
+          suit: CardSuit.spade,
+          rank: CardRank.two,
+          isBlindHidden: true,
+        ),
+    ]);
+  }
+
   static GameState projectForViewer(GameState raw, String viewerId) {
+    final blindActive = raw.isBlindBoxActive;
     final projectedPlayers = <PlayerState>[
-      for (final p in raw.players) _projectPlayer(p, raw.phase, viewerId),
+      for (final p in raw.players)
+        _projectPlayer(p, raw.phase, viewerId, blindActive: blindActive),
     ];
+
+    final projectedEvents = blindActive
+        ? projectEventsForViewer(raw, raw.lastDispatchEvents, viewerId)
+        : raw.lastDispatchEvents;
+
+    final projectedActiveEvent = blindActive && raw.activePlaybackEvent != null
+        ? projectEventsForViewer(raw, [
+            raw.activePlaybackEvent!,
+          ], viewerId).first
+        : raw.activePlaybackEvent;
+
+    final projectedSnapshots =
+        blindActive && raw.playbackSeatSnapshots.isNotEmpty
+        ? Map<String, VisualSeatSnapshot>.unmodifiable({
+            for (final entry in raw.playbackSeatSnapshots.entries)
+              entry.key: entry.key == viewerId
+                  ? entry.value
+                  : VisualSeatSnapshot(
+                      currentPoints: 0,
+                      pointLimit: entry.value.pointLimit,
+                      extraPoints: 0,
+                      busted: entry.value.busted,
+                    ),
+          })
+        : raw.playbackSeatSnapshots;
+
+    final projectedBattleLog = blindActive
+        ? _projectBattleLog(raw, viewerId)
+        : raw.battleLog;
 
     return raw.copyWith(
       players: List<PlayerState>.unmodifiable(projectedPlayers),
+      lastDispatchEvents: projectedEvents,
+      activePlaybackEvent: projectedActiveEvent,
+      playbackSeatSnapshots: projectedSnapshots,
+      battleLog: projectedBattleLog,
     );
+  }
+
+  /// Redacts opponent-private card faces, scores, and point snapshots in [events]
+  /// when [raw.isBlindBoxActive] is `true`. Returns [events] untouched otherwise.
+  static List<TriggerEvent> projectEventsForViewer(
+    GameState raw,
+    List<TriggerEvent> events,
+    String viewerId,
+  ) {
+    if (!raw.isBlindBoxActive || events.isEmpty) {
+      return events;
+    }
+    return List<TriggerEvent>.unmodifiable([
+      for (final ev in events) _projectEventForBlindBox(ev, viewerId),
+    ]);
+  }
+
+  static TriggerEvent _projectEventForBlindBox(
+    TriggerEvent ev,
+    String viewerId,
+  ) {
+    final sanitizedDeltas = List<TriggerSeatDelta>.unmodifiable([
+      for (final d in ev.seatDeltas)
+        d.playerId == viewerId
+            ? d
+            : TriggerSeatDelta(
+                seatIndex: d.seatIndex,
+                playerId: d.playerId,
+                limitDelta: d.limitDelta,
+                snapshot: d.snapshot == null
+                    ? null
+                    : VisualSeatSnapshot(
+                        currentPoints: 0,
+                        pointLimit: d.snapshot!.pointLimit,
+                        extraPoints: 0,
+                        busted: d.snapshot!.busted,
+                      ),
+              ),
+    ]);
+
+    if (ev.playerId == viewerId) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: ev.effects,
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: ev.isBlindCardReveal,
+        subjectCardId: ev.subjectCardId,
+        cardMutations: ev.cardMutations,
+        removedCardIds: ev.removedCardIds,
+        discardedCard: ev.discardedCard,
+        discardedHandIndex: ev.discardedHandIndex,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    // Opponent event under 《盲盒牌桌》
+    if (ev.timing == TriggerTiming.cardDraw) {
+      final maskedEnch = ev.enchantment == CardEnchantment.ember
+          ? null
+          : ev.enchantment;
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: '抽牌（暗牌）',
+        sourceSubtitle: ev.enchantment == CardEnchantment.retrospect
+            ? '附术·回溯待决'
+            : '盲盒暗置',
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.card, label: '暗置入手 1 张牌'),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: maskedEnch,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        subjectCardId: ev.subjectCardId,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.blessingId == BlessingId.huanXue && ev.cardMutations.isNotEmpty) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreDown,
+            label: '牌面点数 -1',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        subjectCardId: ev.subjectCardId,
+        cardMutations: const [],
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.blessingId == BlessingId.caiJun && ev.discardedCard != null) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label: '丢弃第 1 张手牌（暗牌）',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        discardedCard: _blindMaskCard(
+          ev.discardedCard!,
+          keepBackEnchantment: true,
+        ),
+        discardedHandIndex: ev.discardedHandIndex,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.enchantment == CardEnchantment.retrospect &&
+        ev.discardedCard != null) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.card, label: '丢弃了抽到的暗牌'),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        discardedCard: _blindMaskCard(
+          ev.discardedCard!,
+          keepBackEnchantment: true,
+        ),
+        discardedHandIndex: ev.discardedHandIndex,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.timing == TriggerTiming.bust) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.bust, label: '点数超出上限'),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.blessingId == BlessingId.mingJie) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '阻止爆牌，点数转为溢出值',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.blessingId == BlessingId.juXiangYueJie) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '阻止爆牌，保留点数并强制停牌',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    final isCardBackConsume =
+        ev.enchantment == CardEnchantment.ember ||
+        (ev.subjectCardId != null &&
+            (ev.enchantment == CardEnchantment.gold ||
+                ev.enchantment == CardEnchantment.kingdom));
+
+    final maskedDiscarded = ev.discardedCard == null
+        ? null
+        : _blindMaskCard(ev.discardedCard!, keepBackEnchantment: true);
+
+    final maskedMutations = ev.cardMutations.isEmpty
+        ? const <CardMutationRecord>[]
+        : List<CardMutationRecord>.unmodifiable([
+            for (final m in ev.cardMutations)
+              CardMutationRecord(
+                before: _blindMaskCard(m.before, keepBackEnchantment: true),
+                after: _blindMaskCard(m.after, keepBackEnchantment: true),
+              ),
+          ]);
+
+    return TriggerEvent(
+      id: ev.id,
+      seatIndex: ev.seatIndex,
+      playerId: ev.playerId,
+      playerName: ev.playerName,
+      timing: ev.timing,
+      sourceName: ev.sourceName,
+      sourceSubtitle: ev.sourceSubtitle,
+      effects: ev.effects,
+      blessingId: ev.blessingId,
+      enchantment: ev.enchantment,
+      modifierId: ev.modifierId,
+      isBlindCardReveal:
+          ev.isBlindCardReveal ||
+          isCardBackConsume ||
+          maskedDiscarded != null ||
+          maskedMutations.isNotEmpty,
+      subjectCardId: ev.subjectCardId,
+      cardMutations: maskedMutations,
+      removedCardIds: ev.removedCardIds,
+      discardedCard: maskedDiscarded,
+      discardedHandIndex: ev.discardedHandIndex,
+      seatDeltas: sanitizedDeltas,
+    );
+  }
+
+  static List<String> _projectBattleLog(GameState raw, String viewerId) {
+    if (raw.battleLog.isEmpty) return raw.battleLog;
+    final roundPrefix = '[R${raw.roundNumber}·S';
+    final roundHeaderPrefix1 = '=== 第 ${raw.roundNumber} 轮';
+    final roundHeaderPrefix2 = '=== 第 ${raw.roundNumber}/';
+    final oppNames = [
+      for (final p in raw.players)
+        if (p.id != viewerId) p.name,
+    ]..sort((a, b) => b.length.compareTo(a.length));
+    if (oppNames.isEmpty) return raw.battleLog;
+
+    int currentRoundStartIdx = -1;
+    for (int i = raw.battleLog.length - 1; i >= 0; i--) {
+      final line = raw.battleLog[i];
+      if (line.startsWith(roundHeaderPrefix1) ||
+          line.startsWith(roundHeaderPrefix2)) {
+        currentRoundStartIdx = i;
+        break;
+      }
+    }
+
+    final out = <String>[];
+    for (int i = 0; i < raw.battleLog.length; i++) {
+      final line = raw.battleLog[i];
+      final inCurrentRound =
+          (currentRoundStartIdx >= 0 && i >= currentRoundStartIdx) ||
+          line.startsWith(roundPrefix);
+      if (!inCurrentRound) {
+        out.add(line);
+        continue;
+      }
+
+      if (line.startsWith(roundPrefix)) {
+        final closeBracket = line.indexOf('] ');
+        if (closeBracket >= 0) {
+          final prefix = line.substring(0, closeBracket + 2);
+          final body = line.substring(closeBracket + 2);
+          final matchedOpp = _matchPrefixName(body, oppNames, delimiter: ' ');
+          if (matchedOpp != null) {
+            if (body.contains('选择停牌')) {
+              out.add('$prefix$matchedOpp 选择停牌（盲盒隐藏）');
+            } else if (body.contains('牌库已空，自动停牌')) {
+              out.add(line);
+            } else if (body.contains('回溯丢弃')) {
+              out.add('$prefix$matchedOpp 回溯丢弃暗牌');
+            } else if (body.contains('抽牌') ||
+                body.contains('入伍检查选抽') ||
+                body.contains('回溯保留')) {
+              final bustedTag = line.contains('[爆牌]') ? ' [爆牌]' : '';
+              out.add('$prefix$matchedOpp 暗置入手 1 张牌$bustedTag');
+            } else {
+              out.add('$prefix$matchedOpp 触发盲盒效果');
+            }
+            continue;
+          }
+        }
+        out.add(line);
+        continue;
+      }
+
+      if (line.startsWith('  ↳ ')) {
+        final body = line.substring(4);
+        final matchedOpp = _matchPrefixName(body, oppNames, delimiter: '：');
+        if (matchedOpp != null) {
+          final detail = body.substring(matchedOpp.length + 1);
+          if (_isSafePublicClueLog(detail)) {
+            out.add(line);
+          } else if (detail.startsWith('爆牌！')) {
+            out.add('  ↳ $matchedOpp：爆牌！');
+          } else if (detail.startsWith('换血')) {
+            out.add('  ↳ $matchedOpp：换血触发');
+          } else if (detail.startsWith('裁军')) {
+            out.add('  ↳ $matchedOpp：裁军：丢弃第 1 张手牌（暗牌）');
+          } else if (detail.startsWith('命结')) {
+            out.add('  ↳ $matchedOpp：命结触发（阻止爆牌）');
+          } else if (detail.startsWith('巨像越界')) {
+            out.add('  ↳ $matchedOpp：巨像越界触发（强制停牌）');
+          } else {
+            out.add('  ↳ $matchedOpp：触发效果（盲盒隐藏）');
+          }
+          continue;
+        }
+      }
+
+      out.add(line);
+    }
+    return List<String>.unmodifiable(out);
+  }
+
+  static String? _matchPrefixName(
+    String text,
+    List<String> namesDesc, {
+    required String delimiter,
+  }) {
+    for (final name in namesDesc) {
+      if (text.startsWith('$name$delimiter')) {
+        return name;
+      }
+    }
+    return null;
+  }
+
+  static bool _isSafePublicClueLog(String detail) {
+    const safePrefixes = [
+      '忌惮',
+      '一即为三',
+      '7的挽歌',
+      '附术·黄金',
+      '附术·王国',
+      '附术·火种',
+      '火种',
+      '3 阶火种',
+      '2 阶火种',
+      '1 阶火种',
+      '无合适目标，火种安全熄灭',
+      '收到 ',
+      '异变·',
+      '不义之财',
+      '虚张声势',
+      '暴君',
+      '复生',
+      '达到手牌上限',
+      '孤注一掷',
+    ];
+    for (final p in safePrefixes) {
+      if (detail.startsWith(p)) return true;
+    }
+    return false;
   }
 
   static PlayerState _projectPlayer(
     PlayerState p,
     GamePhase phase,
-    String viewerId,
-  ) {
+    String viewerId, {
+    required bool blindActive,
+  }) {
     final rawTopEnch = p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
     // Ember cards always disguise their card back as normal (never leak top-deck ember).
     final topEnch = rawTopEnch == CardEnchantment.ember ? null : rawTopEnch;
@@ -91,6 +574,32 @@ abstract final class StateProjector {
             refreshesDone: 0,
             ready: p.shopState!.ready,
           );
+
+    if (blindActive) {
+      return p.copyWith(
+        hand: List<PlayingCard>.unmodifiable([
+          for (final c in p.hand) _blindMaskCard(c, keepBackEnchantment: true),
+        ]),
+        discardedThisRound: List<PlayingCard>.unmodifiable([
+          for (final c in p.discardedThisRound)
+            _blindMaskCard(c, keepBackEnchantment: true),
+        ]),
+        drawPile: _blindHiddenDrawPile(p),
+        topDrawEnchantment: topEnch,
+        clearTopDrawEnchantment: topEnch == null,
+        drawPileProjected: true,
+        roundPointAdjustment: 0,
+        sevenTransgressionCount: 0,
+        stepDecision: projectedDecision,
+        freeAllPackUsedThisShop: false,
+        shopState: projectedShop,
+        clearShopState: projectedShop == null,
+        lockedShopSlots: const [],
+        shopSeenBlessingCounts: const {},
+        pendingInteractions: const [],
+        roundLogs: const [],
+      );
+    }
 
     return p.copyWith(
       drawPile: sanitizedPile,

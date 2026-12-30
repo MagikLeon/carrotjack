@@ -273,7 +273,8 @@ abstract final class MatchAnimationTimings {
     if (isUltimateEvent(ev)) return true;
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
-            ev.enchantment == CardEnchantment.kingdom)) {
+            ev.enchantment == CardEnchantment.kingdom ||
+            ev.enchantment == CardEnchantment.ember)) {
       return _hasDialDelta(ev);
     }
     if (ev.removedCardIds.isNotEmpty) return _hasDialDelta(ev);
@@ -298,10 +299,11 @@ abstract final class MatchAnimationTimings {
         applyHoldMs: scaleMs(applyBase, speed),
       );
     }
-    // One-shot enchantment consume flip (黄金 / 王国): lift -> flip -> return plain
+    // One-shot enchantment consume flip (黄金 / 王国 / 火种): lift -> flip -> return plain
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
-            ev.enchantment == CardEnchantment.kingdom)) {
+            ev.enchantment == CardEnchantment.kingdom ||
+            ev.enchantment == CardEnchantment.ember)) {
       final flipWait = consumeFlipWaitMs(speed);
       return _hasDialDelta(ev)
           ? (

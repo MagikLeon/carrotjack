@@ -7,6 +7,7 @@ import 'package:carrotjack/engine/models/blessing_model.dart';
 import 'package:carrotjack/engine/models/card_model.dart';
 import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
+import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
 import 'package:carrotjack/state/animation_timings.dart';
 import 'package:carrotjack/state/local_match_driver.dart';
@@ -184,6 +185,35 @@ void main() {
               MatchAnimationTimings.actionApplyHoldBaseMs,
               speed,
             ),
+      );
+
+      final consumeEmber = _sampleEvent(
+        id: 'em1',
+        subjectCardId: 'c1',
+        enchantment: CardEnchantment.ember,
+        seatDeltas: const [
+          TriggerSeatDelta(seatIndex: 0, playerId: 'p0', limitDelta: -2),
+        ],
+      );
+      expect(MatchAnimationTimings.isTwoPhaseEvent(consumeEmber), isTrue);
+      expect(
+        MatchAnimationTimings.eventDurationMs(consumeEmber, speed: speed),
+        MatchAnimationTimings.consumeFlipWaitMs(speed) +
+            MatchAnimationTimings.scaleMs(
+              MatchAnimationTimings.actionApplyHoldBaseMs,
+              speed,
+            ),
+      );
+
+      // Post-bust ember outcome event has no subjectCardId -> plays as standard eventHoldMs
+      final emberOutcome = _sampleEvent(
+        id: 'em_out',
+        enchantment: CardEnchantment.ember,
+      );
+      expect(MatchAnimationTimings.isTwoPhaseEvent(emberOutcome), isFalse);
+      expect(
+        MatchAnimationTimings.eventDurationMs(emberOutcome, speed: speed),
+        MatchAnimationTimings.eventHoldMs(speed),
       );
 
       final discard = _sampleEvent(
@@ -502,6 +532,78 @@ void main() {
       expect(engine.state.roundNumber, 2);
 
       driver2.dispose();
+    });
+
+    test('projects opponent hands, drawPiles, events, and logs through StateProjector during 《盲盒牌桌》 and reveals on settlement', () async {
+      final host = _FakeMatchDriverHost();
+      final baseEngine = GameEngine(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        seed: 77,
+      );
+      // Force activeRoundModifier = blindBoxTable right at Round 2 Step 1 deal
+      final blindStartState = baseEngine.state.copyWith(
+        roundNumber: 2,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+      );
+      final engine = GameEngine.fromState(blindStartState, seed: 77);
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: engine.state.humanPlayer.id,
+        delay: (_) async {},
+      );
+
+      driver.start();
+      await _pumpMicrotasks();
+
+      // Now in stepDecision under 《盲盒牌桌》:
+      expect(engine.state.phase, GamePhase.stepDecision);
+      expect(host.currentState!.isBlindBoxActive, isTrue);
+
+      // Human sees own real hand, while all AI opponents are redacted in UI state!
+      final uiHuman = host.currentState!.playerById('human');
+      expect(uiHuman.hand.single.isBlindHidden, isFalse);
+      for (final ai in host.currentState!.players.where(
+        (p) => p.id != 'human',
+      )) {
+        expect(ai.hand.isNotEmpty, isTrue);
+        expect(ai.hand.every((c) => c.isBlindHidden), isTrue);
+        expect(ai.drawPile.every((c) => c.isBlindHidden), isTrue);
+      }
+
+      // Opponent draw events played during step 1 were redacted!
+      final oppDrawFeedbacks = host.eventFeedbacks.where(
+        (e) =>
+            e.$1.playerId != 'human' && e.$1.timing == TriggerTiming.cardDraw,
+      );
+      expect(oppDrawFeedbacks, isNotEmpty);
+      expect(
+        oppDrawFeedbacks.every(
+          (e) => e.$1.isBlindCardReveal && e.$1.sourceName == '抽牌（暗牌）',
+        ),
+        isTrue,
+      );
+
+      // Meanwhile authoritative engine still holds real AI hands for AI decisions!
+      final authAi1 = engine.state.playerById('ai_1');
+      expect(authAi1.hand.single.isBlindHidden, isFalse);
+
+      // Human stands -> round finishes -> enters roundSettlement -> real hands revealed!
+      driver.dispatchAction(const StandAction(playerId: 'human'));
+      await _pumpMicrotasks(120);
+
+      expect(engine.state.phase, GamePhase.roundSettlement);
+      expect(host.currentState!.isBlindBoxActive, isFalse);
+      for (final ai in host.currentState!.players.where(
+        (p) => p.id != 'human',
+      )) {
+        expect(ai.hand.every((c) => !c.isBlindHidden), isTrue);
+      }
+
+      driver.dispose();
     });
   });
 
