@@ -191,6 +191,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     final activeModifierDef = state.activeRoundModifier != null
         ? RoundModifierCatalog.byId(state.activeRoundModifier!)
         : null;
+    final maxSteps = state.config.maxStepsPerRound;
+    final isFinalStep = state.stepNumber >= maxSteps;
+    final isNearStepCap =
+        !isFinalStep && state.stepNumber >= math.max(2, maxSteps - 3);
+    final stepDisplayText = isFinalStep
+        ? '末回合 ${state.stepNumber}/$maxSteps'
+        : isNearStepCap
+        ? '第${state.stepNumber}/$maxSteps回合'
+        : '第${state.stepNumber}回合';
 
     final phaseStatusText = switch (state.activePlaybackEvent?.timing) {
       TriggerTiming.roundStart => '轮次祝福触发中...',
@@ -199,7 +208,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         GamePhase.stepDecision =>
           human.stepDecision != StepDecision.none
               ? '等待对手决策...'
-              : (human.stood || human.busted ? '等待对手完成本轮...' : '决策阶段'),
+              : (human.stood || human.busted
+                    ? '等待对手完成本轮...'
+                    : (canAct && isFinalStep ? '终局回合（本回合后全员强制停牌）' : '决策阶段')),
         GamePhase.resolvingStep =>
           state.stepNumber == 1 ? '首轮自动发牌中...' : '顺时针发牌中...',
         GamePhase.settlingEffects => '祝福结算阶段...',
@@ -291,14 +302,30 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             ),
                             SizedBox(width: 6 * uiScale),
                             Container(
+                              key: const ValueKey('top_bar_round_step_badge'),
                               padding: EdgeInsets.symmetric(
                                 horizontal: 7 * uiScale,
                                 vertical: 3 * uiScale,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: isFinalStep
+                                    ? EndfieldColors.magenta.withValues(
+                                        alpha: 0.14,
+                                      )
+                                    : isNearStepCap
+                                    ? EndfieldColors.yellow.withValues(
+                                        alpha: 0.20,
+                                      )
+                                    : Colors.white,
                                 border: Border.all(
-                                  color: EndfieldColors.borderBright,
+                                  color: isFinalStep
+                                      ? EndfieldColors.magenta
+                                      : isNearStepCap
+                                      ? EndfieldColors.yellowDark
+                                      : EndfieldColors.borderBright,
+                                  width: (isFinalStep || isNearStepCap)
+                                      ? 1.2
+                                      : 1.0,
                                 ),
                               ),
                               child: isPointsFormat
@@ -319,24 +346,38 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                           margin: EdgeInsets.symmetric(
                                             horizontal: 5 * uiScale,
                                           ),
-                                          color: EndfieldColors.borderBright,
+                                          color: isFinalStep
+                                              ? EndfieldColors.magenta
+                                                    .withValues(alpha: 0.5)
+                                              : isNearStepCap
+                                              ? EndfieldColors.yellowDark
+                                              : EndfieldColors.borderBright,
                                         ),
                                         Text(
-                                          '第${state.stepNumber}回合',
+                                          stepDisplayText,
                                           style: TextStyle(
                                             fontSize: 10.5 * uiScale,
-                                            fontWeight: FontWeight.w800,
-                                            color: EndfieldColors.textSecondary,
+                                            fontWeight:
+                                                (isFinalStep || isNearStepCap)
+                                                ? FontWeight.w900
+                                                : FontWeight.w800,
+                                            color: isFinalStep
+                                                ? EndfieldColors.magenta
+                                                : isNearStepCap
+                                                ? EndfieldColors.gold
+                                                : EndfieldColors.textSecondary,
                                           ),
                                         ),
                                       ],
                                     )
                                   : Text(
-                                      '${state.roundNumber}轮  第${state.stepNumber}回合',
+                                      '${state.roundNumber}轮  $stepDisplayText',
                                       style: TextStyle(
                                         fontSize: 11 * uiScale,
                                         fontWeight: FontWeight.w900,
-                                        color: EndfieldColors.ink,
+                                        color: isFinalStep
+                                            ? EndfieldColors.magenta
+                                            : EndfieldColors.ink,
                                       ),
                                     ),
                             ),

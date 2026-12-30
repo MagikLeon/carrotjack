@@ -739,6 +739,29 @@ class GameEngine {
     );
 
     if (anyStillActive) {
+      if (_state.stepNumber >= config.maxStepsPerRound) {
+        final cap = config.maxStepsPerRound;
+        final forcedPlayers = [..._state.players];
+        for (int i = 0; i < forcedPlayers.length; i++) {
+          final p = forcedPlayers[i];
+          if (p.isAlive && !p.stood && !p.busted) {
+            forcedPlayers[i] = p.copyWith(
+              stood: true,
+              stepDecision: StepDecision.none,
+              roundLogs: [...p.roundLogs, '达到单轮 $cap 回合上限，强制停牌'],
+            );
+          }
+        }
+        _state = _state.copyWith(
+          players: forcedPlayers,
+          battleLog: [
+            ..._state.battleLog,
+            '[R${_state.roundNumber}·S${_state.stepNumber}] 达到单轮 $cap 回合上限，全员强制停牌进入结算',
+          ],
+        );
+        _beginSettlementEffects();
+        return;
+      }
       _state = _state.copyWith(
         phase: GamePhase.stepDecision,
         stepNumber: _state.stepNumber + 1,

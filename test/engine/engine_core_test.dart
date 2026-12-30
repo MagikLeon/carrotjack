@@ -5901,4 +5901,321 @@ void main() {
       expect(aiAct, isA<ShopRefreshAction>());
     });
   });
+
+  group('Round Step Cap (maxStepsPerRound = 21)', () {
+    test('EngineJson.configToJson/configFromJson round-trips maxStepsPerRound and defaults to 21', () {
+      expect(GameBalanceConfig.standard.maxStepsPerRound, 21);
+
+      const custom = GameBalanceConfig(maxStepsPerRound: 15);
+      final encoded = EngineJson.configToJson(custom);
+      expect(encoded['maxStepsPerRound'], 15);
+      final decoded = EngineJson.configFromJson(encoded);
+      expect(decoded.maxStepsPerRound, 15);
+
+      final legacy = EngineJson.configFromJson(const {});
+      expect(legacy.maxStepsPerRound, 21);
+    });
+
+    test('Step 21 completes draws and Retrospect interaction before force-standing remaining active seats, and skips forced logs if all naturally ended', () {
+      const retroCard = PlayingCard(
+        id: 'r_card',
+        suit: CardSuit.heart,
+        rank: CardRank.four,
+        enchantment: CardEnchantment.retrospect,
+      );
+      const reserveHuman = PlayingCard(
+        id: 'h_res',
+        suit: CardSuit.spade,
+        rank: CardRank.three,
+      );
+      const aiDraw1 = PlayingCard(
+        id: 'a1_draw',
+        suit: CardSuit.club,
+        rank: CardRank.two,
+      );
+      const aiReserve1 = PlayingCard(
+        id: 'a1_res',
+        suit: CardSuit.diamond,
+        rank: CardRank.three,
+      );
+
+      final stateAtStep21 = GameState(
+        config: GameBalanceConfig.standard,
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 21,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [retroCard, reserveHuman],
+            drawPile: [retroCard, reserveHuman],
+            hand: [
+              PlayingCard(id: 'h0', suit: CardSuit.club, rank: CardRank.five),
+            ],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [aiDraw1, aiReserve1],
+            drawPile: [aiDraw1, aiReserve1],
+            hand: [
+              PlayingCard(id: 'a1_0', suit: CardSuit.heart, rank: CardRank.six),
+            ],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: 'AI2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(
+                id: 'a2_0',
+                suit: CardSuit.spade,
+                rank: CardRank.nine,
+              ),
+            ],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: 'AI3',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(id: 'a3_0', suit: CardSuit.spade, rank: CardRank.ten),
+              PlayingCard(id: 'a3_1', suit: CardSuit.heart, rank: CardRank.ten),
+              PlayingCard(id: 'a3_2', suit: CardSuit.club, rank: CardRank.five),
+            ],
+            busted: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(stateAtStep21, seed: 11);
+      var s = engine.dispatch(const DrawCardAction(playerId: 'human'));
+      expect(s.phase, GamePhase.stepDecision);
+      s = engine.dispatch(const DrawCardAction(playerId: 'ai_1'));
+      expect(s.phase, GamePhase.resolvingStep);
+      expect(s.revealDrawQueue, const [0, 1]);
+
+      // Seat 0 draws Retrospect card -> must pause for Retrospect interaction before any forced stand.
+      s = engine.dispatch(const AdvanceStepRevealAction());
+      expect(s.phase, GamePhase.resolvingStep);
+      expect(s.stepNumber, 21);
+      expect(s.playerById('human').hasPendingInteraction, isTrue);
+      expect(
+        s.playerById('human').currentInteraction!.kind,
+        PendingInteractionKind.retrospectDiscard,
+      );
+      expect(s.playerById('human').stood, isFalse);
+
+      // Resolving Retrospect keeps seat 1 still queued in revealDrawQueue.
+      s = engine.dispatch(
+        const ResolveRetrospectAction(playerId: 'human', discard: false),
+      );
+      expect(s.phase, GamePhase.resolvingStep);
+      expect(s.revealDrawQueue, const [1]);
+      expect(s.playerById('human').hand.length, 2);
+      expect(s.playerById('human').stood, isFalse);
+
+      // Seat 1 finishes drawing -> queue empties at step 21 -> all active seats force-stand into settlingEffects.
+      s = engine.dispatch(const AdvanceStepRevealAction());
+      expect(s.phase, GamePhase.settlingEffects);
+      expect(s.stepNumber, 21);
+      expect(s.playerById('human').stood, isTrue);
+      expect(s.playerById('human').stepDecision, StepDecision.none);
+      expect(s.playerById('human').roundLogs, contains('达到单轮 21 回合上限，强制停牌'));
+      expect(s.playerById('ai_1').stood, isTrue);
+      expect(s.playerById('ai_1').stepDecision, StepDecision.none);
+      expect(s.playerById('ai_1').hand.length, 2);
+      expect(s.playerById('ai_1').roundLogs, contains('达到单轮 21 回合上限，强制停牌'));
+      expect(
+        s.playerById('ai_2').roundLogs.any((l) => l.contains('强制停牌')),
+        isFalse,
+      );
+      expect(s.playerById('ai_3').busted, isTrue);
+      expect(
+        s.playerById('ai_3').roundLogs.any((l) => l.contains('强制停牌')),
+        isFalse,
+      );
+      expect(
+        s.battleLog
+            .where((l) => l == '[R2·S21] 达到单轮 21 回合上限，全员强制停牌进入结算')
+            .length,
+        1,
+      );
+
+      final exported = MatchLogExporter.buildDetailedLog(
+        s,
+        localPlayerId: 'human',
+      );
+      expect(exported, contains('轮次: 第 2 轮 第 21/21 回合'));
+
+      // Natural stand on step 21 must NOT emit forced-stand logs.
+      final naturalEngine = GameEngine.fromState(stateAtStep21, seed: 12);
+      var ns = naturalEngine.dispatch(const StandAction(playerId: 'human'));
+      ns = naturalEngine.dispatch(const StandAction(playerId: 'ai_1'));
+      expect(ns.phase, GamePhase.settlingEffects);
+      expect(ns.stepNumber, 21);
+      expect(
+        ns.playerById('human').roundLogs.any((l) => l.contains('强制停牌')),
+        isFalse,
+      );
+      expect(
+        ns.playerById('ai_1').roundLogs.any((l) => l.contains('强制停牌')),
+        isFalse,
+      );
+      expect(ns.battleLog.any((l) => l.contains('强制停牌')), isFalse);
+    });
+
+    test('Infinite draw loop (裁军 + 一即为三 + 扩军 + 新兵训练) terminates cleanly at step 21 without deadlock', () {
+      final lowDeck = [
+        for (int i = 0; i < 6; i++)
+          PlayingCard(
+            id: 'loop_c_$i',
+            suit: CardSuit.values[i % CardSuit.values.length],
+            rank: i.isEven ? CardRank.two : CardRank.three,
+          ),
+      ];
+      final loopState = GameState(
+        config: const GameBalanceConfig(matchFormat: MatchFormat.points),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 3,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.resolvingStep,
+        revealDrawQueue: const [0],
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '循环构建者',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 10,
+            permanentDeck: lowDeck,
+            drawPile: lowDeck,
+            hand: const [],
+            permanentLimitBonus: 20,
+            blessings: const [
+              OwnedBlessing(id: BlessingId.caiJun),
+              OwnedBlessing(id: BlessingId.yiJiWeiSan),
+              OwnedBlessing(id: BlessingId.kuoJun),
+              OwnedBlessing(id: BlessingId.xinBingXunLian),
+            ],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: 'AI1',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(id: 's1', suit: CardSuit.spade, rank: CardRank.ten),
+            ],
+            stood: true,
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_2',
+            name: 'AI2',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(id: 's2', suit: CardSuit.heart, rank: CardRank.ten),
+            ],
+            stood: true,
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_3',
+            name: 'AI3',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(id: 's3', suit: CardSuit.club, rank: CardRank.ten),
+            ],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(loopState, seed: 2026);
+      var s = engine.state;
+      int guard = 0;
+      while (s.phase != GamePhase.settlingEffects && guard < 200) {
+        guard++;
+        final human = s.playerById('human');
+        if (human.hasPendingInteraction) {
+          final inter = human.currentInteraction!;
+          if (inter.kind == PendingInteractionKind.retrospectDiscard) {
+            s = engine.dispatch(
+              const ResolveRetrospectAction(playerId: 'human', discard: false),
+            );
+          } else if (inter.kind == PendingInteractionKind.enlistmentInspect) {
+            s = engine.dispatch(
+              ResolveEnlistmentAction(
+                playerId: 'human',
+                chosenCardId: inter.cardCandidates.first.id,
+              ),
+            );
+          }
+        } else if (s.phase == GamePhase.resolvingStep) {
+          s = engine.dispatch(const AdvanceStepRevealAction());
+        } else if (s.phase == GamePhase.stepDecision) {
+          s = engine.dispatch(const DrawCardAction(playerId: 'human'));
+        } else {
+          break;
+        }
+      }
+
+      expect(guard, lessThan(200));
+      expect(s.phase, GamePhase.settlingEffects);
+      expect(s.stepNumber, 21);
+      final humanAfter = s.playerById('human');
+      expect(humanAfter.busted, isFalse);
+      expect(humanAfter.stood, isTrue);
+      expect(humanAfter.drawPile, isNotEmpty);
+      expect(humanAfter.hand.length, lessThanOrEqualTo(3));
+      expect(humanAfter.roundLogs, contains('达到单轮 21 回合上限，强制停牌'));
+      expect(s.battleLog, contains('[R3·S21] 达到单轮 21 回合上限，全员强制停牌进入结算'));
+    });
+  });
 }

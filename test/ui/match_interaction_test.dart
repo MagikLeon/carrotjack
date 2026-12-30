@@ -6092,6 +6092,278 @@ void main() {
       },
     );
   });
+
+  group('T1 Round Step Cap Top Bar & Status Indicators', () {
+    GameState buildStepCapUiState({
+      required MatchFormat format,
+      required int roundNumber,
+      required int stepNumber,
+      bool humanStood = false,
+      RoundModifierId? modifier,
+    }) {
+      const sampleHand = [
+        PlayingCard(id: 'sc_h1', suit: CardSuit.heart, rank: CardRank.seven),
+        PlayingCard(id: 'sc_h2', suit: CardSuit.spade, rank: CardRank.five),
+      ];
+      const sampleDeck = [
+        PlayingCard(id: 'sc_d1', suit: CardSuit.club, rank: CardRank.four),
+        PlayingCard(id: 'sc_d2', suit: CardSuit.diamond, rank: CardRank.six),
+      ];
+      return GameState(
+        config: GameBalanceConfig(
+          matchFormat: format,
+          enableRoundModifiers: modifier != null,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: roundNumber,
+        stepNumber: stepNumber,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        activeRoundModifier: modifier,
+        players: [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 6,
+            permanentDeck: const [...sampleHand, ...sampleDeck],
+            drawPile: sampleDeck,
+            hand: sampleHand,
+            stood: humanStood,
+            blessings: const [],
+          ),
+          const PlayerState(
+            id: 'ai_1',
+            name: '塞什卡信使',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: sampleDeck,
+            drawPile: sampleDeck,
+            hand: sampleHand,
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_2',
+            name: '卡兹戴尔巫师',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: sampleDeck,
+            drawPile: sampleDeck,
+            hand: sampleHand,
+            blessings: [],
+          ),
+          const PlayerState(
+            id: 'ai_3',
+            name: '佩丽卡助手',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: sampleDeck,
+            drawPile: sampleDeck,
+            hand: sampleHand,
+            blessings: [],
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'Top bar switches cleanly across step 17, 18, and 21 in both survival and points formats with zero overflow at 800x360',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        Future<void> pumpState(GameState s, String scopeKey) async {
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          final container = ProviderContainer(
+            overrides: [
+              matchControllerProvider.overrideWith(
+                () => _FixedMatchController(s),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+
+          try {
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                key: ValueKey(scopeKey),
+                container: container,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: buildEndfieldTheme(),
+                  home: const EnchantmentClockScope(
+                    pinnedPhase: 0.25,
+                    child: MatchScreen(),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 220));
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError for $scopeKey at 800x360: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+          }
+        }
+
+        // 1. Survival mode: step 17 -> concise label, normal border, standard status
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.survival,
+            roundNumber: 2,
+            stepNumber: 17,
+          ),
+          'surv_17',
+        );
+        expect(find.text('2轮  第17回合'), findsOneWidget);
+        expect(find.text('决策阶段'), findsOneWidget);
+        expect(find.text('终局回合（本回合后全员强制停牌）'), findsNothing);
+        final surv17Box = tester.widget<Container>(
+          find.byKey(const ValueKey('top_bar_round_step_badge')),
+        );
+        expect(
+          ((surv17Box.decoration! as BoxDecoration).border! as Border)
+              .top
+              .color,
+          EndfieldColors.borderBright,
+        );
+
+        // 2. Survival mode: step 18 -> warning fraction + yellowDark border
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.survival,
+            roundNumber: 2,
+            stepNumber: 18,
+          ),
+          'surv_18',
+        );
+        expect(find.text('2轮  第18/21回合'), findsOneWidget);
+        expect(find.text('决策阶段'), findsOneWidget);
+        expect(find.text('终局回合（本回合后全员强制停牌）'), findsNothing);
+        final surv18Box = tester.widget<Container>(
+          find.byKey(const ValueKey('top_bar_round_step_badge')),
+        );
+        expect(
+          ((surv18Box.decoration! as BoxDecoration).border! as Border)
+              .top
+              .color,
+          EndfieldColors.yellowDark,
+        );
+
+        // 3. Survival mode: step 21 (actionable) -> magenta highlight + final step status text
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.survival,
+            roundNumber: 2,
+            stepNumber: 21,
+            modifier: RoundModifierId.goldTide,
+          ),
+          'surv_21',
+        );
+        final surv21Text = tester.widget<Text>(find.text('2轮  末回合 21/21'));
+        expect(surv21Text.style?.color, EndfieldColors.magenta);
+        expect(find.text('终局回合（本回合后全员强制停牌）'), findsOneWidget);
+        final surv21Box = tester.widget<Container>(
+          find.byKey(const ValueKey('top_bar_round_step_badge')),
+        );
+        expect(
+          ((surv21Box.decoration! as BoxDecoration).border! as Border)
+              .top
+              .color,
+          EndfieldColors.magenta,
+        );
+
+        // 4. Survival mode: step 21 when local player already stood -> shows waiting status instead
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.survival,
+            roundNumber: 2,
+            stepNumber: 21,
+            humanStood: true,
+          ),
+          'surv_21_stood',
+        );
+        expect(find.text('2轮  末回合 21/21'), findsOneWidget);
+        expect(find.text('等待对手完成本轮...'), findsOneWidget);
+        expect(find.text('终局回合（本回合后全员强制停牌）'), findsNothing);
+
+        // 5. Points mode (final double round 7/8 + active modifier stress test at 800x360):
+        // step 17 -> 第17回合
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.points,
+            roundNumber: 7,
+            stepNumber: 17,
+            modifier: RoundModifierId.spadeAssassin,
+          ),
+          'pts_17',
+        );
+        expect(find.text('第 7 / 8 轮'), findsOneWidget);
+        expect(find.text('第17回合'), findsOneWidget);
+        expect(find.text('决策阶段'), findsOneWidget);
+
+        // step 18 -> 第18/21回合 + yellowDark border
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.points,
+            roundNumber: 7,
+            stepNumber: 18,
+            modifier: RoundModifierId.spadeAssassin,
+          ),
+          'pts_18',
+        );
+        expect(find.text('第 7 / 8 轮'), findsOneWidget);
+        expect(find.text('第18/21回合'), findsOneWidget);
+        expect(find.text('决策阶段'), findsOneWidget);
+        final pts18Box = tester.widget<Container>(
+          find.byKey(const ValueKey('top_bar_round_step_badge')),
+        );
+        expect(
+          ((pts18Box.decoration! as BoxDecoration).border! as Border).top.color,
+          EndfieldColors.yellowDark,
+        );
+
+        // step 21 -> 末回合 21/21 + magenta border + final step status text
+        await pumpState(
+          buildStepCapUiState(
+            format: MatchFormat.points,
+            roundNumber: 7,
+            stepNumber: 21,
+            modifier: RoundModifierId.spadeAssassin,
+          ),
+          'pts_21',
+        );
+        expect(find.text('第 7 / 8 轮'), findsOneWidget);
+        final pts21Text = tester.widget<Text>(find.text('末回合 21/21'));
+        expect(pts21Text.style?.color, EndfieldColors.magenta);
+        expect(find.text('终局回合（本回合后全员强制停牌）'), findsOneWidget);
+        final pts21Box = tester.widget<Container>(
+          find.byKey(const ValueKey('top_bar_round_step_badge')),
+        );
+        expect(
+          ((pts21Box.decoration! as BoxDecoration).border! as Border).top.color,
+          EndfieldColors.magenta,
+        );
+      },
+    );
+  });
 }
 
 class _ChangeSpyController extends MatchController {

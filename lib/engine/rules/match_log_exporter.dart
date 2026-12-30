@@ -37,7 +37,7 @@ class MatchLogExporter {
         : '第 ${state.roundNumber} 轮';
     buf.writeln('=== 巫数乱斗：改$versionSuffix｜详细战局日志导出 ===');
     buf.writeln(
-      '轮次: $roundHeader 第 ${state.stepNumber} 回合'
+      '轮次: $roundHeader 第 ${state.stepNumber}/${state.config.maxStepsPerRound} 回合'
       '｜阶段: ${_phaseLabel(state.phase)} (${state.phase.name})'
       '｜先手: $starterLabel'
       '｜AI难度: ${state.aiDifficulty.name}',

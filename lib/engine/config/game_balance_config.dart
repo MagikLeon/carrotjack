@@ -243,6 +243,7 @@ class GameBalanceConfig {
     this.initialGold = 3,
     this.defaultPointLimit = 21,
     this.defaultHandLimit = 15,
+    this.maxStepsPerRound = 21,
     this.maxNormalBlessings = 4,
     this.shopSlotCount = 5,
     this.normalBlessingPrice = 6,
@@ -290,6 +291,9 @@ class GameBalanceConfig {
   final int initialGold;
   final int defaultPointLimit;
   final int defaultHandLimit;
+
+  /// Hard cap on steps per round across all formats and card pools.
+  final int maxStepsPerRound;
   final int maxNormalBlessings;
 
   // Shop slots & pricing
