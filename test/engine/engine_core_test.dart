@@ -12,6 +12,8 @@ import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
+import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/engine/projection/state_projector.dart';
 import 'package:carrotjack/engine/rules/blessing_effects.dart';
 import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/engine/rules/match_log_exporter.dart';
@@ -6262,6 +6264,572 @@ void main() {
       expect(humanAfter.hand.length, lessThanOrEqualTo(3));
       expect(humanAfter.roundLogs, contains('达到单轮 21 回合上限，强制停牌'));
       expect(s.battleLog, contains('[R3·S21] 达到单轮 21 回合上限，全员强制停牌进入结算'));
+    });
+  });
+
+  group('Blind Box Per-Seat Settlement Reveal (T3a)', () {
+    test('isPlayerBlindHiddenFor & hasAnyBlindHiddenOpponentFor act as single source of truth across all phases', () {
+      final baseState = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: GamePhase.stepDecision,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        players: const [
+          PlayerState(
+            id: 'p0',
+            name: '本机',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p1',
+            name: '对手一',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p2',
+            name: '对手二',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+      );
+
+      // Mid-round: self is never hidden, all opponents are hidden.
+      expect(baseState.isPlayerBlindHiddenFor('p0', 'p0'), isFalse);
+      expect(baseState.isPlayerBlindHiddenFor('p1', 'p0'), isTrue);
+      expect(baseState.isPlayerBlindHiddenFor('p2', 'p0'), isTrue);
+      expect(baseState.hasAnyBlindHiddenOpponentFor('p0'), isTrue);
+
+      final resolving = baseState.copyWith(phase: GamePhase.resolvingStep);
+      expect(resolving.isPlayerBlindHiddenFor('p1', 'p0'), isTrue);
+      expect(resolving.hasAnyBlindHiddenOpponentFor('p0'), isTrue);
+
+      // Settling: unrevealed opponents stay hidden; revealed opponents unseal one by one.
+      final settlingEmpty = baseState.copyWith(
+        phase: GamePhase.settlingEffects,
+        blindRevealedPlayerIds: const [],
+      );
+      expect(settlingEmpty.isPlayerBlindHiddenFor('p0', 'p0'), isFalse);
+      expect(settlingEmpty.isPlayerBlindHiddenFor('p1', 'p0'), isTrue);
+      expect(settlingEmpty.isPlayerBlindHiddenFor('p2', 'p0'), isTrue);
+      expect(settlingEmpty.hasAnyBlindHiddenOpponentFor('p0'), isTrue);
+
+      final settlingPartial = settlingEmpty.copyWith(
+        blindRevealedPlayerIds: const ['p1'],
+      );
+      expect(settlingPartial.isPlayerBlindHiddenFor('p1', 'p0'), isFalse);
+      expect(settlingPartial.isPlayerBlindHiddenFor('p2', 'p0'), isTrue);
+      expect(settlingPartial.hasAnyBlindHiddenOpponentFor('p0'), isTrue);
+
+      final settlingAllOpps = settlingEmpty.copyWith(
+        blindRevealedPlayerIds: const ['p1', 'p2'],
+      );
+      expect(settlingAllOpps.isPlayerBlindHiddenFor('p1', 'p0'), isFalse);
+      expect(settlingAllOpps.isPlayerBlindHiddenFor('p2', 'p0'), isFalse);
+      expect(settlingAllOpps.hasAnyBlindHiddenOpponentFor('p0'), isFalse);
+
+      // Post-settlement phases never hide.
+      for (final phase in [
+        GamePhase.roundSettlement,
+        GamePhase.shop,
+        GamePhase.matchOver,
+      ]) {
+        final s = settlingEmpty.copyWith(phase: phase);
+        expect(s.isPlayerBlindHiddenFor('p1', 'p0'), isFalse);
+        expect(s.hasAnyBlindHiddenOpponentFor('p0'), isFalse);
+      }
+
+      // Non-blind round never hides.
+      final normalRound = baseState.copyWith(clearActiveRoundModifier: true);
+      expect(normalRound.isPlayerBlindHiddenFor('p1', 'p0'), isFalse);
+      expect(normalRound.hasAnyBlindHiddenOpponentFor('p0'), isFalse);
+    });
+
+    test('Final draw transitioning into settlingEffects never leaks unrevealed opponent hands or draw events', () {
+      const oppInitialCard = PlayingCard(
+        id: 'opp_c1',
+        suit: CardSuit.heart,
+        rank: CardRank.king,
+        enchantment: CardEnchantment.gold,
+      );
+      const oppBustCard = PlayingCard(
+        id: 'opp_c2',
+        suit: CardSuit.diamond,
+        rank: CardRank.queen,
+      );
+      const oppThirdCard = PlayingCard(
+        id: 'opp_c3',
+        suit: CardSuit.club,
+        rank: CardRank.ten,
+      );
+      const oppStoodCard = PlayingCard(
+        id: 'opp2_c1',
+        suit: CardSuit.spade,
+        rank: CardRank.nine,
+        enchantment: CardEnchantment.ember,
+        emberTier: 2,
+      );
+      const humanCard = PlayingCard(
+        id: 'hum_c1',
+        suit: CardSuit.heart,
+        rank: CardRank.ten,
+      );
+
+      final preFinalDraw = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 3,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 1,
+        phase: GamePhase.resolvingStep,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        revealDrawQueue: const [1],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [humanCard],
+            drawPile: [],
+            hand: [humanCard],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '对手甲',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [oppInitialCard, oppBustCard, oppThirdCard],
+            drawPile: [oppThirdCard],
+            hand: [oppInitialCard, oppBustCard],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '对手乙',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [oppStoodCard],
+            drawPile: [],
+            hand: [oppStoodCard],
+            stood: true,
+            roundPointAdjustment: 4,
+            sevenTransgressionCount: 1,
+            blessings: [],
+            roundLogs: ['抽到 ♠9'],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: '对手丙',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [],
+            drawPile: [],
+            hand: [
+              PlayingCard(id: 'a3_1', suit: CardSuit.club, rank: CardRank.king),
+              PlayingCard(
+                id: 'a3_2',
+                suit: CardSuit.heart,
+                rank: CardRank.queen,
+              ),
+              PlayingCard(
+                id: 'a3_3',
+                suit: CardSuit.spade,
+                rank: CardRank.five,
+              ),
+            ],
+            busted: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(preFinalDraw, seed: 42);
+      final afterFinalDraw = engine.dispatch(const AdvanceStepRevealAction());
+
+      // Transitioned immediately into settlingEffects, with zero seats revealed yet!
+      expect(afterFinalDraw.phase, GamePhase.settlingEffects);
+      expect(afterFinalDraw.blindRevealedPlayerIds, isEmpty);
+      expect(afterFinalDraw.playerById('ai_1').busted, isTrue);
+
+      final projected = StateProjector.projectForViewer(
+        afterFinalDraw,
+        'human',
+      );
+      // All opponents (including newly busted ai_1, stood ai_2, already-busted ai_3) stay redacted!
+      for (final oppId in const ['ai_1', 'ai_2', 'ai_3']) {
+        final opp = projected.playerById(oppId);
+        expect(opp.hand.every((c) => c.isBlindHidden), isTrue);
+        expect(opp.roundLogs, isEmpty);
+      }
+      expect(projected.playerById('ai_1').hand.first.id, 'opp_c1');
+      expect(
+        projected.playerById('ai_1').hand.first.enchantment,
+        CardEnchantment.gold,
+      );
+      expect(projected.playerById('ai_2').hand.single.enchantment, isNull);
+      expect(projected.playerById('ai_2').roundPointAdjustment, 0);
+      expect(projected.playerById('ai_2').sevenTransgressionCount, 0);
+
+      // Final draw & bust events in lastDispatchEvents are also redacted!
+      final drawEv = projected.lastDispatchEvents.firstWhere(
+        (e) => e.timing == TriggerTiming.cardDraw,
+      );
+      expect(drawEv.sourceName, '抽牌（暗牌）');
+      expect(drawEv.isBlindCardReveal, isTrue);
+      expect(drawEv.seatDeltas.single.snapshot?.currentPoints, 0);
+      final bustEv = projected.lastDispatchEvents.firstWhere(
+        (e) => e.timing == TriggerTiming.bust,
+      );
+      expect(bustEv.effects.single.label, '点数超出上限');
+      expect(bustEv.seatDeltas.single.snapshot?.busted, isTrue);
+      expect(bustEv.seatDeltas.single.snapshot?.currentPoints, 0);
+
+      // Current-round battle log stays redacted for opponents.
+      expect(
+        projected.battleLog.any(
+          (l) => l.contains('♣10') || l.contains('30/21'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('AdvanceSettlementStepAction reveals clockwise one seat at a time before blessings, including busted opponents and self, and round-trips EngineJson', () {
+      const demonJ = PlayingCard(
+        id: 'd_j',
+        suit: CardSuit.spade,
+        rank: CardRank.jack,
+      );
+      const demonQ = PlayingCard(
+        id: 'd_q',
+        suit: CardSuit.heart,
+        rank: CardRank.queen,
+      );
+      const demonK = PlayingCard(
+        id: 'd_k',
+        suit: CardSuit.club,
+        rank: CardRank.king,
+      );
+      const sevenCard = PlayingCard(
+        id: 's_7',
+        suit: CardSuit.heart,
+        rank: CardRank.seven,
+      );
+      const tenCard = PlayingCard(
+        id: 's_10',
+        suit: CardSuit.diamond,
+        rank: CardRank.ten,
+      );
+      const busted1 = PlayingCard(
+        id: 'b_1',
+        suit: CardSuit.spade,
+        rank: CardRank.king,
+      );
+      const busted2 = PlayingCard(
+        id: 'b_2',
+        suit: CardSuit.heart,
+        rank: CardRank.queen,
+      );
+      const busted3 = PlayingCard(
+        id: 'b_3',
+        suit: CardSuit.club,
+        rank: CardRank.five,
+      );
+      const human1 = PlayingCard(
+        id: 'h_1',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+      const human2 = PlayingCard(
+        id: 'h_2',
+        suit: CardSuit.spade,
+        rank: CardRank.eight,
+      );
+
+      final settlingStart = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 3,
+        stepNumber: 4,
+        startingPlayerIndex: 1,
+        activePointerSeatIndex: 1,
+        phase: GamePhase.settlingEffects,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        settleQueue: const [1, 2, 3, 0],
+        blindRevealedPlayerIds: const [],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [human1, human2],
+            hand: [human1, human2],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '魔王席',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 8,
+            gold: 4,
+            permanentDeck: [demonJ, demonQ, demonK],
+            hand: [demonJ, demonQ, demonK],
+            permanentLimitBonus: 14,
+            roundExtraPoints: 3,
+            stood: true,
+            blessings: [OwnedBlessing(id: BlessingId.sanWeiMoWang)],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '膨胀席',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [sevenCard, tenCard],
+            hand: [sevenCard, tenCard],
+            stood: true,
+            blessings: [OwnedBlessing(id: BlessingId.qiDePengZhang)],
+          ),
+          PlayerState(
+            id: 'ai_3',
+            name: '爆牌席',
+            seatIndex: 3,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 4,
+            permanentDeck: [busted1, busted2, busted3],
+            hand: [busted1, busted2, busted3],
+            roundExtraPoints: 5,
+            busted: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      // Empty blindRevealedPlayerIds is omitted from JSON and defaults to empty.
+      final emptyJson = EngineJson.gameStateToJson(settlingStart);
+      expect(emptyJson.containsKey('blindRevealedPlayerIds'), isFalse);
+      expect(
+        EngineJson.gameStateFromJson(emptyJson).blindRevealedPlayerIds,
+        isEmpty,
+      );
+
+      final engine = GameEngine.fromState(settlingStart, seed: 99);
+
+      // Step 1: Seat 1 (ai_1, 三位魔王) reveals BEFORE 三位魔王 fires.
+      final s1 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(s1.blindRevealedPlayerIds, const ['ai_1']);
+      expect(s1.lastDispatchEvents.length, 2);
+      final reveal1 = s1.lastDispatchEvents[0];
+      expect(reveal1.playerId, 'ai_1');
+      expect(reveal1.timing, TriggerTiming.settlement);
+      expect(reveal1.modifierId, RoundModifierId.blindBoxTable);
+      expect(reveal1.sourceName, '盲盒揭晓');
+      expect(reveal1.sourceSubtitle, '异变 · 逐席亮牌');
+      expect(reveal1.effects.map((e) => e.label).toList(), const [
+        '亮牌基础点数 30 / 上限 35',
+        '已有额外点数 +3',
+      ]);
+      expect(reveal1.seatDeltas.single.snapshot?.currentPoints, 30);
+      expect(reveal1.seatDeltas.single.snapshot?.pointLimit, 35);
+      expect(reveal1.seatDeltas.single.snapshot?.extraPoints, 3);
+      expect(reveal1.seatDeltas.single.snapshot?.busted, isFalse);
+
+      final demonEv = s1.lastDispatchEvents[1];
+      expect(demonEv.blessingId, BlessingId.sanWeiMoWang);
+      expect(demonEv.seatDeltas.single.snapshot?.currentPoints, 66);
+
+      // EngineJson round-trip preserves blindRevealedPlayerIds.
+      final s1Json = EngineJson.gameStateToJson(s1);
+      expect(s1Json['blindRevealedPlayerIds'], const ['ai_1']);
+      expect(
+        EngineJson.gameStateFromJson(s1Json).blindRevealedPlayerIds,
+        const ['ai_1'],
+      );
+
+      // Projection after Step 1: ai_1 is unmasked, ai_2 & busted ai_3 remain masked!
+      final view1 = StateProjector.projectForViewer(s1, 'human');
+      expect(
+        view1.playerById('ai_1').hand.every((c) => !c.isBlindHidden),
+        isTrue,
+      );
+      expect(view1.playerById('ai_1').hand[0].rank, CardRank.jack);
+      expect(
+        view1.playerById('ai_2').hand.every((c) => c.isBlindHidden),
+        isTrue,
+      );
+      expect(
+        view1.playerById('ai_3').hand.every((c) => c.isBlindHidden),
+        isTrue,
+      );
+      expect(
+        view1.lastDispatchEvents[0].seatDeltas.single.snapshot?.currentPoints,
+        30,
+      );
+      expect(
+        view1.lastDispatchEvents[1].seatDeltas.single.snapshot?.currentPoints,
+        66,
+      );
+
+      // Cross-seat event projection during settlingEffects keeps revealed ai_1 delta
+      // intact while stripping unrevealed ai_2 delta points.
+      final multiSeatEv = TriggerEvent(
+        id: 'ev_cross',
+        seatIndex: 1,
+        playerId: 'ai_1',
+        playerName: '魔王席',
+        timing: TriggerTiming.settlement,
+        sourceName: '测试跨席',
+        sourceSubtitle: '测试',
+        effects: const [],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'ai_1',
+            scoreDelta: 5,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 30,
+              pointLimit: 35,
+              extraPoints: 3,
+              busted: false,
+            ),
+          ),
+          TriggerSeatDelta(
+            seatIndex: 2,
+            playerId: 'ai_2',
+            scoreDelta: 4,
+            limitDelta: 2,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 17,
+              pointLimit: 23,
+              extraPoints: 2,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+      final projectedCross = StateProjector.projectEventsForViewer(s1, [
+        multiSeatEv,
+      ], 'human').single;
+      expect(projectedCross.seatDeltas[0].scoreDelta, 5);
+      expect(projectedCross.seatDeltas[0].snapshot?.currentPoints, 30);
+      expect(projectedCross.seatDeltas[1].scoreDelta, isNull);
+      expect(projectedCross.seatDeltas[1].limitDelta, 2);
+      expect(projectedCross.seatDeltas[1].snapshot?.currentPoints, 0);
+      expect(projectedCross.seatDeltas[1].snapshot?.extraPoints, 0);
+      expect(projectedCross.seatDeltas[1].snapshot?.pointLimit, 23);
+
+      // Step 2: Seat 2 (ai_2, 7的膨胀) reveals with pre-deletion basePoints 17 BEFORE 7的膨胀 fires.
+      final s2 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(s2.blindRevealedPlayerIds, const ['ai_1', 'ai_2']);
+      expect(s2.lastDispatchEvents.length, 2);
+      final reveal2 = s2.lastDispatchEvents[0];
+      expect(reveal2.playerId, 'ai_2');
+      expect(reveal2.timing, TriggerTiming.settlement);
+      expect(reveal2.modifierId, RoundModifierId.blindBoxTable);
+      expect(reveal2.effects.single.label, '亮牌基础点数 17 / 上限 21');
+      expect(reveal2.seatDeltas.single.snapshot?.currentPoints, 17);
+      expect(reveal2.seatDeltas.single.snapshot?.extraPoints, 0);
+      expect(s2.lastDispatchEvents[1].blessingId, BlessingId.qiDePengZhang);
+      expect(s2.lastDispatchEvents[1].removedCardIds, const ['s_10']);
+      expect(
+        s2.lastDispatchEvents[1].seatDeltas.single.snapshot?.currentPoints,
+        7,
+      );
+
+      final view2 = StateProjector.projectForViewer(s2, 'human');
+      expect(
+        view2.playerById('ai_2').hand.every((c) => !c.isBlindHidden),
+        isTrue,
+      );
+      expect(
+        view2.playerById('ai_3').hand.every((c) => c.isBlindHidden),
+        isTrue,
+      );
+
+      // Step 3: Seat 3 (ai_3, busted) reveals with busted label and 0 points/extra snapshot.
+      final s3 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(s3.blindRevealedPlayerIds, const ['ai_1', 'ai_2', 'ai_3']);
+      expect(s3.lastDispatchEvents.length, 1);
+      final reveal3 = s3.lastDispatchEvents.single;
+      expect(reveal3.playerId, 'ai_3');
+      expect(reveal3.timing, TriggerTiming.settlement);
+      expect(reveal3.modifierId, RoundModifierId.blindBoxTable);
+      expect(reveal3.effects.single.label, '本轮已爆牌 · 翻开 3 张手牌');
+      expect(reveal3.seatDeltas.single.snapshot?.currentPoints, 0);
+      expect(reveal3.seatDeltas.single.snapshot?.extraPoints, 0);
+      expect(reveal3.seatDeltas.single.snapshot?.busted, isTrue);
+
+      final view3 = StateProjector.projectForViewer(s3, 'human');
+      expect(
+        view3.playerById('ai_3').hand.every((c) => !c.isBlindHidden),
+        isTrue,
+      );
+      expect(view3.hasAnyBlindHiddenOpponentFor('human'), isFalse);
+
+      // Step 4: Seat 0 (human, self) also emits its own reveal event for uniform 4-seat pacing.
+      final s4 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(s4.blindRevealedPlayerIds, const [
+        'ai_1',
+        'ai_2',
+        'ai_3',
+        'human',
+      ]);
+      expect(s4.lastDispatchEvents.length, 1);
+      final reveal4 = s4.lastDispatchEvents.single;
+      expect(reveal4.playerId, 'human');
+      expect(reveal4.timing, TriggerTiming.settlement);
+      expect(reveal4.modifierId, RoundModifierId.blindBoxTable);
+      expect(reveal4.effects.single.label, '亮牌基础点数 17 / 上限 21');
+      expect(reveal4.seatDeltas.single.snapshot?.currentPoints, 17);
+
+      // Step 5: Queue empty -> finalizes into roundSettlement.
+      final s5 = engine.dispatch(const AdvanceSettlementStepAction());
+      expect(s5.phase, GamePhase.roundSettlement);
     });
   });
 }

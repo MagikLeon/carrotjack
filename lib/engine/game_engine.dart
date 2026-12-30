@@ -10,6 +10,7 @@ import 'models/game_state.dart';
 import 'models/player_model.dart';
 import 'models/round_modifier_model.dart';
 import 'models/shop_model.dart';
+import 'models/trigger_event.dart';
 import 'rules/blessing_effects.dart';
 import 'rules/ember_rules.dart';
 import 'rules/points_standings.dart';
@@ -329,6 +330,7 @@ class GameEngine {
       normalRoundsSinceModifier: modRoll.normalRoundsSinceModifier,
       revealDrawQueue: firstStepQueue,
       settleQueue: const [],
+      blindRevealedPlayerIds: const [],
       settledScores: const {},
       clearActiveSettlementBanner: true,
       clearLastSettlement: true,
@@ -787,6 +789,7 @@ class GameEngine {
     _state = _state.copyWith(
       phase: GamePhase.settlingEffects,
       settleQueue: queue,
+      blindRevealedPlayerIds: const [],
       settledScores: const {},
       activePointerSeatIndex: queue.isNotEmpty
           ? queue.first
@@ -817,6 +820,67 @@ class GameEngine {
       _state = _state.copyWith(settleQueue: remaining);
       if (remaining.isEmpty) _finalizeRoundSettlement();
       return;
+    }
+
+    var nextRevealedIds = _state.blindRevealedPlayerIds;
+    if (_state.activeRoundModifier == RoundModifierId.blindBoxTable &&
+        !nextRevealedIds.contains(p.id)) {
+      nextRevealedIds = List<String>.unmodifiable([...nextRevealedIds, p.id]);
+      final limit = p.pointLimit(config.defaultPointLimit);
+      final score = ScoreCalculator.evaluate(
+        hand: p.hand,
+        pointLimit: limit,
+        pointAdjustment: p.roundPointAdjustment,
+        sevenTransgressionCount: p.sevenTransgressionCount,
+        spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+          _state.activeRoundModifier,
+        ),
+      );
+      final initialBasePoints = p.busted ? 0 : score.currentPoints;
+      final initialExtra = p.busted ? 0 : p.totalExtraPoints;
+      final revealEffects = p.busted
+          ? <TriggerEffectItem>[
+              TriggerEffectItem(
+                icon: TriggerEffectIcon.bust,
+                label: '本轮已爆牌 · 翻开 ${p.hand.length} 张手牌',
+              ),
+            ]
+          : <TriggerEffectItem>[
+              TriggerEffectItem(
+                icon: TriggerEffectIcon.scoreSet,
+                label: '亮牌基础点数 $initialBasePoints / 上限 $limit',
+              ),
+              if (initialExtra > 0)
+                TriggerEffectItem(
+                  icon: TriggerEffectIcon.extraUp,
+                  label: '已有额外点数 +$initialExtra',
+                ),
+            ];
+      _runtime.emit(
+        TriggerEvent(
+          id: _runtime.nextEventId(),
+          seatIndex: p.seatIndex,
+          playerId: p.id,
+          playerName: p.name,
+          timing: TriggerTiming.settlement,
+          sourceName: '盲盒揭晓',
+          sourceSubtitle: '异变 · 逐席亮牌',
+          modifierId: RoundModifierId.blindBoxTable,
+          effects: List<TriggerEffectItem>.unmodifiable(revealEffects),
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: p.seatIndex,
+              playerId: p.id,
+              snapshot: VisualSeatSnapshot(
+                currentPoints: initialBasePoints,
+                pointLimit: limit,
+                extraPoints: initialExtra,
+                busted: p.busted,
+              ),
+            ),
+          ],
+        ),
+      );
     }
 
     final prevLogCount = p.roundLogs.length;
@@ -858,6 +922,7 @@ class GameEngine {
     _state = _state.copyWith(
       players: players,
       settleQueue: remaining,
+      blindRevealedPlayerIds: nextRevealedIds,
       settledScores: nextSettled,
       activePointerSeatIndex: seatIdx,
       activeSettlementBanner: banner,

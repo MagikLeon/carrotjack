@@ -10,6 +10,7 @@ import '../../engine/models/blessing_model.dart';
 import '../../engine/models/card_model.dart';
 import '../../engine/models/game_state.dart';
 import '../../engine/models/player_model.dart';
+import '../../engine/models/round_modifier_model.dart';
 import '../../engine/models/trigger_event.dart';
 import '../../engine/projection/state_projector.dart';
 import '../models/room_models.dart';
@@ -543,9 +544,14 @@ class RoomActor {
   int _scaleBeatMs(int baseMs) =>
       max(8, (baseMs / _config.animationSpeed.multiplier).round());
 
-  /// Mirrors `MatchController._durationMsForEvent` so server step pacing stays
-  /// synchronized with client playback even when many blessings chain together.
-  int _clientEventDurationMs(TriggerEvent ev) {
+  /// Mirrors `MatchAnimationTimings.eventDurationMs` for a given [speed] so
+  /// server step pacing stays synchronized with client playback even when many
+  /// blessings chain together.
+  static int clientEventDurationMsForSpeed(
+    TriggerEvent ev,
+    AnimationSpeed speed,
+  ) {
+    int scaleBeat(int baseMs) => max(8, (baseMs / speed.multiplier).round());
     final hasDialDelta = ev.seatDeltas.any(
       (d) =>
           d.resolvedScoreBadge != null ||
@@ -555,47 +561,55 @@ class RoomActor {
     if (ev.blessingId == BlessingId.sanWeiMoWang ||
         ev.blessingId == BlessingId.qiDeJieFang ||
         ev.blessingId == BlessingId.moWeiZhiJin) {
-      return _scaleBeatMs(1180) + 30 + _scaleBeatMs(420);
+      return scaleBeat(1180) + 30 + scaleBeat(420);
     }
     if (ev.blessingId == BlessingId.tongHua ||
         (ev.blessingId == BlessingId.jiQun &&
             ev.effects.any((e) => e.icon == TriggerEffectIcon.extraUp))) {
-      return _scaleBeatMs(960) + 30 + _scaleBeatMs(420);
+      return scaleBeat(960) + 30 + scaleBeat(420);
     }
     if (ev.blessingId == BlessingId.baoJun ||
         ev.blessingId == BlessingId.qiDeWanGe ||
         ev.blessingId == BlessingId.mingJie) {
-      return _scaleBeatMs(860) + 30 + _scaleBeatMs(360);
+      return scaleBeat(860) + 30 + scaleBeat(360);
+    }
+    if (ev.timing == TriggerTiming.settlement &&
+        ev.modifierId == RoundModifierId.blindBoxTable) {
+      return scaleBeat(520) + 30 + scaleBeat(320);
     }
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom ||
             ev.enchantment == CardEnchantment.ember)) {
-      return _scaleBeatMs(960) + 30 + (hasDialDelta ? _scaleBeatMs(300) : 0);
+      return scaleBeat(960) + 30 + (hasDialDelta ? scaleBeat(300) : 0);
     }
     if (ev.discardedCard != null) {
-      return _scaleBeatMs(520) + 30;
+      return scaleBeat(520) + 30;
     }
     if (ev.removedCardIds.isNotEmpty) {
       final count = max(1, ev.removedCardIds.length);
-      return _scaleBeatMs(440) +
-          (count - 1) * _scaleBeatMs(170) +
+      return scaleBeat(440) +
+          (count - 1) * scaleBeat(170) +
           30 +
-          (hasDialDelta ? _scaleBeatMs(320) : 0);
+          (hasDialDelta ? scaleBeat(320) : 0);
     }
     if (ev.cardMutations.isNotEmpty && hasDialDelta) {
-      return _scaleBeatMs(600) + 30 + _scaleBeatMs(300);
+      return scaleBeat(600) + 30 + scaleBeat(300);
     }
     return switch (ev.timing) {
-      TriggerTiming.cardDraw => _scaleBeatMs(270) + 30,
-      TriggerTiming.bustPrevention => _scaleBeatMs(820),
-      TriggerTiming.bust => _scaleBeatMs(640),
+      TriggerTiming.cardDraw => scaleBeat(270) + 30,
+      TriggerTiming.bustPrevention => scaleBeat(820),
+      TriggerTiming.bust => scaleBeat(640),
       TriggerTiming.roundStart ||
       TriggerTiming.drawEffect ||
       TriggerTiming.settlement ||
-      TriggerTiming.shop => _scaleBeatMs(660),
+      TriggerTiming.shop => scaleBeat(660),
     };
   }
+
+  /// Mirrors `MatchAnimationTimings.eventDurationMs` using this room's speed.
+  int _clientEventDurationMs(TriggerEvent ev) =>
+      clientEventDurationMsForSpeed(ev, _config.animationSpeed);
 
   int _delayForStep({
     required int baseMs,

@@ -17,6 +17,7 @@ import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
 import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
 import 'package:carrotjack/multiplayer/server/room_actor.dart';
 import 'package:carrotjack/multiplayer/server/ws_room_server.dart';
+import 'package:carrotjack/state/animation_timings.dart';
 
 /// Lightweight real `dart:io` WebSocket test client for full-stack server testing.
 class _TestWsClient {
@@ -1312,6 +1313,112 @@ void main() {
             }
           }
         }
+      }
+
+      // Verify per-seat blind-box settlement updates over WS kept unrevealed seats
+      // masked and emitted one blindBoxTable reveal event per revealed seat.
+      final blindSettlingMsgs = host.inbox
+          .whereType<MatchUpdateServerMessage>()
+          .where(
+            (m) =>
+                m.state.activeRoundModifier == RoundModifierId.blindBoxTable &&
+                m.state.phase == GamePhase.settlingEffects,
+          )
+          .toList();
+      if (seenModifiers.contains(RoundModifierId.blindBoxTable)) {
+        expect(blindSettlingMsgs, isNotEmpty);
+        final sawRevealEvent = blindSettlingMsgs.any(
+          (m) => m.events.any(MatchAnimationTimings.isBlindSeatRevealEvent),
+        );
+        expect(sawRevealEvent, isTrue);
+        for (final m in blindSettlingMsgs) {
+          for (final p in m.state.players) {
+            if (m.state.isPlayerBlindHiddenFor(p.id, host.playerId!)) {
+              expect(p.hand.every((c) => c.isBlindHidden), isTrue);
+            }
+          }
+        }
+      }
+    });
+
+    test('RoomActor._clientEventDurationMs stays lockstep-aligned with MatchAnimationTimings across 0.5x / 1x / 2x for blindSeatReveal', () {
+      expect(kMultiplayerProtocolVersion, 4);
+
+      const oppReveal = TriggerEvent(
+        id: 'ev_rev_opp',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手',
+        timing: TriggerTiming.settlement,
+        sourceName: '盲盒揭晓',
+        sourceSubtitle: '异变 · 逐席亮牌',
+        modifierId: RoundModifierId.blindBoxTable,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '亮牌基础点数 19 / 上限 21',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 19,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+      const selfReveal = TriggerEvent(
+        id: 'ev_rev_self',
+        seatIndex: 0,
+        playerId: 'p0',
+        playerName: '本机',
+        timing: TriggerTiming.settlement,
+        sourceName: '盲盒揭晓',
+        sourceSubtitle: '异变 · 逐席亮牌',
+        modifierId: RoundModifierId.blindBoxTable,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.scoreSet,
+            label: '亮牌基础点数 20 / 上限 21',
+          ),
+        ],
+        seatDeltas: [
+          TriggerSeatDelta(
+            seatIndex: 0,
+            playerId: 'p0',
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 20,
+              pointLimit: 21,
+              extraPoints: 0,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+
+      for (final speed in AnimationSpeed.values) {
+        final expectedOpp = MatchAnimationTimings.eventDurationMs(
+          oppReveal,
+          speed: speed,
+        );
+        final expectedSelf = MatchAnimationTimings.eventDurationMs(
+          selfReveal,
+          speed: speed,
+        );
+        expect(expectedOpp, expectedSelf);
+        expect(
+          RoomActor.clientEventDurationMsForSpeed(oppReveal, speed),
+          expectedOpp,
+        );
+        expect(
+          RoomActor.clientEventDurationMsForSpeed(selfReveal, speed),
+          expectedSelf,
+        );
       }
     });
   });

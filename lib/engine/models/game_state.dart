@@ -115,6 +115,7 @@ class GameState {
     this.normalRoundsSinceModifier = 0,
     this.revealDrawQueue = const [],
     this.settleQueue = const [],
+    this.blindRevealedPlayerIds = const [],
     this.settledScores = const {},
     this.activeSettlementBanner,
     this.lastDispatchEvents = const [],
@@ -159,6 +160,9 @@ class GameState {
   /// Ordered clockwise queue of seat indices waiting to trigger "结算时" blessings.
   final List<int> settleQueue;
 
+  /// Player IDs already revealed during [GamePhase.settlingEffects] under 《盲盒牌桌》.
+  final List<String> blindRevealedPlayerIds;
+
   /// Settled scores accumulated per player during [GamePhase.settlingEffects].
   final Map<String, SettledScoreSnapshot> settledScores;
 
@@ -188,10 +192,38 @@ class GameState {
   final String? winnerId;
   final List<String> battleLog;
 
-  /// Whether 《盲盒牌桌》 opponent hidden-card redaction is currently active.
+  /// Whether 《盲盒牌桌》 mid-round hidden-card phase is currently active.
+  /// For per-seat redaction (including [GamePhase.settlingEffects]), prefer
+  /// [isPlayerBlindHiddenFor] / [hasAnyBlindHiddenOpponentFor].
   bool get isBlindBoxActive =>
       activeRoundModifier == RoundModifierId.blindBoxTable &&
       (phase == GamePhase.stepDecision || phase == GamePhase.resolvingStep);
+
+  /// Single source of truth for whether [playerId]'s cards, score, and
+  /// round-private info are currently blind-hidden from [viewerId].
+  bool isPlayerBlindHiddenFor(String playerId, String viewerId) {
+    if (activeRoundModifier != RoundModifierId.blindBoxTable) return false;
+    if (playerId == viewerId) return false;
+    return switch (phase) {
+      GamePhase.stepDecision || GamePhase.resolvingStep => true,
+      GamePhase.settlingEffects => !blindRevealedPlayerIds.contains(playerId),
+      GamePhase.roundSettlement ||
+      GamePhase.shop ||
+      GamePhase.matchOver => false,
+    };
+  }
+
+  /// Whether any opponent (`p.id != viewerId`) is still blind-hidden for
+  /// [viewerId] (including unrevealed opponents during [GamePhase.settlingEffects]).
+  bool hasAnyBlindHiddenOpponentFor(String viewerId) {
+    if (activeRoundModifier != RoundModifierId.blindBoxTable) return false;
+    if (phase != GamePhase.stepDecision &&
+        phase != GamePhase.resolvingStep &&
+        phase != GamePhase.settlingEffects) {
+      return false;
+    }
+    return players.any((p) => isPlayerBlindHiddenFor(p.id, viewerId));
+  }
 
   PlayerState get humanPlayer => players.firstWhere(
     (p) => p.seatType == SeatType.human,
@@ -220,6 +252,7 @@ class GameState {
     int? normalRoundsSinceModifier,
     List<int>? revealDrawQueue,
     List<int>? settleQueue,
+    List<String>? blindRevealedPlayerIds,
     Map<String, SettledScoreSnapshot>? settledScores,
     String? activeSettlementBanner,
     bool clearActiveSettlementBanner = false,
@@ -254,6 +287,8 @@ class GameState {
           normalRoundsSinceModifier ?? this.normalRoundsSinceModifier,
       revealDrawQueue: revealDrawQueue ?? this.revealDrawQueue,
       settleQueue: settleQueue ?? this.settleQueue,
+      blindRevealedPlayerIds:
+          blindRevealedPlayerIds ?? this.blindRevealedPlayerIds,
       settledScores: settledScores ?? this.settledScores,
       activeSettlementBanner: clearActiveSettlementBanner
           ? null

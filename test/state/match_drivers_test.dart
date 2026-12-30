@@ -100,6 +100,7 @@ TriggerEvent _sampleEvent({
   TriggerTiming timing = TriggerTiming.drawEffect,
   BlessingId? blessingId,
   CardEnchantment? enchantment,
+  RoundModifierId? modifierId,
   String? subjectCardId,
   PlayingCard? discardedCard,
   List<String> removedCardIds = const [],
@@ -116,6 +117,7 @@ TriggerEvent _sampleEvent({
     effects: const [],
     blessingId: blessingId,
     enchantment: enchantment,
+    modifierId: modifierId,
     subjectCardId: subjectCardId,
     discardedCard: discardedCard,
     removedCardIds: removedCardIds,
@@ -289,6 +291,73 @@ void main() {
         MatchAnimationTimings.roundStartBannerWaitMs(AnimationSpeed.fast),
         680,
       );
+    });
+
+    test('blindSeatReveal two-phase timings match across 0.5x / 1x / 2x with unscaled +30ms margin', () {
+      final revealEvent = _sampleEvent(
+        id: 'blind_rev',
+        playerId: 'ai_1',
+        seatIndex: 1,
+        timing: TriggerTiming.settlement,
+        modifierId: RoundModifierId.blindBoxTable,
+      );
+      final selfRevealEvent = _sampleEvent(
+        id: 'blind_rev_self',
+        playerId: 'human',
+        seatIndex: 0,
+        timing: TriggerTiming.settlement,
+        modifierId: RoundModifierId.blindBoxTable,
+      );
+      final roundStartBlindEvent = _sampleEvent(
+        id: 'blind_start',
+        timing: TriggerTiming.roundStart,
+        modifierId: RoundModifierId.blindBoxTable,
+      );
+
+      expect(MatchAnimationTimings.isBlindSeatRevealEvent(revealEvent), isTrue);
+      expect(
+        MatchAnimationTimings.isBlindSeatRevealEvent(selfRevealEvent),
+        isTrue,
+      );
+      expect(
+        MatchAnimationTimings.isBlindSeatRevealEvent(roundStartBlindEvent),
+        isFalse,
+      );
+      expect(MatchAnimationTimings.isBlindSeatRevealEvent(null), isFalse);
+      expect(MatchAnimationTimings.isTwoPhaseEvent(revealEvent), isTrue);
+      expect(MatchAnimationTimings.isTwoPhaseEvent(selfRevealEvent), isTrue);
+
+      final expected = {
+        AnimationSpeed.slow: (animMs: 1070, applyHoldMs: 640, totalMs: 1710),
+        AnimationSpeed.normal: (animMs: 550, applyHoldMs: 320, totalMs: 870),
+        AnimationSpeed.fast: (animMs: 290, applyHoldMs: 160, totalMs: 450),
+      };
+      for (final entry in expected.entries) {
+        final speed = entry.key;
+        final exp = entry.value;
+        expect(
+          MatchAnimationTimings.blindSeatRevealAnimMs(speed),
+          MatchAnimationTimings.scaleMs(520, speed),
+        );
+        expect(
+          MatchAnimationTimings.blindSeatRevealAnimDuration(speed),
+          Duration(milliseconds: MatchAnimationTimings.scaleMs(520, speed)),
+        );
+        expect(MatchAnimationTimings.blindSeatRevealWaitMs(speed), exp.animMs);
+
+        for (final ev in [revealEvent, selfRevealEvent]) {
+          final phases = MatchAnimationTimings.eventPhaseTimings(
+            ev,
+            speed: speed,
+          );
+          expect(phases.animMs, exp.animMs);
+          expect(phases.applyHoldMs, exp.applyHoldMs);
+          expect(
+            MatchAnimationTimings.eventDurationMs(ev, speed: speed),
+            exp.totalMs,
+          );
+        }
+      }
     });
   });
 
@@ -603,6 +672,153 @@ void main() {
         expect(ai.hand.every((c) => !c.isBlindHidden), isTrue);
       }
 
+      driver.dispose();
+    });
+
+    test('LocalMatchDriver keeps unrevealed opponents masked during settlingEffects and plays two-phase blind reveal per seat', () async {
+      final host = _FakeMatchDriverHost();
+      const opp1Card = PlayingCard(
+        id: 'o1',
+        suit: CardSuit.heart,
+        rank: CardRank.nine,
+      );
+      const opp2Card = PlayingCard(
+        id: 'o2',
+        suit: CardSuit.club,
+        rank: CardRank.eight,
+      );
+      const humanCard = PlayingCard(
+        id: 'h1',
+        suit: CardSuit.spade,
+        rank: CardRank.ten,
+      );
+      final settlingBlind = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 2,
+        stepNumber: 2,
+        startingPlayerIndex: 1,
+        activePointerSeatIndex: 1,
+        phase: GamePhase.settlingEffects,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        settleQueue: const [1, 2, 0],
+        blindRevealedPlayerIds: const [],
+        players: const [
+          PlayerState(
+            id: 'human',
+            name: '管理员',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [humanCard],
+            hand: [humanCard],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_1',
+            name: '对手一',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [opp1Card],
+            hand: [opp1Card],
+            stood: true,
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'ai_2',
+            name: '对手二',
+            seatIndex: 2,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 3,
+            permanentDeck: [opp2Card],
+            hand: [opp2Card],
+            stood: true,
+            blessings: [],
+          ),
+        ],
+      );
+
+      final engine = GameEngine.fromState(settlingBlind, seed: 88);
+      final gates = <Completer<void>>[];
+      final recordedDelays = <Duration>[];
+      final driver = LocalMatchDriver(
+        host: host,
+        engine: engine,
+        localPlayerId: 'human',
+        delay: (d) {
+          recordedDelays.add(d);
+          final c = Completer<void>();
+          gates.add(c);
+          return c.future;
+        },
+      );
+
+      driver.start();
+      await _pumpMicrotasks(5);
+
+      // Before first AdvanceSettlementStepAction fires (waiting pointer turn):
+      // BOTH opponents remain hidden in UI state!
+      expect(host.currentState!.phase, GamePhase.settlingEffects);
+      expect(
+        host.currentState!.playerById('ai_1').hand.single.isBlindHidden,
+        isTrue,
+      );
+      expect(
+        host.currentState!.playerById('ai_2').hand.single.isBlindHidden,
+        isTrue,
+      );
+
+      // Finish pointer turn -> ai_1 reveal starts Phase 1 (playbackEffectApplied == false).
+      gates.removeAt(0).complete();
+      await _pumpMicrotasks(5);
+
+      expect(
+        MatchAnimationTimings.isBlindSeatRevealEvent(
+          host.currentState!.activePlaybackEvent,
+        ),
+        isTrue,
+      );
+      expect(host.currentState!.activePlaybackEvent!.playerId, 'ai_1');
+      expect(host.currentState!.playbackEffectApplied, isFalse);
+      expect(
+        host.currentState!.playerById('ai_1').hand.single.isBlindHidden,
+        isFalse,
+      );
+      expect(
+        host.currentState!.playerById('ai_2').hand.single.isBlindHidden,
+        isTrue,
+      );
+      expect(recordedDelays.last, const Duration(milliseconds: 550));
+
+      // Finish Phase 1 (550ms) -> Phase 2 applies real snapshot (9) and holds 320ms.
+      gates.removeAt(0).complete();
+      await _pumpMicrotasks(5);
+
+      expect(host.currentState!.playbackEffectApplied, isTrue);
+      expect(
+        host.currentState!.playbackSeatSnapshots['ai_1']?.currentPoints,
+        9,
+      );
+      expect(
+        host.currentState!.playerById('ai_2').hand.single.isBlindHidden,
+        isTrue,
+      );
+      expect(recordedDelays.last, const Duration(milliseconds: 320));
+
+      // Drain remaining gates cleanly.
+      while (gates.isNotEmpty) {
+        gates.removeAt(0).complete();
+        await _pumpMicrotasks(5);
+      }
+      expect(engine.state.phase, GamePhase.roundSettlement);
       driver.dispose();
     });
   });
@@ -938,6 +1154,114 @@ void main() {
       expect(host.currentState!.activePlaybackEvent, isNull);
       expect(host.currentState!.playbackEffectApplied, isTrue);
       driver.dispose();
+    });
+
+    test('RemoteMatchDriver plays blindSeatReveal in two phases (false -> true) with exact scaled delays across speeds', () async {
+      for (final speed in AnimationSpeed.values) {
+        final host = _FakeMatchDriverHost();
+        final engine = GameEngine(seed: 29);
+        final prevState = engine.state.copyWith(
+          phase: GamePhase.settlingEffects,
+          activeRoundModifier: RoundModifierId.blindBoxTable,
+          blindRevealedPlayerIds: const [],
+        );
+        final completers = <Completer<void>>[];
+        final delays = <Duration>[];
+        final driver = RemoteMatchDriver(
+          host: host,
+          localPlayerId: prevState.players[0].id,
+          hostRules: MatchRulesConfig(animationSpeed: speed),
+          onDispatchAction: (_) {},
+          onRematch: () {},
+          onLeave: () {},
+          delay: (d) {
+            delays.add(d);
+            final c = Completer<void>();
+            completers.add(c);
+            return c.future;
+          },
+        );
+        driver.start();
+        driver.applyMatchUpdate(
+          seq: 1,
+          authoritativeState: prevState,
+          events: const [],
+          seatPresence: const {},
+        );
+
+        final revealEv = TriggerEvent(
+          id: 'ev_blind_${speed.name}',
+          seatIndex: 1,
+          playerId: prevState.players[1].id,
+          playerName: prevState.players[1].name,
+          timing: TriggerTiming.settlement,
+          sourceName: '盲盒揭晓',
+          sourceSubtitle: '异变 · 逐席亮牌',
+          modifierId: RoundModifierId.blindBoxTable,
+          effects: const [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.scoreSet,
+              label: '亮牌基础点数 18 / 上限 21',
+            ),
+          ],
+          seatDeltas: [
+            TriggerSeatDelta(
+              seatIndex: 1,
+              playerId: prevState.players[1].id,
+              snapshot: const VisualSeatSnapshot(
+                currentPoints: 18,
+                pointLimit: 21,
+                extraPoints: 2,
+                busted: false,
+              ),
+            ),
+          ],
+        );
+
+        driver.applyMatchUpdate(
+          seq: 2,
+          authoritativeState: prevState.copyWith(
+            blindRevealedPlayerIds: [prevState.players[1].id],
+          ),
+          events: [revealEv],
+          seatPresence: const {},
+        );
+        await _pumpMicrotasks(5);
+
+        final expectedPhases = MatchAnimationTimings.eventPhaseTimings(
+          revealEv,
+          speed: speed,
+        );
+        expect(host.currentState!.activePlaybackEvent?.id, revealEv.id);
+        expect(host.currentState!.playbackEffectApplied, isFalse);
+        expect(delays.single.inMilliseconds, expectedPhases.animMs);
+
+        completers[0].complete();
+        await _pumpMicrotasks(5);
+
+        expect(host.currentState!.playbackEffectApplied, isTrue);
+        expect(
+          host
+              .currentState!
+              .playbackSeatSnapshots[prevState.players[1].id]
+              ?.currentPoints,
+          18,
+        );
+        expect(
+          host
+              .currentState!
+              .playbackSeatSnapshots[prevState.players[1].id]
+              ?.extraPoints,
+          2,
+        );
+        expect(delays[1].inMilliseconds, expectedPhases.applyHoldMs);
+
+        completers[1].complete();
+        await _pumpMicrotasks(5);
+        expect(host.currentState!.activePlaybackEvent, isNull);
+        expect(host.currentState!.playbackEffectApplied, isTrue);
+        driver.dispose();
+      }
     });
   });
 

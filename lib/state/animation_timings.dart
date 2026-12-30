@@ -1,6 +1,7 @@
 import '../engine/config/game_balance_config.dart';
 import '../engine/models/blessing_model.dart';
 import '../engine/models/card_model.dart';
+import '../engine/models/round_modifier_model.dart';
 import '../engine/models/trigger_event.dart';
 
 export '../engine/config/game_balance_config.dart' show AnimationSpeed;
@@ -22,9 +23,11 @@ abstract final class MatchAnimationTimings {
   static const int winnerSweepWaitMarginMs = 30;
   static const int ultimateWaitMarginMs = 30;
   static const int roundStartBannerWaitMarginMs = 30;
+  static const int blindSeatRevealWaitMarginMs = 30;
 
   // Core UI animation base durations at 1x (ms).
   static const int roundStartBannerBaseMs = 1300;
+  static const int blindSeatRevealBaseMs = 520;
   static const int dealFlightBaseMs = 270;
   static const int consumeFlipBaseMs = 960;
   static const int cardMorphBaseMs = 600;
@@ -43,6 +46,7 @@ abstract final class MatchAnimationTimings {
   static const int ultimateBreakerApplyHoldBaseMs = 360;
   static const int actionApplyHoldBaseMs = 300;
   static const int destroyApplyHoldBaseMs = 320;
+  static const int blindSeatRevealApplyHoldBaseMs = 320;
 
   /// Returns whether [blessingId] has a dedicated signature ultimate banner.
   static bool isUltimateBlessing(BlessingId? blessingId) =>
@@ -85,6 +89,12 @@ abstract final class MatchAnimationTimings {
   static bool isUltimateEvent(TriggerEvent? event) =>
       ultimateBannerBaseMsForEvent(event) != null;
 
+  /// Returns whether [event] is a 《盲盒牌桌》 per-seat settlement reveal event.
+  static bool isBlindSeatRevealEvent(TriggerEvent? event) =>
+      event != null &&
+      event.timing == TriggerTiming.settlement &&
+      event.modifierId == RoundModifierId.blindBoxTable;
+
   // Controller pacing / event hold base durations at 1x (ms).
   static const int settlementEmptyBeatBaseMs = 240;
   static const int bustPreventionHoldBaseMs = 820;
@@ -112,6 +122,12 @@ abstract final class MatchAnimationTimings {
 
   static Duration roundStartBannerAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: roundStartBannerAnimMs(speed));
+
+  static int blindSeatRevealAnimMs(AnimationSpeed speed) =>
+      scaleMs(blindSeatRevealBaseMs, speed);
+
+  static Duration blindSeatRevealAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: blindSeatRevealAnimMs(speed));
 
   static int dealFlightAnimMs(AnimationSpeed speed) =>
       scaleMs(dealFlightBaseMs, speed);
@@ -195,6 +211,12 @@ abstract final class MatchAnimationTimings {
   static Duration roundStartBannerWaitDuration(AnimationSpeed speed) =>
       Duration(milliseconds: roundStartBannerWaitMs(speed));
 
+  static int blindSeatRevealWaitMs(AnimationSpeed speed) =>
+      blindSeatRevealAnimMs(speed) + blindSeatRevealWaitMarginMs;
+
+  static Duration blindSeatRevealWaitDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: blindSeatRevealWaitMs(speed));
+
   static int dealFlightWaitMs(AnimationSpeed speed) =>
       dealFlightAnimMs(speed) + flightWaitMarginMs;
 
@@ -271,6 +293,7 @@ abstract final class MatchAnimationTimings {
   /// while holding pre-event dial values, then apply new snapshots & badges).
   static bool isTwoPhaseEvent(TriggerEvent ev) {
     if (isUltimateEvent(ev)) return true;
+    if (isBlindSeatRevealEvent(ev)) return true;
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom ||
@@ -297,6 +320,13 @@ abstract final class MatchAnimationTimings {
       return (
         animMs: ultimateBannerWaitMsForEvent(ev, speed),
         applyHoldMs: scaleMs(applyBase, speed),
+      );
+    }
+    // 《盲盒牌桌》 per-seat settlement reveal wave (uniform across all seats)
+    if (isBlindSeatRevealEvent(ev)) {
+      return (
+        animMs: blindSeatRevealWaitMs(speed),
+        applyHoldMs: scaleMs(blindSeatRevealApplyHoldBaseMs, speed),
       );
     }
     // One-shot enchantment consume flip (黄金 / 王国 / 火种): lift -> flip -> return plain

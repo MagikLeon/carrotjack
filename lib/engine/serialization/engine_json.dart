@@ -777,6 +777,8 @@ abstract final class EngineJson {
     'normalRoundsSinceModifier': s.normalRoundsSinceModifier,
     'revealDrawQueue': s.revealDrawQueue,
     'settleQueue': s.settleQueue,
+    if (s.blindRevealedPlayerIds.isNotEmpty)
+      'blindRevealedPlayerIds': s.blindRevealedPlayerIds,
     'settledScores': {
       for (final entry in s.settledScores.entries)
         entry.key: settledScoreToJson(entry.value),
@@ -832,6 +834,7 @@ abstract final class EngineJson {
           (m['normalRoundsSinceModifier'] as num?)?.toInt() ?? 0,
       revealDrawQueue: _intList(m['revealDrawQueue']),
       settleQueue: _intList(m['settleQueue']),
+      blindRevealedPlayerIds: _stringList(m['blindRevealedPlayerIds']),
       settledScores: Map<String, SettledScoreSnapshot>.unmodifiable({
         for (final entry in settledRaw.entries)
           entry.key as String: settledScoreFromJson(_map(entry.value)),

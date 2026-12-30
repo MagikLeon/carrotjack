@@ -29,9 +29,11 @@ import '../models/trigger_event.dart';
 ///    state and is always cleared on projected snapshots for every seat.
 /// 6. [CardEnchantment.ember] on the top of any drawPile is always disguised as
 ///    `null` (`topDrawEnchantment`) so even the seat owner cannot peek at embers.
-/// 7. Under 《盲盒牌桌》 ([GameState.isBlindBoxActive]), opponent hands, round
-///    discards, drawPile contents, round point adjustments, current-round battle
-///    logs, and opponent [TriggerEvent] payloads are redacted until settlement.
+/// 7. Under 《盲盒牌桌》 ([GameState.isPlayerBlindHiddenFor]), unrevealed
+///    opponent hands, round discards, drawPile contents, round point
+///    adjustments, current-round battle logs, and unrevealed opponent
+///    [TriggerEvent] payloads / seat snapshots are redacted seat-by-seat until
+///    each seat is revealed during [GamePhase.settlingEffects].
 abstract final class StateProjector {
   static int _compareCardsDeterministically(PlayingCard a, PlayingCard b) {
     final suitCmp = a.suit.index.compareTo(b.suit.index);
@@ -85,38 +87,44 @@ abstract final class StateProjector {
   }
 
   static GameState projectForViewer(GameState raw, String viewerId) {
-    final blindActive = raw.isBlindBoxActive;
+    final hasBlindHidden = raw.hasAnyBlindHiddenOpponentFor(viewerId);
     final projectedPlayers = <PlayerState>[
       for (final p in raw.players)
-        _projectPlayer(p, raw.phase, viewerId, blindActive: blindActive),
+        _projectPlayer(
+          p,
+          raw.phase,
+          viewerId,
+          blindHidden: raw.isPlayerBlindHiddenFor(p.id, viewerId),
+        ),
     ];
 
-    final projectedEvents = blindActive
+    final projectedEvents = hasBlindHidden
         ? projectEventsForViewer(raw, raw.lastDispatchEvents, viewerId)
         : raw.lastDispatchEvents;
 
-    final projectedActiveEvent = blindActive && raw.activePlaybackEvent != null
+    final projectedActiveEvent =
+        hasBlindHidden && raw.activePlaybackEvent != null
         ? projectEventsForViewer(raw, [
             raw.activePlaybackEvent!,
           ], viewerId).first
         : raw.activePlaybackEvent;
 
     final projectedSnapshots =
-        blindActive && raw.playbackSeatSnapshots.isNotEmpty
+        hasBlindHidden && raw.playbackSeatSnapshots.isNotEmpty
         ? Map<String, VisualSeatSnapshot>.unmodifiable({
             for (final entry in raw.playbackSeatSnapshots.entries)
-              entry.key: entry.key == viewerId
-                  ? entry.value
-                  : VisualSeatSnapshot(
+              entry.key: raw.isPlayerBlindHiddenFor(entry.key, viewerId)
+                  ? VisualSeatSnapshot(
                       currentPoints: 0,
                       pointLimit: entry.value.pointLimit,
                       extraPoints: 0,
                       busted: entry.value.busted,
-                    ),
+                    )
+                  : entry.value,
           })
         : raw.playbackSeatSnapshots;
 
-    final projectedBattleLog = blindActive
+    final projectedBattleLog = hasBlindHidden
         ? _projectBattleLog(raw, viewerId)
         : raw.battleLog;
 
@@ -129,30 +137,31 @@ abstract final class StateProjector {
     );
   }
 
-  /// Redacts opponent-private card faces, scores, and point snapshots in [events]
-  /// when [raw.isBlindBoxActive] is `true`. Returns [events] untouched otherwise.
+  /// Redacts unrevealed opponent-private card faces, scores, and point
+  /// snapshots in [events] using [GameState.isPlayerBlindHiddenFor].
+  /// Returns [events] untouched when no opponent is blind-hidden for [viewerId].
   static List<TriggerEvent> projectEventsForViewer(
     GameState raw,
     List<TriggerEvent> events,
     String viewerId,
   ) {
-    if (!raw.isBlindBoxActive || events.isEmpty) {
+    if (!raw.hasAnyBlindHiddenOpponentFor(viewerId) || events.isEmpty) {
       return events;
     }
     return List<TriggerEvent>.unmodifiable([
-      for (final ev in events) _projectEventForBlindBox(ev, viewerId),
+      for (final ev in events) _projectEventForBlindBox(raw, ev, viewerId),
     ]);
   }
 
   static TriggerEvent _projectEventForBlindBox(
+    GameState raw,
     TriggerEvent ev,
     String viewerId,
   ) {
     final sanitizedDeltas = List<TriggerSeatDelta>.unmodifiable([
       for (final d in ev.seatDeltas)
-        d.playerId == viewerId
-            ? d
-            : TriggerSeatDelta(
+        raw.isPlayerBlindHiddenFor(d.playerId, viewerId)
+            ? TriggerSeatDelta(
                 seatIndex: d.seatIndex,
                 playerId: d.playerId,
                 limitDelta: d.limitDelta,
@@ -164,10 +173,11 @@ abstract final class StateProjector {
                         extraPoints: 0,
                         busted: d.snapshot!.busted,
                       ),
-              ),
+              )
+            : d,
     ]);
 
-    if (ev.playerId == viewerId) {
+    if (!raw.isPlayerBlindHiddenFor(ev.playerId, viewerId)) {
       return TriggerEvent(
         id: ev.id,
         seatIndex: ev.seatIndex,
@@ -415,7 +425,7 @@ abstract final class StateProjector {
     final roundHeaderPrefix2 = '=== 第 ${raw.roundNumber}/';
     final oppNames = [
       for (final p in raw.players)
-        if (p.id != viewerId) p.name,
+        if (raw.isPlayerBlindHiddenFor(p.id, viewerId)) p.name,
     ]..sort((a, b) => b.length.compareTo(a.length));
     if (oppNames.isEmpty) return raw.battleLog;
 
@@ -542,7 +552,7 @@ abstract final class StateProjector {
     PlayerState p,
     GamePhase phase,
     String viewerId, {
-    required bool blindActive,
+    required bool blindHidden,
   }) {
     final rawTopEnch = p.drawPile.isEmpty ? null : p.drawPile.first.enchantment;
     // Ember cards always disguise their card back as normal (never leak top-deck ember).
@@ -575,7 +585,7 @@ abstract final class StateProjector {
             ready: p.shopState!.ready,
           );
 
-    if (blindActive) {
+    if (blindHidden) {
       return p.copyWith(
         hand: List<PlayingCard>.unmodifiable([
           for (final c in p.hand) _blindMaskCard(c, keepBackEnchantment: true),

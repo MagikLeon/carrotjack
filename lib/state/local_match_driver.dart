@@ -135,10 +135,13 @@ class LocalMatchDriver implements MatchSessionDriver {
     }
   }
 
-  /// Projects [raw] through [StateProjector] whenever 《盲盒牌桌》 is active so
-  /// single-player UI shares the exact same opponent redaction invariants as multiplayer,
-  /// while this driver retains the authoritative `_engine.state` for AI decisions.
-  GameState _viewState(GameState raw) => raw.isBlindBoxActive
+  /// Projects [raw] through [StateProjector] whenever 《盲盒牌桌》 still has any
+  /// unrevealed opponent for [localPlayerId] (both mid-round and during
+  /// [GamePhase.settlingEffects]) so single-player UI shares the exact same
+  /// per-seat redaction invariants as multiplayer, while this driver retains
+  /// the authoritative `_engine.state` for AI decisions.
+  GameState _viewState(GameState raw) =>
+      raw.hasAnyBlindHiddenOpponentFor(localPlayerId)
       ? StateProjector.projectForViewer(raw, localPlayerId)
       : raw;
 

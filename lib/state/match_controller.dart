@@ -491,6 +491,9 @@ class MatchController extends Notifier<GameState?> {
       final sfx =
           GameSfx.forUltimateBlessing(ev.blessingId) ?? GameSfx.blessingTrigger;
       _playSfx(sfx, volumeScale: isSelfEvent ? 1.0 : 0.82);
+    } else if (MatchAnimationTimings.isBlindSeatRevealEvent(ev)) {
+      _hapticLight();
+      _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.78);
     } else if (ev.timing == TriggerTiming.bust) {
       if (isSelfEvent) _hapticBust();
       _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
