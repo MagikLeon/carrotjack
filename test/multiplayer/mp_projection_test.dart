@@ -252,7 +252,7 @@ void main() {
       );
       final richPlayers = [...engine.state.players];
       richPlayers[0] = richPlayers[0].copyWith(
-        freeAllPackUsedThisShop: true,
+        freeAllPacksUsedThisShop: 1,
         goldTideGoldThisRound: 4,
         shopState: richPlayers[0].shopState?.copyWith(
           freeRefreshesRemaining: 2,
@@ -281,7 +281,7 @@ void main() {
       richPlayers[1] = richPlayers[1].copyWith(
         sevenTransgressionCount: 2,
         colossusOverstepTriggeredThisRound: true,
-        freeAllPackUsedThisShop: true,
+        freeAllPacksUsedThisShop: 2,
         carrotPoints: 12,
         roundWinCount: 2,
         bustCount: 1,
@@ -362,7 +362,7 @@ void main() {
         RoundModifierId.nightMarket,
       ]);
       expect(restored.normalRoundsSinceModifier, 1);
-      expect(restored.players[0].freeAllPackUsedThisShop, isTrue);
+      expect(restored.players[0].freeAllPacksUsedThisShop, 1);
       expect(restored.players[0].goldTideGoldThisRound, 4);
       expect(restored.players[0].shopState?.freeRefreshesRemaining, 2);
       expect(restored.players[0].shopState?.changePackPriceOverride, 1);
@@ -420,7 +420,7 @@ void main() {
       );
       expect(restored.players[1].sevenTransgressionCount, 2);
       expect(restored.players[1].colossusOverstepTriggeredThisRound, isTrue);
-      expect(restored.players[1].freeAllPackUsedThisShop, isTrue);
+      expect(restored.players[1].freeAllPacksUsedThisShop, 2);
       expect(restored.players[1].carrotPoints, 12);
       expect(restored.players[1].roundWinCount, 2);
       expect(restored.players[1].bustCount, 1);
@@ -444,7 +444,7 @@ void main() {
       final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
         ..remove('sevenTransgressionCount')
         ..remove('colossusOverstepTriggeredThisRound')
-        ..remove('freeAllPackUsedThisShop')
+        ..remove('freeAllPacksUsedThisShop')
         ..remove('shopSeenBlessingCounts')
         ..remove('carrotPoints')
         ..remove('roundWinCount')
@@ -453,7 +453,7 @@ void main() {
       final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
       expect(decodedLegacy.sevenTransgressionCount, 0);
       expect(decodedLegacy.colossusOverstepTriggeredThisRound, isFalse);
-      expect(decodedLegacy.freeAllPackUsedThisShop, isFalse);
+      expect(decodedLegacy.freeAllPacksUsedThisShop, 0);
       expect(decodedLegacy.shopSeenBlessingCounts, isEmpty);
       expect(decodedLegacy.carrotPoints, 0);
       expect(decodedLegacy.roundWinCount, 0);
@@ -538,7 +538,7 @@ void main() {
           stepDecision: StepDecision.draw,
           sevenTransgressionCount: 1,
           colossusOverstepTriggeredThisRound: true,
-          freeAllPackUsedThisShop: true,
+          freeAllPacksUsedThisShop: 1,
           bestRoundPoints: 21,
           carrotPoints: 10,
           roundWinCount: 2,
@@ -602,7 +602,7 @@ void main() {
           stepDecision: StepDecision.stand,
           sevenTransgressionCount: 2,
           colossusOverstepTriggeredThisRound: true,
-          freeAllPackUsedThisShop: true,
+          freeAllPacksUsedThisShop: 2,
           bestRoundPoints: 19,
           carrotPoints: 7,
           roundWinCount: 1,
@@ -693,9 +693,9 @@ void main() {
       expect(opp.drawPile.first.id, 'c_low');
       expect(opp.visibleTopDrawEnchantment, CardEnchantment.gold);
 
-      // 2. Self keeps own real decision, shop slots, lastPackLoot, freeAllPackUsedThisShop, locked slots, and interactions
+      // 2. Self keeps own real decision, shop slots, lastPackLoot, freeAllPacksUsedThisShop, locked slots, and interactions
       expect(self.stepDecision, StepDecision.draw);
-      expect(self.freeAllPackUsedThisShop, isTrue);
+      expect(self.freeAllPacksUsedThisShop, 1);
       expect(self.shopState?.slots.length, 1);
       expect(self.shopState?.lastPackLoot?.id, 'loot_self');
       expect(self.shopState?.lastPackLoot?.cards.length, 3);
@@ -703,9 +703,9 @@ void main() {
       expect(self.lockedShopSlots.length, 1);
       expect(self.pendingInteractions.length, 1);
 
-      // 3. Opponent's draw/stand is masked as lockedHidden; shop/loot/freeAllPackUsedThisShop/locks/interactions stripped
+      // 3. Opponent's draw/stand is masked as lockedHidden; shop/loot/freeAllPacksUsedThisShop/locks/interactions stripped
       expect(opp.stepDecision, StepDecision.lockedHidden);
-      expect(opp.freeAllPackUsedThisShop, isFalse);
+      expect(opp.freeAllPacksUsedThisShop, 0);
       expect(opp.shopState?.ready, isTrue);
       expect(opp.shopState?.slots, isEmpty);
       expect(opp.shopState?.refreshesDone, 0);

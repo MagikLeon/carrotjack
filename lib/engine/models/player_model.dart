@@ -1,3 +1,4 @@
+import '../config/game_balance_config.dart';
 import 'blessing_model.dart';
 import 'card_model.dart';
 import 'shop_model.dart';
@@ -95,7 +96,7 @@ class PlayerState {
     this.mingJieUsedThisRound = false,
     this.sevenTransgressionCount = 0,
     this.colossusOverstepTriggeredThisRound = false,
-    this.freeAllPackUsedThisShop = false,
+    this.freeAllPacksUsedThisShop = 0,
     this.goldTideGoldThisRound = 0,
     this.eliminated = false,
     this.eliminatedRound,
@@ -162,8 +163,8 @@ class PlayerState {
   /// Whether 《巨像越界》 prevented a bust and forced stand this round (resets each round).
   final bool colossusOverstepTriggeredThisRound;
 
-  /// Whether 《全员征召》 consumed its free 3-card-take pack in the current shop (resets on shop entry & new round).
-  final bool freeAllPackUsedThisShop;
+  /// Number of free 3-card-take packs consumed by 《全员征召》 in the current shop (resets on shop entry & new round).
+  final int freeAllPacksUsedThisShop;
 
   /// Gold already gained this round from 《黄金潮汐》 (capped per round, resets each round).
   final int goldTideGoldThisRound;
@@ -229,6 +230,14 @@ class PlayerState {
 
   int get totalExtraPoints => permanentExtraPoints + roundExtraPoints;
 
+  /// Remaining free all-3 card pack purchases granted by 《全员征召》 in the current shop.
+  int remainingFreeAllPacks(GameBalanceConfig config) {
+    if (!hasBlessing(BlessingId.quanYuanZhengZhao)) return 0;
+    final limit = config.quanYuanZhengZhaoFreePacksPerShop;
+    if (limit <= 0) return 0;
+    return (limit - freeAllPacksUsedThisShop).clamp(0, limit);
+  }
+
   PlayerState copyWith({
     String? name,
     SeatType? seatType,
@@ -257,7 +266,7 @@ class PlayerState {
     bool? mingJieUsedThisRound,
     int? sevenTransgressionCount,
     bool? colossusOverstepTriggeredThisRound,
-    bool? freeAllPackUsedThisShop,
+    int? freeAllPacksUsedThisShop,
     int? goldTideGoldThisRound,
     bool? eliminated,
     int? eliminatedRound,
@@ -309,8 +318,8 @@ class PlayerState {
       colossusOverstepTriggeredThisRound:
           colossusOverstepTriggeredThisRound ??
           this.colossusOverstepTriggeredThisRound,
-      freeAllPackUsedThisShop:
-          freeAllPackUsedThisShop ?? this.freeAllPackUsedThisShop,
+      freeAllPacksUsedThisShop:
+          freeAllPacksUsedThisShop ?? this.freeAllPacksUsedThisShop,
       goldTideGoldThisRound:
           goldTideGoldThisRound ?? this.goldTideGoldThisRound,
       eliminated: eliminated ?? this.eliminated,

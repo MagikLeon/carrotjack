@@ -262,8 +262,8 @@ class BlessingCatalog {
       name: '全员征召',
       archetype: BlessingArchetype.army,
       source: BlessingSource.expanded,
-      description: '每轮巫术商店中，首次购买卡包免费，并将卡包中的全部 3 张牌直接加入牌库（不含变化包）。',
-      synergyHint: '扩军流最强发动机！配合「扩军」白嫖 6 张牌入库，高效触发「新兵训练」与「“汇聚”」。',
+      description: '每轮巫术商店中，前 2 次购买卡包免费，并将卡包中的全部 3 张牌直接加入牌库（不含变化包）。',
+      synergyHint: '扩军流最强发动机！每轮前 2 包免费全收，配合「扩军」最高 12 张牌入库，高效触发「新兵训练」与「“汇聚”」。',
     ),
 
     // ===== 6. 同花体系 (#34-#40) =====

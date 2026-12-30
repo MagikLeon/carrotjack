@@ -1949,7 +1949,7 @@ class _ShopPurchaseAnim {
     required this.prevDiscountActive,
     required this.prevPlayerGold,
     required this.prevNormalFull,
-    required this.prevFreeAllPackActive,
+    required this.prevFreeAllPacksRemaining,
     this.prevChangePackPriceOverride,
   });
 
@@ -1958,7 +1958,7 @@ class _ShopPurchaseAnim {
   final bool prevDiscountActive;
   final int prevPlayerGold;
   final bool prevNormalFull;
-  final bool prevFreeAllPackActive;
+  final int prevFreeAllPacksRemaining;
   final int? prevChangePackPriceOverride;
 }
 
@@ -1999,7 +1999,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
   bool _refreshPrevDiscountActive = false;
   int _refreshPrevPlayerGold = 0;
   bool _refreshPrevNormalFull = false;
-  bool _refreshPrevFreeAllPackActive = false;
+  int _refreshPrevFreeAllPacksRemaining = 0;
   int? _refreshPrevChangePackPriceOverride;
   List<int> _refreshAnimatedOrder = const [];
 
@@ -2055,9 +2055,9 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
             .where((b) => !BlessingCatalog.byId(b.id).isSlotlessExtra)
             .length >=
         oldWidget.state.config.maxNormalBlessings;
-    final oldFreeAllPackActive =
-        oldWidget.human.hasBlessing(BlessingId.quanYuanZhengZhao) &&
-        !oldWidget.human.freeAllPackUsedThisShop;
+    final oldFreeAllPacksRemaining = oldWidget.human.remainingFreeAllPacks(
+      oldWidget.state.config,
+    );
 
     // 1. Detect shop refresh (unlocked slots play staggered diagonal wipe).
     if (newShop.refreshesDone > oldShop.refreshesDone) {
@@ -2081,7 +2081,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       _refreshPrevDiscountActive = oldShop.blessingDiscountActive;
       _refreshPrevPlayerGold = oldWidget.human.gold;
       _refreshPrevNormalFull = oldNormalFull;
-      _refreshPrevFreeAllPackActive = oldFreeAllPackActive;
+      _refreshPrevFreeAllPacksRemaining = oldFreeAllPacksRemaining;
       _refreshPrevChangePackPriceOverride = oldShop.changePackPriceOverride;
       _refreshAnimatedOrder = animated;
       if (animated.isNotEmpty) {
@@ -2100,7 +2100,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
           prevDiscountActive: oldShop.blessingDiscountActive,
           prevPlayerGold: oldWidget.human.gold,
           prevNormalFull: oldNormalFull,
-          prevFreeAllPackActive: oldFreeAllPackActive,
+          prevFreeAllPacksRemaining: oldFreeAllPacksRemaining,
           prevChangePackPriceOverride: oldShop.changePackPriceOverride,
         );
       }
@@ -2113,7 +2113,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool prevDiscountActive,
     required int prevPlayerGold,
     required bool prevNormalFull,
-    required bool prevFreeAllPackActive,
+    required int prevFreeAllPacksRemaining,
     int? prevChangePackPriceOverride,
   }) {
     _purchaseAnims.remove(slotIndex)?.controller.dispose();
@@ -2129,7 +2129,7 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       prevDiscountActive: prevDiscountActive,
       prevPlayerGold: prevPlayerGold,
       prevNormalFull: prevNormalFull,
-      prevFreeAllPackActive: prevFreeAllPackActive,
+      prevFreeAllPacksRemaining: prevFreeAllPacksRemaining,
       prevChangePackPriceOverride: prevChangePackPriceOverride,
     );
     _purchaseAnims[slotIndex] = anim;
@@ -2173,7 +2173,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool discountActive,
     required int playerGold,
     required bool normalFull,
-    required bool freeAllPackActive,
+    required int freeAllPacksRemaining,
+    required int freeAllPacksTotal,
     required int? changePackPriceOverride,
     required bool shopReady,
     required bool interactive,
@@ -2218,7 +2219,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     return _PackShopCard(
       slot: slot,
       playerGold: playerGold,
-      freeAllPackActive: freeAllPackActive,
+      freeAllPacksRemaining: freeAllPacksRemaining,
+      freeAllPacksTotal: freeAllPacksTotal,
       changePackPriceOverride: changePackPriceOverride,
       standardChangePackPrice: widget.state.config.changePackPrice,
       scale: s,
@@ -2245,7 +2247,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required bool discountActive,
     required int playerGold,
     required bool normalFull,
-    required bool freeAllPackActive,
+    required int freeAllPacksRemaining,
+    required int freeAllPacksTotal,
     required int? changePackPriceOverride,
     required bool shopReady,
     required bool interactive,
@@ -2260,7 +2263,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       discountActive: discountActive,
       playerGold: playerGold,
       normalFull: normalFull,
-      freeAllPackActive: freeAllPackActive,
+      freeAllPacksRemaining: freeAllPacksRemaining,
+      freeAllPacksTotal: freeAllPacksTotal,
       changePackPriceOverride: changePackPriceOverride,
       shopReady: shopReady,
       interactive: interactive && !slot.purchased,
@@ -2284,7 +2288,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
     required int slotIndex,
     required ShopState shop,
     required bool normalFull,
-    required bool freeAllPackActive,
+    required int freeAllPacksRemaining,
+    required int freeAllPacksTotal,
     required double s,
     required Map<BlessingId, OwnedBlessing> ownedById,
     required Set<BlessingId> ownedIds,
@@ -2318,7 +2323,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   discountActive: _refreshPrevDiscountActive,
                   playerGold: _refreshPrevPlayerGold,
                   normalFull: _refreshPrevNormalFull,
-                  freeAllPackActive: _refreshPrevFreeAllPackActive,
+                  freeAllPacksRemaining: _refreshPrevFreeAllPacksRemaining,
+                  freeAllPacksTotal: freeAllPacksTotal,
                   changePackPriceOverride: _refreshPrevChangePackPriceOverride,
                   shopReady: shop.ready,
                   interactive: false,
@@ -2332,7 +2338,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                   discountActive: shop.blessingDiscountActive,
                   playerGold: widget.human.gold,
                   normalFull: normalFull,
-                  freeAllPackActive: freeAllPackActive,
+                  freeAllPacksRemaining: freeAllPacksRemaining,
+                  freeAllPacksTotal: freeAllPacksTotal,
                   changePackPriceOverride: shop.changePackPriceOverride,
                   shopReady: shop.ready,
                   interactive: localT >= 0.85,
@@ -2381,7 +2388,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         discountActive: purchaseAnim.prevDiscountActive,
         playerGold: purchaseAnim.prevPlayerGold,
         normalFull: purchaseAnim.prevNormalFull,
-        freeAllPackActive: purchaseAnim.prevFreeAllPackActive,
+        freeAllPacksRemaining: purchaseAnim.prevFreeAllPacksRemaining,
+        freeAllPacksTotal: freeAllPacksTotal,
         changePackPriceOverride: purchaseAnim.prevChangePackPriceOverride,
         shopReady: true,
         interactive: false,
@@ -2395,7 +2403,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         discountActive: shop.blessingDiscountActive,
         playerGold: widget.human.gold,
         normalFull: normalFull,
-        freeAllPackActive: freeAllPackActive,
+        freeAllPacksRemaining: freeAllPacksRemaining,
+        freeAllPacksTotal: freeAllPacksTotal,
         changePackPriceOverride: shop.changePackPriceOverride,
         shopReady: true,
         interactive: false,
@@ -2474,7 +2483,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
       discountActive: shop.blessingDiscountActive,
       playerGold: widget.human.gold,
       normalFull: normalFull,
-      freeAllPackActive: freeAllPackActive,
+      freeAllPacksRemaining: freeAllPacksRemaining,
+      freeAllPacksTotal: freeAllPacksTotal,
       changePackPriceOverride: shop.changePackPriceOverride,
       shopReady: shop.ready,
       interactive: true,
@@ -2508,9 +2518,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
         .toList(growable: false);
     final normalFull =
         normalBlessings.length >= state.config.maxNormalBlessings;
-    final freeAllPackActive =
-        human.hasBlessing(BlessingId.quanYuanZhengZhao) &&
-        !human.freeAllPackUsedThisShop;
+    final freeAllPacksTotal = state.config.quanYuanZhengZhaoFreePacksPerShop;
+    final freeAllPacksRemaining = human.remainingFreeAllPacks(state.config);
     final lockedCount = shop.slots
         .where((slot) => slot.locked && !slot.purchased)
         .length;
@@ -2749,7 +2758,8 @@ class _WitchShopOverlayState extends State<_WitchShopOverlay>
                               slotIndex: i,
                               shop: shop,
                               normalFull: normalFull,
-                              freeAllPackActive: freeAllPackActive,
+                              freeAllPacksRemaining: freeAllPacksRemaining,
+                              freeAllPacksTotal: freeAllPacksTotal,
                               s: s,
                               ownedById: ownedById,
                               ownedIds: ownedIds,
@@ -3875,7 +3885,8 @@ class _PackShopCard extends StatelessWidget {
     required this.playerGold,
     required this.onBuy,
     required this.onToggleLock,
-    this.freeAllPackActive = false,
+    this.freeAllPacksRemaining = 0,
+    this.freeAllPacksTotal = 2,
     this.changePackPriceOverride,
     this.standardChangePackPrice = 2,
     this.scale = 1.0,
@@ -3885,7 +3896,8 @@ class _PackShopCard extends StatelessWidget {
   final int playerGold;
   final VoidCallback onBuy;
   final VoidCallback onToggleLock;
-  final bool freeAllPackActive;
+  final int freeAllPacksRemaining;
+  final int freeAllPacksTotal;
   final int? changePackPriceOverride;
   final int standardChangePackPrice;
   final double scale;
@@ -3894,7 +3906,7 @@ class _PackShopCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = scale;
     final isChange = slot.kind == ShopItemKind.changePack;
-    final isFreeAll = !isChange && freeAllPackActive && !slot.purchased;
+    final isFreeAll = !isChange && freeAllPacksRemaining > 0 && !slot.purchased;
     final isNightMarketChange =
         isChange && changePackPriceOverride != null && !slot.purchased;
     final price = isChange && changePackPriceOverride != null
@@ -3903,7 +3915,7 @@ class _PackShopCard extends StatelessWidget {
             blessingDiscountActive: false,
             normalDiscount: 0,
             extraDiscount: 0,
-            freeCardPackActive: freeAllPackActive,
+            freeCardPackActive: freeAllPacksRemaining > 0,
           );
     final canAfford = playerGold >= price;
     final buyable = !slot.purchased && canAfford;
@@ -4023,7 +4035,7 @@ class _PackShopCard extends StatelessWidget {
                                 ),
                               ),
                               child: Text(
-                                '全员征召生效：展示的 3 张牌将全部加入牌库',
+                                '全员征召（剩 $freeAllPacksRemaining/$freeAllPacksTotal）\n展示的 3 张牌全部入库',
                                 style: TextStyle(
                                   fontSize: 9.5 * s,
                                   fontWeight: FontWeight.w800,

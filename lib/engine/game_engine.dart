@@ -226,7 +226,7 @@ class GameEngine {
         nextPlayers.add(
           p.copyWith(
             clearShopState: true,
-            freeAllPackUsedThisShop: false,
+            freeAllPacksUsedThisShop: 0,
             goldTideGoldThisRound: 0,
             stepDecision: StepDecision.none,
             roundBonusCarrotPoints: 0,
@@ -253,7 +253,7 @@ class GameEngine {
           qiDeWanGeUsedThisRound: false,
           mingJieUsedThisRound: false,
           colossusOverstepTriggeredThisRound: false,
-          freeAllPackUsedThisShop: false,
+          freeAllPacksUsedThisShop: 0,
           goldTideGoldThisRound: 0,
           sevenTransgressionCount: 0,
           roundBonusCarrotPoints: 0,
@@ -1155,7 +1155,7 @@ class GameEngine {
         shopState: shop,
         lockedShopSlots: keptLocked,
         shopSeenBlessingCounts: nextSeenCounts,
-        freeAllPackUsedThisShop: false,
+        freeAllPacksUsedThisShop: 0,
       );
       players[i] = p;
     }
@@ -1233,9 +1233,8 @@ class GameEngine {
       }
     }
 
-    final freeAllPackActive =
-        p.hasBlessing(BlessingId.quanYuanZhengZhao) &&
-        !p.freeAllPackUsedThisShop;
+    final remainingFreeAllPacks = p.remainingFreeAllPacks(config);
+    final freeAllPackActive = remainingFreeAllPacks > 0;
     final basePrice = slot.effectivePrice(
       blessingDiscountActive: shop.blessingDiscountActive,
       normalDiscount: config.normalBlessingDiscountPrice,
@@ -1255,9 +1254,9 @@ class GameEngine {
     // Deduct gold, mark slot purchased, and clear its lock automatically.
     p = p.copyWith(
       gold: p.gold - price,
-      freeAllPackUsedThisShop: triggeredFreeAllPack
-          ? true
-          : p.freeAllPackUsedThisShop,
+      freeAllPacksUsedThisShop: triggeredFreeAllPack
+          ? p.freeAllPacksUsedThisShop + 1
+          : p.freeAllPacksUsedThisShop,
     );
     final nextSlots = [...shop.slots];
     nextSlots[slotIndex] = slot.copyWith(purchased: true, locked: false);
@@ -1337,7 +1336,7 @@ class GameEngine {
           );
           p = p.copyWith(shopState: p.shopState!.copyWith(lastPackLoot: loot));
           shopLogs.add(
-            '[R${_state.roundNumber}·商店] ${p.name} 触发全员征召免费购买${packType.label}（0金，剩${p.gold}金），全部获得 ${addedCards.length} 张牌：[${_formatCards(addedCards)}]${hadKuoJun ? '（扩军翻倍）' : ''}',
+            '[R${_state.roundNumber}·商店] ${p.name} 触发全员征召（${p.freeAllPacksUsedThisShop}/${config.quanYuanZhengZhaoFreePacksPerShop}）免费购买${packType.label}（0金，剩${p.gold}金），全部获得 ${addedCards.length} 张牌：[${_formatCards(addedCards)}]${hadKuoJun ? '（扩军翻倍）' : ''}',
           );
         } else {
           shopLogs.add(

@@ -1125,7 +1125,7 @@ void main() {
       expect(loot.cards.length, 3);
       expect(loot.doubledByKuoJun, isFalse);
       expect(pAAfterOwn.gold, goldBefore);
-      expect(pAAfterOwn.freeAllPackUsedThisShop, isTrue);
+      expect(pAAfterOwn.freeAllPacksUsedThisShop, 1);
       expect(pAAfterOwn.hasPendingInteraction, isFalse);
       expect(pAAfterOwn.permanentDeck.length, deckLenBefore + 3);
 
@@ -1137,7 +1137,7 @@ void main() {
         playerB.playerId!,
       );
       expect(pAInBView.shopState?.lastPackLoot, isNull);
-      expect(pAInBView.freeAllPackUsedThisShop, isFalse);
+      expect(pAInBView.freeAllPacksUsedThisShop, 0);
       expect(pAInBView.hasPendingInteraction, isFalse);
       expect(pAInBView.permanentDeck.length, deckLenBefore + 3);
       expect(pBInBView.shopState?.lastPackLoot, isNull);

@@ -484,9 +484,7 @@ class AiStrategy {
         ShopGenerator.normalBlessingCount(ai) >=
         state.config.maxNormalBlessings;
     final prefArch = _preferredArchetype(ai);
-    final freeCardPackActive =
-        ai.hasBlessing(BlessingId.quanYuanZhengZhao) &&
-        !ai.freeAllPackUsedThisShop;
+    final freeCardPackActive = ai.remainingFreeAllPacks(state.config) > 0;
 
     // Evaluate all buyable slots
     int? bestSlotIdx;

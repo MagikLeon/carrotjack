@@ -14,7 +14,7 @@ import '../models/trigger_event.dart';
 /// 2. Non-viewer seats never receive hidden [StepDecision] values (`draw`/`stand`
 ///    are mapped to [StepDecision.lockedHidden] during [GamePhase.stepDecision]).
 /// 3. Non-viewer seats never receive shop slot contents, locked slots,
-///    [ShopState.lastPackLoot], [PlayerState.freeAllPackUsedThisShop], or
+///    [ShopState.lastPackLoot], [PlayerState.freeAllPacksUsedThisShop], or
 ///    [PendingInteraction] candidates (e.g. 入伍检查 top-3, 回溯, pack choices).
 /// 4. Public round & standings state — including
 ///    [PlayerState.sevenTransgressionCount] (outside 《盲盒牌桌》),
@@ -591,7 +591,7 @@ abstract final class StateProjector {
         roundPointAdjustment: 0,
         sevenTransgressionCount: 0,
         stepDecision: projectedDecision,
-        freeAllPackUsedThisShop: false,
+        freeAllPacksUsedThisShop: 0,
         shopState: projectedShop,
         clearShopState: projectedShop == null,
         lockedShopSlots: const [],
@@ -607,7 +607,7 @@ abstract final class StateProjector {
       clearTopDrawEnchantment: topEnch == null,
       drawPileProjected: true,
       stepDecision: projectedDecision,
-      freeAllPackUsedThisShop: false,
+      freeAllPacksUsedThisShop: 0,
       shopState: projectedShop,
       clearShopState: projectedShop == null,
       lockedShopSlots: const [],

@@ -1438,7 +1438,7 @@ void main() {
           shopState: reverieShop,
           hp: 9,
           gold: 16,
-          freeAllPackUsedThisShop: false,
+          freeAllPacksUsedThisShop: 0,
           blessings: const [
             OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
             OwnedBlessing(id: BlessingId.kuoJun),
@@ -1493,7 +1493,7 @@ void main() {
         ];
         final lootPlayers = [...players];
         lootPlayers[0] = lootPlayers[0].copyWith(
-          freeAllPackUsedThisShop: true,
+          freeAllPacksUsedThisShop: 1,
           shopState: reverieShop.copyWith(
             slots: lootSlots,
             lastPackLoot: packLoot,

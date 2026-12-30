@@ -1567,7 +1567,7 @@ void main() {
             OwnedBlessing(id: BlessingId.quanYuanZhengZhao),
             OwnedBlessing(id: BlessingId.kuoJun),
           ],
-          freeAllPackUsedThisShop: false,
+          freeAllPacksUsedThisShop: 0,
           shopState: const ShopState(
             slots: shopSlots,
             blessingDiscountActive: false,

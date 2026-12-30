@@ -69,6 +69,7 @@ abstract final class EngineJson {
     'defaultPointLimit': c.defaultPointLimit,
     'defaultHandLimit': c.defaultHandLimit,
     'maxStepsPerRound': c.maxStepsPerRound,
+    'quanYuanZhengZhaoFreePacksPerShop': c.quanYuanZhengZhaoFreePacksPerShop,
     'maxNormalBlessings': c.maxNormalBlessings,
     'shopSlotCount': c.shopSlotCount,
     'normalBlessingPrice': c.normalBlessingPrice,
@@ -120,6 +121,8 @@ abstract final class EngineJson {
     defaultPointLimit: (m['defaultPointLimit'] as num?)?.toInt() ?? 21,
     defaultHandLimit: (m['defaultHandLimit'] as num?)?.toInt() ?? 15,
     maxStepsPerRound: (m['maxStepsPerRound'] as num?)?.toInt() ?? 21,
+    quanYuanZhengZhaoFreePacksPerShop:
+        (m['quanYuanZhengZhaoFreePacksPerShop'] as num?)?.toInt() ?? 2,
     maxNormalBlessings: (m['maxNormalBlessings'] as num?)?.toInt() ?? 4,
     shopSlotCount: (m['shopSlotCount'] as num?)?.toInt() ?? 5,
     normalBlessingPrice: (m['normalBlessingPrice'] as num?)?.toInt() ?? 6,
@@ -423,7 +426,7 @@ abstract final class EngineJson {
     'mingJieUsedThisRound': p.mingJieUsedThisRound,
     'sevenTransgressionCount': p.sevenTransgressionCount,
     'colossusOverstepTriggeredThisRound': p.colossusOverstepTriggeredThisRound,
-    'freeAllPackUsedThisShop': p.freeAllPackUsedThisShop,
+    'freeAllPacksUsedThisShop': p.freeAllPacksUsedThisShop,
     'goldTideGoldThisRound': p.goldTideGoldThisRound,
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
@@ -501,7 +504,9 @@ abstract final class EngineJson {
         (m['sevenTransgressionCount'] as num?)?.toInt() ?? 0,
     colossusOverstepTriggeredThisRound:
         (m['colossusOverstepTriggeredThisRound'] as bool?) ?? false,
-    freeAllPackUsedThisShop: (m['freeAllPackUsedThisShop'] as bool?) ?? false,
+    freeAllPacksUsedThisShop:
+        (m['freeAllPacksUsedThisShop'] as num?)?.toInt() ??
+        (((m['freeAllPackUsedThisShop'] as bool?) ?? false) ? 1 : 0),
     goldTideGoldThisRound: (m['goldTideGoldThisRound'] as num?)?.toInt() ?? 0,
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),

@@ -3877,7 +3877,7 @@ void main() {
       );
     }
 
-    test('全员征召 grants 0-gold 3-card pack haul with loot_r_s_ id, no PendingInteraction, 2nd pack reverts to 1-gold 3-choose-1, changePack unaffected', () {
+    test('全员征召 grants 2 0-gold 3-card pack hauls with loot_r_s_ ids, no PendingInteraction, 3rd pack reverts to 1-gold 3-choose-1, changePack unaffected', () {
       const baseDeck = [
         PlayingCard(id: 'init_1', suit: CardSuit.spade, rank: CardRank.five),
       ];
@@ -3887,7 +3887,7 @@ void main() {
         seatIndex: 0,
         seatType: SeatType.human,
         hp: 10,
-        gold: 0, // 0 gold can still buy the free-all pack!
+        gold: 0, // 0 gold can still buy both free-all packs!
         permanentDeck: baseDeck,
         blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
         shopState: const ShopState(
@@ -3914,6 +3914,13 @@ void main() {
               purchased: false,
               cardPackType: CardPackType.large,
             ),
+            ShopSlot(
+              slotIndex: 3,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
           ],
           blessingDiscountActive: true,
           refreshesDone: 0,
@@ -3931,47 +3938,71 @@ void main() {
         const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
       );
       expect(s.playerById('human').shopState!.slots[0].purchased, isFalse);
-      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 0);
+      expect(s.playerById('human').remainingFreeAllPacks(s.config), 2);
       expect(s.playerById('human').hasPendingInteraction, isFalse);
 
-      // 2. First card pack at 0 gold -> free all-3 haul, unlocks slot, no PendingInteraction
+      // 2. First card pack at 0 gold -> free all-3 haul (1/2), unlocks slot, no PendingInteraction
       s = engine.dispatch(
         const ShopBuySlotAction(playerId: 'human', slotIndex: 1),
       );
       final pAfterFirst = s.playerById('human');
       expect(pAfterFirst.gold, 0);
-      expect(pAfterFirst.freeAllPackUsedThisShop, isTrue);
+      expect(pAfterFirst.freeAllPacksUsedThisShop, 1);
+      expect(pAfterFirst.remainingFreeAllPacks(s.config), 1);
       expect(pAfterFirst.shopState!.slots[1].purchased, isTrue);
       expect(pAfterFirst.shopState!.slots[1].locked, isFalse);
       expect(pAfterFirst.shopState!.blessingDiscountActive, isTrue);
       expect(pAfterFirst.hasPendingInteraction, isFalse);
       expect(s.lastDispatchEvents, isEmpty);
 
-      final loot = pAfterFirst.shopState!.lastPackLoot;
-      expect(loot, isNotNull);
-      expect(loot!.id, startsWith('loot_r3_s0_'));
-      expect(loot.packType, CardPackType.heart);
-      expect(loot.cards.length, 3);
-      expect(loot.doubledByKuoJun, isFalse);
-      expect(loot.cards.every((c) => c.suit == CardSuit.heart), isTrue);
+      final loot1 = pAfterFirst.shopState!.lastPackLoot;
+      expect(loot1, isNotNull);
+      expect(loot1!.id, startsWith('loot_r3_s0_'));
+      expect(loot1.packType, CardPackType.heart);
+      expect(loot1.cards.length, 3);
+      expect(loot1.doubledByKuoJun, isFalse);
+      expect(loot1.cards.every((c) => c.suit == CardSuit.heart), isTrue);
       expect(pAfterFirst.permanentDeck.length, baseDeck.length + 3);
       expect(
         pAfterFirst.permanentDeck.sublist(1).map((c) => c.id).toList(),
-        loot.cards.map((c) => c.id).toList(),
+        loot1.cards.map((c) => c.id).toList(),
       );
       expect(
-        s.battleLog.any((l) => l.contains('全员征召') && l.contains('红桃牌牌包')),
+        s.battleLog.any((l) => l.contains('全员征召（1/2）') && l.contains('红桃牌牌包')),
         isTrue,
       );
 
-      // 3. Second card pack in same shop reverts to 1 gold: cannot buy with 0 gold
+      // 3. Second card pack in same shop is ALSO 0 gold free all-3 haul (2/2)!
       s = engine.dispatch(
         const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
       );
-      expect(s.playerById('human').shopState!.slots[2].purchased, isFalse);
-      expect(s.playerById('human').shopState!.lastPackLoot?.id, loot.id);
+      final pAfterSecond = s.playerById('human');
+      expect(pAfterSecond.gold, 0);
+      expect(pAfterSecond.freeAllPacksUsedThisShop, 2);
+      expect(pAfterSecond.remainingFreeAllPacks(s.config), 0);
+      expect(pAfterSecond.shopState!.slots[2].purchased, isTrue);
+      expect(pAfterSecond.hasPendingInteraction, isFalse);
+      expect(pAfterSecond.permanentDeck.length, baseDeck.length + 6);
+      final loot2 = pAfterSecond.shopState!.lastPackLoot;
+      expect(loot2, isNotNull);
+      expect(loot2!.id, startsWith('loot_r3_s0_'));
+      expect(loot2.id, isNot(loot1.id));
+      expect(loot2.packType, CardPackType.large);
+      expect(loot2.cards.length, 3);
+      expect(
+        s.battleLog.any((l) => l.contains('全员征召（2/2）') && l.contains('大牌牌包')),
+        isTrue,
+      );
 
-      // Give 3 gold to verify paid 2nd cardPack & paid changePack
+      // 4. Third card pack in same shop reverts to 1 gold: cannot buy with 0 gold
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 3),
+      );
+      expect(s.playerById('human').shopState!.slots[3].purchased, isFalse);
+      expect(s.playerById('human').shopState!.lastPackLoot?.id, loot2.id);
+
+      // Give 3 gold to verify paid 3rd cardPack & paid changePack
       final enginePaid = GameEngine.fromState(
         s.copyWith(
           players: [s.playerById('human').copyWith(gold: 3), s.players[1]],
@@ -3979,17 +4010,18 @@ void main() {
         seed: 102,
       );
       var sp = enginePaid.dispatch(
-        const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 3),
       );
-      final pAfterSecond = sp.playerById('human');
-      expect(pAfterSecond.gold, 2); // paid 1 gold
-      expect(pAfterSecond.shopState!.slots[2].purchased, isTrue);
-      expect(pAfterSecond.shopState!.lastPackLoot, isNull); // cleared!
+      final pAfterThird = sp.playerById('human');
+      expect(pAfterThird.gold, 2); // paid 1 gold
+      expect(pAfterThird.freeAllPacksUsedThisShop, 2);
+      expect(pAfterThird.shopState!.slots[3].purchased, isTrue);
+      expect(pAfterThird.shopState!.lastPackLoot, isNull); // cleared!
       expect(
-        pAfterSecond.currentInteraction?.kind,
+        pAfterThird.currentInteraction?.kind,
         PendingInteractionKind.choosePackCard,
       );
-      expect(pAfterSecond.currentInteraction!.cardCandidates.length, 3);
+      expect(pAfterThird.currentInteraction!.cardCandidates.length, 3);
 
       // Resolve choosePackCard -> then verify changePack costs 2 gold
       sp = enginePaid.dispatch(const ResolvePackCardAction(playerId: 'human'));
@@ -4003,7 +4035,7 @@ void main() {
       );
     });
 
-    test('Buying a paid pack first, then buying 全员征召 in the same shop still grants 1 immediate 0-gold all-3 haul', () {
+    test('Buying a paid pack first, then buying 全员征召 in the same shop still grants full 2 immediate 0-gold all-3 hauls', () {
       final human = PlayerState(
         id: 'human',
         name: '管理员',
@@ -4039,6 +4071,13 @@ void main() {
               purchased: false,
               cardPackType: CardPackType.face,
             ),
+            ShopSlot(
+              slotIndex: 3,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.heart,
+            ),
           ],
           blessingDiscountActive: true,
           refreshesDone: 0,
@@ -4051,12 +4090,12 @@ void main() {
         seed: 202,
       );
 
-      // 1. Buy pack 0 normally for 1 gold -> 3-choose-1, freeAllPackUsedThisShop stays false
+      // 1. Buy pack 0 normally for 1 gold -> 3-choose-1, freeAllPacksUsedThisShop stays 0
       var s = engine.dispatch(
         const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
       );
       expect(s.playerById('human').gold, 3);
-      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 0);
       expect(
         s.playerById('human').currentInteraction?.kind,
         PendingInteractionKind.choosePackCard,
@@ -4072,7 +4111,7 @@ void main() {
       );
       expect(s.playerById('human').permanentDeck.length, 2);
 
-      // 2. Buy 全员征召 for discounted 3 gold -> 0 gold left, freeAllPackUsedThisShop still false
+      // 2. Buy 全员征召 for discounted 3 gold -> 0 gold left, freeAllPacksUsedThisShop still 0 (2 remaining)
       s = engine.dispatch(
         const ShopBuySlotAction(playerId: 'human', slotIndex: 1),
       );
@@ -4081,21 +4120,37 @@ void main() {
         s.playerById('human').hasBlessing(BlessingId.quanYuanZhengZhao),
         isTrue,
       );
-      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 0);
+      expect(s.playerById('human').remainingFreeAllPacks(s.config), 2);
 
-      // 3. Immediately buy pack 2 for 0 gold -> all 3 face cards enter deck directly!
+      // 3. Immediately buy pack 2 for 0 gold -> all 3 face cards enter deck directly (1/2)
       s = engine.dispatch(
         const ShopBuySlotAction(playerId: 'human', slotIndex: 2),
       );
-      final after = s.playerById('human');
-      expect(after.gold, 0);
-      expect(after.freeAllPackUsedThisShop, isTrue);
-      expect(after.hasPendingInteraction, isFalse);
-      expect(after.permanentDeck.length, 5); // 2 + 3
-      expect(after.shopState!.lastPackLoot, isNotNull);
-      expect(after.shopState!.lastPackLoot!.id, startsWith('loot_r2_s0_'));
-      expect(after.shopState!.lastPackLoot!.packType, CardPackType.face);
-      expect(after.shopState!.lastPackLoot!.cards.length, 3);
+      final afterFirst = s.playerById('human');
+      expect(afterFirst.gold, 0);
+      expect(afterFirst.freeAllPacksUsedThisShop, 1);
+      expect(afterFirst.remainingFreeAllPacks(s.config), 1);
+      expect(afterFirst.hasPendingInteraction, isFalse);
+      expect(afterFirst.permanentDeck.length, 5); // 2 + 3
+      expect(afterFirst.shopState!.lastPackLoot, isNotNull);
+      expect(afterFirst.shopState!.lastPackLoot!.id, startsWith('loot_r2_s0_'));
+      expect(afterFirst.shopState!.lastPackLoot!.packType, CardPackType.face);
+      expect(afterFirst.shopState!.lastPackLoot!.cards.length, 3);
+
+      // 4. Immediately buy pack 3 for 0 gold -> all 3 heart cards enter deck directly (2/2)
+      s = engine.dispatch(
+        const ShopBuySlotAction(playerId: 'human', slotIndex: 3),
+      );
+      final afterSecond = s.playerById('human');
+      expect(afterSecond.gold, 0);
+      expect(afterSecond.freeAllPacksUsedThisShop, 2);
+      expect(afterSecond.remainingFreeAllPacks(s.config), 0);
+      expect(afterSecond.hasPendingInteraction, isFalse);
+      expect(afterSecond.permanentDeck.length, 8); // 5 + 3
+      expect(afterSecond.shopState!.lastPackLoot, isNotNull);
+      expect(afterSecond.shopState!.lastPackLoot!.packType, CardPackType.heart);
+      expect(afterSecond.shopState!.lastPackLoot!.cards.length, 3);
     });
 
     test('全员征召 synergies: 扩军 (+6 cards & doubledByKuoJun), 汇聚 (+6 limit/+6 gold), 新兵训练 (6 rolls), 消费主义 (only 1 roll)', () {
@@ -4340,6 +4395,37 @@ void main() {
       expect(zeroGoldAct, isA<ShopBuySlotAction>());
       // Prefers the enchanted pack among 0-gold packs
       expect((zeroGoldAct as ShopBuySlotAction).slotIndex, 2);
+
+      // 1b. After 1st free-all pack used (1/2), AI at 0 gold still buys the 2nd 0-gold cardPack
+      final secondFreeAi = zeroGoldAi.copyWith(
+        freeAllPacksUsedThisShop: 1,
+        shopState: zeroGoldAi.shopState!.copyWith(
+          slots: [
+            zeroGoldAi.shopState!.slots[0],
+            zeroGoldAi.shopState!.slots[1],
+            zeroGoldAi.shopState!.slots[2].copyWith(purchased: true),
+          ],
+        ),
+      );
+      final secondFreeAct = AiStrategy.decideShopAction(
+        state: makeShopState(human: secondFreeAi),
+        ai: secondFreeAi,
+        rng: rng,
+      );
+      expect(secondFreeAct, isA<ShopBuySlotAction>());
+      expect((secondFreeAct as ShopBuySlotAction).slotIndex, 1);
+
+      // 1c. After both free-all packs used (2/2) at 0 gold (and refresh already used), AI stands ready
+      final exhaustedAi = secondFreeAi.copyWith(
+        freeAllPacksUsedThisShop: 2,
+        shopState: secondFreeAi.shopState!.copyWith(refreshesDone: 1),
+      );
+      final exhaustedAct = AiStrategy.decideShopAction(
+        state: makeShopState(human: exhaustedAi),
+        ai: exhaustedAi,
+        rng: rng,
+      );
+      expect(exhaustedAct, isA<ShopReadyAction>());
 
       // 2. Even with 10 gold and a discounted staple blessing, AI grabs the 0-gold free-all pack first
       final richAi = zeroGoldAi.copyWith(gold: 10);

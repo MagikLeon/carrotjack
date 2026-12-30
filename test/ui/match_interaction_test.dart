@@ -4698,7 +4698,7 @@ void main() {
     );
 
     testWidgets(
-      'QuanYuanZhengZhao shop keeps static 牌包·3选1 & original copy while showing blessing override callout & 0 金 · 全拿 (change pack stays 2 金块), buys at 0 gold, opens PackLootOverlay with/without KuoJun badge, and dismisses cleanly via button or backdrop without re-opening',
+      'QuanYuanZhengZhao shop keeps static 牌包·3选1 & original copy while showing remaining 2/2 -> 1/2 callout & 0 金 · 全拿 (change pack stays 2 金块), buys 2 packs at 0 gold with consecutive PackLootOverlay open/dismiss, and reverts 3rd pack to 1 金块 · 开启',
       (tester) async {
         tester.view.physicalSize = const Size(800, 360);
         tester.view.devicePixelRatio = 1.0;
@@ -4729,31 +4729,31 @@ void main() {
             ),
             ShopSlot(
               slotIndex: 2,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.small,
+            ),
+            ShopSlot(
+              slotIndex: 3,
               kind: ShopItemKind.changePack,
               basePrice: 2,
               purchased: false,
               changePackType: ChangePackType.random,
             ),
             ShopSlot(
-              slotIndex: 3,
-              kind: ShopItemKind.blessing,
-              basePrice: 2,
-              purchased: false,
-              blessingId: BlessingId.kuoJun,
-            ),
-            ShopSlot(
               slotIndex: 4,
               kind: ShopItemKind.blessing,
               basePrice: 2,
               purchased: false,
-              blessingId: BlessingId.xinBingXunLian,
+              blessingId: BlessingId.kuoJun,
             ),
           ];
           final players = [...base.players];
           players[0] = players[0].copyWith(
             gold: gold,
             blessings: blessings,
-            freeAllPackUsedThisShop: false,
+            freeAllPacksUsedThisShop: 0,
             shopState: const ShopState(
               slots: shopSlots,
               blessingDiscountActive: false,
@@ -4770,7 +4770,7 @@ void main() {
           return GameEngine.fromState(shopState, seed: 42);
         }
 
-        // --- Scenario A: Without 《扩军》, 0 gold, dismiss via 「全部收下」 button ---
+        // --- Scenario A: Without 《扩军》, 0 gold, buy 2 free packs consecutively and dismiss via 「全部收下」 ---
         final engineNoKuoJun = buildShopEngine(
           gold: 0,
           blessings: const [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
@@ -4796,15 +4796,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
-        // 2 card packs keep static 牌包·3选1 & original description, plus blessing override callout & 0 金 · 全拿; change pack stays 变化·7选1 & 2 金块 · 开启
-        expect(find.text('牌包·3选1'), findsNWidgets(2));
-        expect(find.textContaining('可以选择 1 张加入牌库'), findsNWidgets(2));
-        expect(find.text('全员征召生效：展示的 3 张牌将全部加入牌库'), findsNWidgets(2));
-        expect(find.text('0 金 · 全拿'), findsNWidgets(2));
+        // 3 card packs keep static 牌包·3选1 & original description, plus 剩 2/2 callout & 0 金 · 全拿; change pack stays 变化·7选1 & 2 金块 · 开启
+        expect(find.text('牌包·3选1'), findsNWidgets(3));
+        expect(find.textContaining('可以选择 1 张加入牌库'), findsNWidgets(3));
+        expect(find.text('全员征召（剩 2/2）\n展示的 3 张牌全部入库'), findsNWidgets(3));
+        expect(find.text('0 金 · 全拿'), findsNWidgets(3));
         expect(find.text('变化·7选1'), findsOneWidget);
         expect(find.text('2 金块 · 开启'), findsOneWidget);
 
-        // Tap first card pack at 0 gold -> immediately opens PackLootOverlay
+        // 1. Tap 1st card pack at 0 gold -> opens PackLootOverlay (1/2)
         await tester.tap(find.text('0 金 · 全拿').first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
@@ -4826,19 +4826,39 @@ void main() {
           findsNWidgets(3),
         );
 
-        // Tap 「全部收下」 -> dismisses locally; remaining card pack reverts to 1 金块 · 开启
+        // Tap 「全部收下」 -> dismisses locally; remaining 2 card packs transition cleanly from 2/2 to 1/2!
         await tester.tap(
           find.byKey(const ValueKey('pack_loot_confirm_button')),
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
         expect(find.byType(PackLootOverlay), findsNothing);
-        expect(find.text('全员征召生效：展示的 3 张牌将全部加入牌库'), findsNothing);
-        expect(find.text('0 金 · 全拿'), findsNothing);
-        // 1 unpurchased card pack + 1 grayscaled purchased underlay both show 牌包·3选1
-        expect(find.text('牌包·3选1'), findsNWidgets(2));
+        expect(find.text('全员征召（剩 2/2）\n展示的 3 张牌全部入库'), findsNothing);
+        expect(find.text('全员征召（剩 1/2）\n展示的 3 张牌全部入库'), findsNWidgets(2));
+        expect(find.text('0 金 · 全拿'), findsNWidgets(2));
         expect(find.text('已拆封'), findsOneWidget);
+
+        // 2. Tap 2nd card pack at 0 gold -> opens 2nd PackLootOverlay (2/2)
+        await tester.tap(find.text('0 金 · 全拿').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsOneWidget);
+        expect(find.text('附术牌包 · 3 张牌已全部加入牌库'), findsOneWidget);
+
+        // Dismiss 2nd loot -> 3rd remaining card pack reverts to 1 金块 · 开启
+        await tester.tap(
+          find.byKey(const ValueKey('pack_loot_confirm_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+        expect(find.text('全员征召（剩 1/2）\n展示的 3 张牌全部入库'), findsNothing);
+        expect(find.text('0 金 · 全拿'), findsNothing);
+        expect(find.text('牌包·3选1'), findsNWidgets(3));
+        expect(find.text('已拆封'), findsNWidgets(2));
         expect(find.text('1 金块 · 开启'), findsOneWidget);
 
         // Refresh shop (free first refresh) -> does not re-open dismissed loot
@@ -4848,7 +4868,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(PackLootOverlay), findsNothing);
 
-        // --- Scenario B: With 《扩军》 + enchanted card pack, dismiss via outer backdrop tap ---
+        // --- Scenario B: With 《扩军》 + 5 gold, 2 free packs via backdrop dismiss, 3rd paid pack opens InteractionOverlay ---
         final engineWithKuoJun = buildShopEngine(
           gold: 5,
           blessings: const [
@@ -4878,8 +4898,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
-        // Tap second card pack (附术牌包)
-        await tester.tap(find.text('0 金 · 全拿').last);
+        // 1st free pack (附术牌包)
+        await tester.tap(find.text('0 金 · 全拿').at(1));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
@@ -4899,14 +4919,29 @@ void main() {
           findsNWidgets(3),
         );
 
-        // Tap outside dark backdrop -> closes overlay cleanly
+        // Tap outside dark backdrop -> closes overlay cleanly, remaining 2 packs show 剩 1/2
         await tester.tapAt(const Offset(8, 8));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsNothing);
+        expect(find.text('全员征召（剩 1/2）\n展示的 3 张牌全部入库'), findsNWidgets(2));
+
+        // 2nd free pack (大牌牌包) -> opens 2nd PackLootOverlay with ×2 badge, dismiss via backdrop
+        await tester.tap(find.text('0 金 · 全拿').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PackLootOverlay), findsOneWidget);
+        expect(find.text('大牌牌包 · 3 张牌已翻倍加入牌库'), findsOneWidget);
+
+        await tester.tapAt(const Offset(8, 8));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         expect(tester.takeException(), isNull);
         expect(find.byType(PackLootOverlay), findsNothing);
 
-        // Continue shopping (buy remaining normal card pack for 1 gold) -> opens regular 3-pick-1, NOT PackLootOverlay
+        // 3rd pack (小牌牌包) reverts to 1 金块 · 开启 -> opens regular 3-pick-1, NOT PackLootOverlay
         await tester.tap(find.text('1 金块 · 开启'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));

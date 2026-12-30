@@ -1777,13 +1777,17 @@ void main() {
           OwnedBlessing(id: BlessingId.wanHuaDieYing),
         ],
         colossusOverstepTriggeredThisRound: true,
-        freeAllPackUsedThisShop: true,
+        freeAllPacksUsedThisShop: 2,
         shopState: shopWithLoot,
       );
       final playerJson = EngineJson.playerToJson(player);
       final decodedPlayer = EngineJson.playerFromJson(playerJson);
       expect(decodedPlayer.colossusOverstepTriggeredThisRound, isTrue);
-      expect(decodedPlayer.freeAllPackUsedThisShop, isTrue);
+      expect(decodedPlayer.freeAllPacksUsedThisShop, 2);
+      expect(
+        decodedPlayer.remainingFreeAllPacks(GameBalanceConfig.standard),
+        0,
+      );
       expect(decodedPlayer.shopState?.lastPackLoot?.id, 'loot_1');
       expect(decodedPlayer.hasBlessing(BlessingId.quanYuanZhengZhao), isTrue);
       expect(decodedPlayer.hasBlessing(BlessingId.juXiangYueJie), isTrue);
@@ -1791,10 +1795,50 @@ void main() {
 
       final legacyPlayerJson = Map<String, dynamic>.from(playerJson)
         ..remove('colossusOverstepTriggeredThisRound')
-        ..remove('freeAllPackUsedThisShop');
+        ..remove('freeAllPacksUsedThisShop');
       final decodedLegacy = EngineJson.playerFromJson(legacyPlayerJson);
       expect(decodedLegacy.colossusOverstepTriggeredThisRound, isFalse);
-      expect(decodedLegacy.freeAllPackUsedThisShop, isFalse);
+      expect(decodedLegacy.freeAllPacksUsedThisShop, 0);
+      expect(
+        decodedLegacy.remainingFreeAllPacks(GameBalanceConfig.standard),
+        2,
+      );
+
+      // Legacy bool key compatibility: freeAllPackUsedThisShop true -> 1, false -> 0
+      final legacyBoolTrueJson = Map<String, dynamic>.from(legacyPlayerJson)
+        ..['freeAllPackUsedThisShop'] = true;
+      final decodedLegacyBoolTrue = EngineJson.playerFromJson(
+        legacyBoolTrueJson,
+      );
+      expect(decodedLegacyBoolTrue.freeAllPacksUsedThisShop, 1);
+      expect(
+        decodedLegacyBoolTrue.remainingFreeAllPacks(GameBalanceConfig.standard),
+        1,
+      );
+
+      final legacyBoolFalseJson = Map<String, dynamic>.from(legacyPlayerJson)
+        ..['freeAllPackUsedThisShop'] = false;
+      expect(
+        EngineJson.playerFromJson(legacyBoolFalseJson).freeAllPacksUsedThisShop,
+        0,
+      );
+
+      // GameBalanceConfig quanYuanZhengZhaoFreePacksPerShop round-trip & default 2
+      const customPackConfig = GameBalanceConfig(
+        quanYuanZhengZhaoFreePacksPerShop: 3,
+      );
+      final configJson = EngineJson.configToJson(customPackConfig);
+      expect(
+        EngineJson.configFromJson(configJson).quanYuanZhengZhaoFreePacksPerShop,
+        3,
+      );
+      final legacyConfigJson = Map<String, dynamic>.from(configJson)
+        ..remove('quanYuanZhengZhaoFreePacksPerShop');
+      expect(
+        EngineJson.configFromJson(legacyConfigJson)
+            .quanYuanZhengZhaoFreePacksPerShop,
+        2,
+      );
     });
 
     test('Manual shop refresh excludes prior unlocked normal blessings and safely falls back when candidates run out', () {
@@ -4775,7 +4819,7 @@ void main() {
       expect(s.playerById('human').colossusOverstepTriggeredThisRound, isFalse);
     });
 
-    test('GameEngine resets freeAllPackUsedThisShop on entering shop (_advanceFromSettlementNow) and starting next round (_startNextRound) with classic zero-regression', () {
+    test('GameEngine resets freeAllPacksUsedThisShop on entering shop (_advanceFromSettlementNow) and starting next round (_startNextRound) with classic zero-regression', () {
       const cardH = PlayingCard(
         id: 'h1',
         suit: CardSuit.heart,
@@ -4805,7 +4849,7 @@ void main() {
             permanentDeck: [cardH],
             hand: [cardH],
             stood: true,
-            freeAllPackUsedThisShop: true, // stale flag before entering shop
+            freeAllPacksUsedThisShop: 2, // stale counter before entering shop
             blessings: [OwnedBlessing(id: BlessingId.quanYuanZhengZhao)],
           ),
           PlayerState(
@@ -4824,12 +4868,13 @@ void main() {
       );
 
       final engine = GameEngine.fromState(settlementState, seed: 555);
-      // 1. Entering shop via _advanceFromSettlementNow resets freeAllPackUsedThisShop -> false
+      // 1. Entering shop via _advanceFromSettlementNow resets freeAllPacksUsedThisShop -> 0
       var s = engine.dispatch(
         const ProceedFromSettlementAction(playerId: 'human'),
       );
       expect(s.phase, GamePhase.shop);
-      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 0);
+      expect(s.playerById('human').remainingFreeAllPacks(s.config), 2);
 
       // Round 2 shop (5 slots) includes a cardPack slot under seed 555 -> trigger free-all buy
       final packSlotIdx = s
@@ -4841,17 +4886,18 @@ void main() {
       s = engine.dispatch(
         ShopBuySlotAction(playerId: 'human', slotIndex: packSlotIdx),
       );
-      expect(s.playerById('human').freeAllPackUsedThisShop, isTrue);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 1);
+      expect(s.playerById('human').remainingFreeAllPacks(s.config), 1);
       expect(
         s.playerById('human').shopState!.lastPackLoot?.id,
         startsWith('loot_r2_s0_'),
       );
 
-      // 2. Ready both players -> _startNextRound resets freeAllPackUsedThisShop -> false
+      // 2. Ready both players -> _startNextRound resets freeAllPacksUsedThisShop -> 0
       s = engine.dispatch(const ShopReadyAction(playerId: 'human'));
       s = engine.dispatch(const ShopReadyAction(playerId: 'ai_1'));
       expect(s.roundNumber, 3);
-      expect(s.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(s.playerById('human').freeAllPacksUsedThisShop, 0);
       expect(s.playerById('human').shopState, isNull);
 
       // 3. Classic mode zero-regression: buying a card pack in classic mode always costs 1 gold & creates choosePackCard
@@ -4905,7 +4951,7 @@ void main() {
         const ShopBuySlotAction(playerId: 'human', slotIndex: 0),
       );
       expect(classicAfter.playerById('human').gold, 4);
-      expect(classicAfter.playerById('human').freeAllPackUsedThisShop, isFalse);
+      expect(classicAfter.playerById('human').freeAllPacksUsedThisShop, 0);
       expect(classicAfter.playerById('human').shopState!.lastPackLoot, isNull);
       expect(
         classicAfter.playerById('human').currentInteraction?.kind,

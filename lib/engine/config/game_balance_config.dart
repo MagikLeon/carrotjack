@@ -244,6 +244,7 @@ class GameBalanceConfig {
     this.defaultPointLimit = 21,
     this.defaultHandLimit = 15,
     this.maxStepsPerRound = 21,
+    this.quanYuanZhengZhaoFreePacksPerShop = 2,
     this.maxNormalBlessings = 4,
     this.shopSlotCount = 5,
     this.normalBlessingPrice = 6,
@@ -294,6 +295,9 @@ class GameBalanceConfig {
 
   /// Hard cap on steps per round across all formats and card pools.
   final int maxStepsPerRound;
+
+  /// Number of free all-3 card packs granted per shop by 《全员征召》.
+  final int quanYuanZhengZhaoFreePacksPerShop;
   final int maxNormalBlessings;
 
   // Shop slots & pricing
