@@ -494,7 +494,7 @@ class MatchController extends Notifier<GameState?> {
     } else if (MatchAnimationTimings.isBlindSeatRevealEvent(ev)) {
       _hapticLight();
       _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.78);
-    } else if (MatchAnimationTimings.isEmberCoolingEvent(ev)) {
+    } else if (MatchAnimationTimings.isEmberTransferEvent(ev)) {
       _hapticLight();
       _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.85 : 0.65);
     } else if (ev.timing == TriggerTiming.bust) {
@@ -521,7 +521,7 @@ class MatchController extends Notifier<GameState?> {
     TriggerEvent ev, {
     required String localPlayerId,
   }) {
-    if (MatchAnimationTimings.isEmberCoolingEvent(ev) &&
+    if (MatchAnimationTimings.isEmberTransferEvent(ev) &&
         ev.emberCoolingToPlayerId != null) {
       final isSelfTarget = ev.emberCoolingToPlayerId == localPlayerId;
       _hapticLight();

@@ -3627,6 +3627,93 @@ void main() {
           }
         }
 
+        // 3.5. Tabletop draw-time Ember upgrade pass mid-flight frame (Phase 1: launches
+        //      from carrier hand center, avoids dial, hides target badge until Phase 2)
+        const drawPassEv = TriggerEvent(
+          id: 'ev_pass_shot_1',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·火种',
+          sourceSubtitle: '火种升至 2 阶传出',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '1阶 → 2阶 传向 卡兹戴尔巫师',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'human',
+          emberCoolingToPlayerId: 'ai_2',
+          emberCoolingFromTier: 1,
+          emberCoolingToTier: 2,
+        );
+        final drawPassState = coolState.copyWith(
+          phase: GamePhase.resolvingStep,
+          lastDispatchEvents: const [drawPassEv],
+          activePlaybackEvent: drawPassEv,
+          playbackEffectApplied: false,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(drawPassState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.25,
+                      child: MatchScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 240));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 100)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on Ember draw pass ($tag): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: 'preview_p3_ember_draw_pass_$tag.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
         // 4. Clean 4-row Settlement overlay (ember cooling summary bar removed)
         const settlementHand = [
           PlayingCard(id: 'se_h1', suit: CardSuit.heart, rank: CardRank.king),

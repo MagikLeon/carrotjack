@@ -310,24 +310,46 @@ class EmberRules {
     }
 
     final targetIdx = passRes.targetIndex!;
-    final targetName = passRes.players[targetIdx].name;
+    final targetPlayer = passRes.players[targetIdx];
+    final targetName = targetPlayer.name;
     final nextAll = [...passRes.players];
     nextAll[carrierIndex] = _appendLog(
       nextAll[carrierIndex],
       '火种升至 $nextTier 阶传向 $targetName',
     );
-    effects.add(
-      TriggerEffectItem(
-        icon: TriggerEffectIcon.enchant,
-        label: '升至 $nextTier 阶传向 $targetName',
-      ),
-    );
+
+    // Emit survival reward first so gold / extra points settle on the dial
+    // before the upgrade transfer spark arcs over to the target's draw deck.
     _emitEmberOutcomeEvent(
       rt: rt,
       carrier: nextAll[carrierIndex],
-      sourceSubtitle: '火种升至 $nextTier 阶传出',
+      sourceSubtitle: '$tier 阶火种拆解奖励',
       effects: effects,
       extraDelta: extraPointsReward > 0 ? extraPointsReward : null,
+    );
+
+    // Emit dedicated two-phase transfer event for Scheme 1 tabletop arc & badge ripple.
+    rt.emit(
+      TriggerEvent(
+        id: rt.nextEventId(),
+        seatIndex: nextAll[carrierIndex].seatIndex,
+        playerId: nextAll[carrierIndex].id,
+        playerName: nextAll[carrierIndex].name,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '附术·火种',
+        sourceSubtitle: '火种升至 $nextTier 阶传出',
+        enchantment: CardEnchantment.ember,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.enchant,
+            label: '$tier阶 → $nextTier阶 传向 $targetName',
+          ),
+        ],
+        emberCoolingFromPlayerId: nextAll[carrierIndex].id,
+        emberCoolingToPlayerId: targetPlayer.id,
+        emberCoolingFromTier: tier,
+        emberCoolingToTier: nextTier,
+      ),
     );
     return nextAll;
   }

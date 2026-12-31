@@ -577,9 +577,11 @@ class RoomActor {
         ev.modifierId == RoundModifierId.blindBoxTable) {
       return scaleBeat(520) + 30 + scaleBeat(320);
     }
-    if (ev.timing == TriggerTiming.settlement &&
-        ev.enchantment == CardEnchantment.ember &&
-        ev.emberCoolingFromPlayerId != null) {
+    if (ev.enchantment == CardEnchantment.ember &&
+        ev.emberCoolingFromPlayerId != null &&
+        (ev.timing == TriggerTiming.settlement ||
+            (ev.timing == TriggerTiming.drawEffect &&
+                ev.emberCoolingToPlayerId != null))) {
       return scaleBeat(480) + 30 + scaleBeat(260);
     }
     if (ev.subjectCardId != null &&

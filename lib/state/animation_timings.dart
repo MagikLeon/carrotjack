@@ -105,6 +105,20 @@ abstract final class MatchAnimationTimings {
       event.enchantment == CardEnchantment.ember &&
       event.emberCoolingFromPlayerId != null;
 
+  /// Returns whether [event] is a draw-time ember upgrade pass event
+  /// (fired after limit penalty, bust/prevention, and survival rewards settle).
+  static bool isEmberPassEvent(TriggerEvent? event) =>
+      event != null &&
+      event.timing == TriggerTiming.drawEffect &&
+      event.enchantment == CardEnchantment.ember &&
+      event.emberCoolingFromPlayerId != null &&
+      event.emberCoolingToPlayerId != null;
+
+  /// Returns whether [event] plays the Scheme 1 ember transfer/extinguish VFX
+  /// (either draw-time upgrade pass or round-end Scheme A cooling).
+  static bool isEmberTransferEvent(TriggerEvent? event) =>
+      isEmberCoolingEvent(event) || isEmberPassEvent(event);
+
   // Controller pacing / event hold base durations at 1x (ms).
   static const int settlementEmptyBeatBaseMs = 240;
   static const int bustPreventionHoldBaseMs = 820;
@@ -322,7 +336,7 @@ abstract final class MatchAnimationTimings {
   static bool isTwoPhaseEvent(TriggerEvent ev) {
     if (isUltimateEvent(ev)) return true;
     if (isBlindSeatRevealEvent(ev)) return true;
-    if (isEmberCoolingEvent(ev)) return true;
+    if (isEmberTransferEvent(ev)) return true;
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom ||
@@ -358,8 +372,8 @@ abstract final class MatchAnimationTimings {
         applyHoldMs: scaleMs(blindSeatRevealApplyHoldBaseMs, speed),
       );
     }
-    // Scheme A round-end ember cooling (extinguish or tactical arc spark drift)
-    if (isEmberCoolingEvent(ev)) {
+    // Scheme 1 ember transfer/cooling (draw-time upgrade pass or round-end cooling)
+    if (isEmberTransferEvent(ev)) {
       return (
         animMs: emberCoolingWaitMs(speed),
         applyHoldMs: emberCoolingApplyHoldMs(speed),

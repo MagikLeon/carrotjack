@@ -8243,6 +8243,108 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+
+        // Draw-time upgrade pass: holds destination badge hidden during reward & Phase 1
+        // WITHOUT resurrecting carrier's already-consumed deck badge, then lights target in Phase 2
+        const rewardEv = TriggerEvent(
+          id: 'ev_draw_reward',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·火种',
+          sourceSubtitle: '1 阶火种拆解奖励',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(icon: TriggerEffectIcon.gold, label: '巫术金块 +2'),
+          ],
+        );
+        const passEv = TriggerEvent(
+          id: 'ev_draw_pass',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·火种',
+          sourceSubtitle: '火种升至 2 阶传出',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '1阶 → 2阶 传向 卡兹戴尔巫师',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'human',
+          emberCoolingToPlayerId: 'ai_2',
+          emberCoolingFromTier: 1,
+          emberCoolingToTier: 2,
+        );
+        final drawRewardState = basePostCoolingState.copyWith(
+          phase: GamePhase.resolvingStep,
+          lastDispatchEvents: const [rewardEv, passEv],
+          activePlaybackEvent: rewardEv,
+          playbackEffectApplied: true,
+        );
+        final rewardTiers = TabletopBoard.visualEmberTiersFor(drawRewardState);
+        expect(rewardTiers['human'], isNull);
+        expect(rewardTiers['ai_2'], isNull);
+
+        final drawPassPhase1 = drawRewardState.copyWith(
+          activePlaybackEvent: passEv,
+          playbackEffectApplied: false,
+        );
+        final passPhase1Tiers = TabletopBoard.visualEmberTiersFor(
+          drawPassPhase1,
+        );
+        expect(passPhase1Tiers['human'], isNull);
+        expect(passPhase1Tiers['ai_2'], isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.2,
+              child: Scaffold(body: TabletopBoard(gameState: drawPassPhase1)),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_human')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_ai_2')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('ember_cooling_vfx_layer')),
+          findsOneWidget,
+        );
+
+        final drawPassPhase2 = drawPassPhase1.copyWith(
+          playbackEffectApplied: true,
+        );
+        expect(TabletopBoard.visualEmberTiersFor(drawPassPhase2)['ai_2'], 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.2,
+              child: Scaffold(body: TabletopBoard(gameState: drawPassPhase2)),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_ai_2')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('ember_cooling_vfx_layer')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
       },
     );
 

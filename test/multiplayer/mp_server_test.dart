@@ -1465,10 +1465,35 @@ void main() {
           emberCoolingFromTier: 1,
         );
 
+        const drawPassEv = TriggerEvent(
+          id: 'ev_pass_upgrade',
+          seatIndex: 0,
+          playerId: 'p0',
+          playerName: 'A',
+          timing: TriggerTiming.drawEffect,
+          sourceName: '附术·火种',
+          sourceSubtitle: '火种升至 2 阶传出',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '1阶 → 2阶 传向 B',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'p0',
+          emberCoolingToPlayerId: 'p1',
+          emberCoolingFromTier: 1,
+          emberCoolingToTier: 2,
+        );
+
         expect(MatchAnimationTimings.isEmberCoolingEvent(driftEv), isTrue);
         expect(MatchAnimationTimings.isEmberCoolingEvent(extinguishEv), isTrue);
+        expect(MatchAnimationTimings.isEmberCoolingEvent(drawPassEv), isFalse);
+        expect(MatchAnimationTimings.isEmberPassEvent(drawPassEv), isTrue);
+        expect(MatchAnimationTimings.isEmberTransferEvent(drawPassEv), isTrue);
         expect(MatchAnimationTimings.isTwoPhaseEvent(driftEv), isTrue);
         expect(MatchAnimationTimings.isTwoPhaseEvent(extinguishEv), isTrue);
+        expect(MatchAnimationTimings.isTwoPhaseEvent(drawPassEv), isTrue);
 
         for (final speed in AnimationSpeed.values) {
           final phases = MatchAnimationTimings.eventPhaseTimings(
@@ -1484,6 +1509,10 @@ void main() {
           expect(
             RoomActor.clientEventDurationMsForSpeed(extinguishEv, speed),
             MatchAnimationTimings.eventDurationMs(extinguishEv, speed: speed),
+          );
+          expect(
+            RoomActor.clientEventDurationMsForSpeed(drawPassEv, speed),
+            MatchAnimationTimings.eventDurationMs(drawPassEv, speed: speed),
           );
         }
       },

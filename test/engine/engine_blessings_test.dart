@@ -4596,18 +4596,37 @@ void main() {
         CardEnchantment.gold,
       );
 
-      // Events include consume flip with subjectCardId and post-bust pass event without subjectCardId
-      final consumeEv = eventsT1.firstWhere(
+      // Events emit in strict order: consume flip (-limit) -> reward (+gold) -> pass transfer (1 -> 2)
+      final consumeEvIdx = eventsT1.indexWhere(
         (e) =>
             e.enchantment == CardEnchantment.ember && e.subjectCardId != null,
       );
+      final consumeEv = eventsT1[consumeEvIdx];
       expect(consumeEv.subjectCardId, 'e1');
       expect(consumeEv.seatDeltas.first.limitDelta, -1);
-      final passEv = eventsT1.lastWhere(
-        (e) =>
-            e.enchantment == CardEnchantment.ember && e.subjectCardId == null,
+
+      final postBustEmberEvs = eventsT1
+          .where(
+            (e) =>
+                e.enchantment == CardEnchantment.ember &&
+                e.subjectCardId == null,
+          )
+          .toList();
+      expect(postBustEmberEvs.length, 2);
+      final rewardEv = postBustEmberEvs[0];
+      final passEv = postBustEmberEvs[1];
+      expect(eventsT1.indexOf(rewardEv), greaterThan(consumeEvIdx));
+      expect(eventsT1.indexOf(passEv), greaterThan(eventsT1.indexOf(rewardEv)));
+      expect(rewardEv.emberCoolingToPlayerId, isNull);
+      expect(
+        rewardEv.effects.any((e) => e.icon == TriggerEffectIcon.gold),
+        isTrue,
       );
       expect(passEv.sourceSubtitle, contains('2 阶'));
+      expect(passEv.emberCoolingFromPlayerId, 'p0');
+      expect(passEv.emberCoolingToPlayerId, 'p1');
+      expect(passEv.emberCoolingFromTier, 1);
+      expect(passEv.emberCoolingToTier, 2);
 
       // Tier 2 draw by Opp: 6 <= 18 (21 - 3) -> +3 gold, +3 extra, pass Tier 3 back to p0
       final afterT2 = BlessingEffects.onCardEnteredHand(
@@ -5696,17 +5715,27 @@ void main() {
       expect(afterDraw[0].gold, 5);
       expect(afterDraw[0].roundExtraPoints, 7);
       expect(EmberRules.globalEmberCount(afterDraw), 3);
-      final passEv = drawEvents.lastWhere(
-        (e) =>
-            e.enchantment == CardEnchantment.ember && e.subjectCardId == null,
-      );
-      expect(passEv.seatDeltas.single.extraDelta, 7);
+      final postBustEmberEvs = drawEvents
+          .where(
+            (e) =>
+                e.enchantment == CardEnchantment.ember &&
+                e.subjectCardId == null,
+          )
+          .toList();
+      expect(postBustEmberEvs.length, 2);
+      final rewardEv = postBustEmberEvs[0];
+      final passEv = postBustEmberEvs[1];
+      expect(rewardEv.seatDeltas.single.extraDelta, 7);
       expect(
-        passEv.effects.any(
+        rewardEv.effects.any(
           (e) => e.icon == TriggerEffectIcon.extraUp && e.label.contains('+7'),
         ),
         isTrue,
       );
+      expect(passEv.emberCoolingFromPlayerId, 'p0');
+      expect(passEv.emberCoolingToPlayerId, isNotNull);
+      expect(passEv.emberCoolingFromTier, 2);
+      expect(passEv.emberCoolingToTier, 3);
     });
 
     test('《黄金潮汐》 ignores step 1 auto-deal, grants +1 gold per active draw up to 6, and counts retrospect once on reveal', () {
