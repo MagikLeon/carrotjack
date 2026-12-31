@@ -19,8 +19,8 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 
 ## 2. 回合与商店生命周期
 
-- **第 1 回合自动发牌**：跳过决策阶段，按顺时针队列逐席通过 `AdvanceStepRevealAction` 发牌并转动中心指针；后续回合进入决策阶段。
-- **结算逐席播放**：先进入 `GamePhase.settlingEffects`，按顺时针逐席执行 `AdvanceSettlementStepAction` 触发结算祝福，队列清空后再进入 `GamePhase.roundSettlement` 排行弹窗；多人局需所有应确认真人提交 `ProceedFromSettlementAction`（或服务端超时 `force: true`）后统一进入商店/终局。
+- **第 1 回合自动发牌与抽牌/落座钩子分层**：跳过决策阶段，按顺时针队列逐席通过 `AdvanceStepRevealAction` 发牌并转动中心指针；后续回合进入决策阶段。抽牌祝福流水线 `_applyOnDrawBlessings` 顶部严格串联 **`《“归一”》→《册封》→《换血》`**（早于全部同花/王庭抽牌祝福）；共享落座保留钩子 `_applyOnCardKeptBlessings` 仅由 `onCardEnteredHand` 与 `completeRetrospectKeep` 共同调用（严禁进入 `onCardRevealed` / `completeRetrospectDiscard`），统一承接 `faceCardsDrawnThisRound` 统计、《协同作战》与《聚沙成塔》。
+- **结算逐席播放与火种轮末冷却压轴**：先进入 `GamePhase.settlingEffects`，按顺时针逐席执行 `AdvanceSettlementStepAction` 触发结算祝福；当 `settleQueue` 清空且 `!emberCoolingResolvedThisRound` 时，引擎预判本轮是否终局并收集本轮结算后存活席位集 `survivingAfterRoundIds`——若非终局且存在需要冷却的开轮火种，则置 `emberCoolingResolvedThisRound = true`、留驻 `settlingEffects` 发射两段式冷却事件（`MatchAnimationTimings.isEmberCoolingEvent`），下一拍再进 `_finalizeRoundSettlement()`；若即将终局或无火种冷却则零停顿直进 `GamePhase.roundSettlement` 排行弹窗。多人局需所有应确认真人提交 `ProceedFromSettlementAction`（或服务端超时 `force: true`）后统一进入商店/终局。
 - **巫术商店**：支持购买、刷新、跨轮锁定与同时选效果+选牌的变化包（`ResolveChangeAction`）。单机模式下人类点「下一轮」前由 `_flushAllAiShops` 补完 AI 商店；联机模式下由服务端 `RoomActor` 后台推进 AI 席位，待全员真人就绪或超时后统一开下一轮。
 
 ## 3. `TriggerEvent` 顺序播放队列
@@ -29,6 +29,9 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 - 本地与远端驱动通过共享的 `MatchEventQueue.drain()`（`lib/state/match_driver.dart`，单事件节拍由 `MatchAnimationTimings.eventPhaseTimings` 拆分为前置演出与落地生效两段）逐条消费队列，利用 `event.seatDeltas` 中的 `VisualSeatSnapshot` 暂存表盘视觉快照，配合 `activePlaybackEvent` 与 `GameState.playbackEffectApplied` 驱动右侧触发卡与表盘数值飘字：对大招横幅、《盲盒牌桌》逐席揭示事件（`isBlindSeatRevealEvent`：`timing == settlement && modifierId == blindBoxTable`，全员统一 `scaleMs(520, speed) + 30ms` 翻牌/亮牌波 + `scaleMs(320, speed)` 落地停留，与纯 Dart `RoomActor` 精确锁步；单机 `LocalMatchDriver._viewState` 依据 `hasAnyBlindHiddenOpponentFor` 在 `settlingEffects` 期间同源复用 `StateProjector` 逐席脱敏）以及带表盘数值变化的附术消耗翻面、牌面变形、连续删牌，先在 `playbackEffectApplied = false` 下保持生效前快照并隐藏飘字播完动作，动作结束后再置 `true` 切至生效后快照并弹出飘字（大招落地时补发轻提示音），普通发牌飞行与纯数值祝福保持单段即时生效；队列播完后恢复最新真实状态。
 - **一次性附术消耗翻面**（黄金 / 王国）：抽牌时暂保留附术外观，播到带 `subjectCardId` 的消耗事件时再执行抬起 → 翻至附术卡背 → 翻回白底普通牌的序列。
 - **统一桌面卡牌变形保真**（`cardMutations`：`换血` / `传承` / `众魂` / `7的赠物` 等）：引擎通过 `BlessingEffects._diffHandMutations` 在 `TriggerEvent.cardMutations` 记录桌面手牌变更前后快照（同步接入 `EngineJson`）；`TabletopBoard` 在事件播到前通过统一 `visualCardOverrides` 维持变更前牌面（兼容前置发牌飞行、黄金/王国消耗及链式变形），播到该事件时在 `eventHoldMs` 节拍内执行微抬正面横翻与正读语义角标（附术变化复用 `ChangeGlyphIcon` 官方剪影图标）。
+- **火种抽牌升阶传递与轮末冷却统一两段式编排**：
+  - **抽牌升阶传递（`EmberRules.resolveAfterBustCheck`）**：在扣上限消耗翻面与三层防爆/爆牌结算完成后，未爆且触发 `1→2` / `2→3` 传出时，严格拆为先后两条独立事件——先发射 `$tier 阶火种拆解奖励`（金块与额外点数落地），再发射两段式传递事件（`MatchAnimationTimings.isEmberPassEvent`）；3 阶极限拆弹、炸膛与无目标熄灭维持单事件。
+  - **统一节拍与角标防提前瞬移**：抽牌传递（`isEmberPassEvent`）与轮末冷却（`isEmberCoolingEvent`）合归 `MatchAnimationTimings.isEmberTransferEvent`，统一走两段节拍（Phase 1 轨迹/缩灭动画 `scaleMs(480, speed) + 30ms`，Phase 2 落点角标点亮与波纹 `scaleMs(260, speed)`）；`TabletopBoard.visualEmberTiersFor` 在前置事件与 Phase 1 期间保持轮末冷却原角标并隐藏所有未落地目标新角标（抽牌传递不复活原宿主已消耗的旧牌堆角标），进入 Phase 2 后切换落地。
 - **体系大招横幅浮层（与牌桌零耦合）**：`UltimateVfxOverlay` + `ultimate_vfx_painters.dart` 独立挂载于 `MatchScreen` 牌桌外层 `Stack` 与 `CodexScreen` 图鉴预览层（不改动 `TabletopBoard` 几何），仅消费 `activePlaybackEvent` 与可选推导纯花色 `resolvedSuit`；当前覆盖 **8 个**大招并分 **3 档两段节拍**：
   - **终结技档**（三位魔王 / 7的解放 / 末位之金）：横幅 `1180ms + 30ms` + 表盘落地 `420ms`；
   - **同花快档**（“同化” / 未爆牌“集群”）：横幅 `960ms + 30ms` + 表盘落地 `420ms`；
@@ -49,5 +52,5 @@ UI (lib/ui/) ──watch MatchViewState──▶ MatchController (lib/state/) �
 ## 5. 对局动画速率与安全余量
 
 - **双轨解耦与联机房主统控**：`fastAi` 仅作用于单机 3 处纯 AI 思考/后台购物停顿（`resolvingStep` AI 盘中交互 `60/240ms`、`stepDecision` AI 决策 `60/240/420ms`、`shop` 后台购物 `30/140ms`）；全员（含人类与 AI）发牌、指针、附术翻面、删牌、事件停留与牌桌微动画统一由 `animationSpeed` 驱动，不再区分 `isHuman` 停留差异。联机模式下 `animationSpeed` 由房主在房间大厅通过 `RoomConfig.animationSpeed` 统一设定，同步缩放服务端步进节拍与全员客户端播放速率，局内设置页对该项与单机专属 AI 设置锁定只读。
-- **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 牌面变形 / 连续删牌 / 大招横幅 / 盲盒逐席翻牌 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
+- **固定安全余量铁律**：控制器等待 UI 动画的时长统一定义为 `scaleMs(uiAnimBaseMs, speed) + fixedMarginMs`（发牌飞行 / 附术消耗翻面 / 牌面变形 / 连续删牌 / 大招横幅 / 盲盒逐席翻牌 / 火种传递与冷却 `+30ms`，指针转向 `+20ms`），固定余量**不参与**倍速除法缩放，确保 `2x` 下不会截断动画。
 - **原速边界**：`EnchantmentClockScope`（12s 附术环境光）、`HomeScreen` 轮盘与 `EndfieldButton` 按压反馈不接入对局倍速。
