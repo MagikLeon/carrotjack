@@ -355,6 +355,7 @@ class GameEngine {
       normalRoundsSinceModifier: modRoll.normalRoundsSinceModifier,
       revealDrawQueue: firstStepQueue,
       settleQueue: const [],
+      emberCoolingResolvedThisRound: false,
       blindRevealedPlayerIds: const [],
       settledScores: const {},
       clearActiveSettlementBanner: true,
@@ -814,6 +815,7 @@ class GameEngine {
     _state = _state.copyWith(
       phase: GamePhase.settlingEffects,
       settleQueue: queue,
+      emberCoolingResolvedThisRound: false,
       blindRevealedPlayerIds: const [],
       settledScores: const {},
       activePointerSeatIndex: queue.isNotEmpty
@@ -830,9 +832,10 @@ class GameEngine {
   void _handleAdvanceSettlementStep() {
     if (_state.phase != GamePhase.settlingEffects) return;
 
-    // All alive seats have finished playing their settlement effects -> open ranking modal!
+    // All alive seats have finished playing their settlement effects ->
+    // resolve Scheme A round-end ember cooling finale (if applicable), else open ranking modal!
     if (_state.settleQueue.isEmpty) {
-      _finalizeRoundSettlement();
+      _resolveEmberCoolingOrFinalize();
       return;
     }
 
@@ -843,7 +846,7 @@ class GameEngine {
 
     if (!p.isAlive) {
       _state = _state.copyWith(settleQueue: remaining);
-      if (remaining.isEmpty) _finalizeRoundSettlement();
+      if (remaining.isEmpty) _resolveEmberCoolingOrFinalize();
       return;
     }
 
@@ -956,6 +959,104 @@ class GameEngine {
           ? _state.battleLog
           : [..._state.battleLog, ...settleLogs],
     );
+  }
+
+  ({bool isTerminal, Set<String> survivingAfterRoundIds})
+  _predictRoundSurvival() {
+    final alive = _state.players.where((p) => p.isAlive).toList();
+    if (config.isPointsFormat) {
+      return (
+        isTerminal: _state.roundNumber >= config.pointsMatchTotalRounds,
+        survivingAfterRoundIds: {for (final p in alive) p.id},
+      );
+    }
+
+    final scores = <String, int>{};
+    for (final p in alive) {
+      final settled = _state.settledScores[p.id];
+      if (settled != null) {
+        scores[p.id] = settled.finalPoints;
+      } else {
+        final limit = p.pointLimit(config.defaultPointLimit);
+        final eval = ScoreCalculator.evaluate(
+          hand: p.hand,
+          pointLimit: limit,
+          pointAdjustment: p.roundPointAdjustment,
+          sevenTransgressionCount: p.sevenTransgressionCount,
+          spadeBonusPerCard: ScoreCalculator.spadeBonusForModifier(
+            _state.activeRoundModifier,
+          ),
+        );
+        scores[p.id] = p.busted ? 0 : eval.currentPoints + p.totalExtraPoints;
+      }
+    }
+
+    int? bestScore;
+    for (final p in alive) {
+      if (p.busted) continue;
+      final sc = scores[p.id]!;
+      if (bestScore == null || sc > bestScore) {
+        bestScore = sc;
+      }
+    }
+
+    final roundDamage = config.damageForRound(_state.roundNumber);
+    final surviving = <String>{};
+    for (final p in alive) {
+      final isFirst =
+          !p.busted && bestScore != null && scores[p.id] == bestScore;
+      final hpAfter = isFirst
+          ? p.hp
+          : (p.hp - roundDamage).clamp(0, config.maxHp);
+      if (hpAfter > 0) {
+        surviving.add(p.id);
+      }
+    }
+
+    return (
+      isTerminal: surviving.length <= 1,
+      survivingAfterRoundIds: surviving,
+    );
+  }
+
+  void _resolveEmberCoolingOrFinalize() {
+    if (!_state.emberCoolingResolvedThisRound && config.isEmberEnabled) {
+      final survival = _predictRoundSurvival();
+      if (!survival.isTerminal) {
+        final cooling = EmberRules.resolveRoundEndCooling(
+          players: _state.players,
+          startingPlayerIndex: _state.startingPlayerIndex,
+          config: config,
+          rng: _rng,
+          eligibleTargetPlayerIds: survival.survivingAfterRoundIds,
+        );
+        if (cooling.entries.isNotEmpty) {
+          for (final entry in cooling.entries) {
+            _runtime.emit(
+              EmberRules.buildCoolingEvent(
+                entry,
+                eventId: _runtime.nextEventId(),
+              ),
+            );
+          }
+          _state = _state.copyWith(
+            phase: GamePhase.settlingEffects,
+            players: cooling.players,
+            settleQueue: const [],
+            emberCoolingResolvedThisRound: true,
+            activePointerSeatIndex: cooling.entries.first.fromSeatIndex,
+            clearActiveSettlementBanner: true,
+            battleLog: [..._state.battleLog, ...cooling.battleLogs],
+          );
+          return;
+        }
+        _state = _state.copyWith(
+          players: cooling.players,
+          emberCoolingResolvedThisRound: true,
+        );
+      }
+    }
+    _finalizeRoundSettlement();
   }
 
   void _finalizeRoundSettlement() {
@@ -1145,34 +1246,12 @@ class GameEngine {
       }
     }
 
-    var finalPlayers = players;
-    var coolingNotes = const <String>[];
-    if (winnerId == null && config.isEmberEnabled) {
-      final cooling = EmberRules.resolveRoundEndCooling(
-        players: players,
-        startingPlayerIndex: _state.startingPlayerIndex,
-        config: config,
-        rng: _rng,
-      );
-      finalPlayers = cooling.players;
-      coolingNotes = cooling.coolingNotes;
-      logs.addAll(cooling.battleLogs);
-    }
-
-    final finalSettlement = coolingNotes.isEmpty
-        ? settlement
-        : RoundSettlementRecord(
-            roundNumber: settlement.roundNumber,
-            results: settlement.results,
-            emberCoolingNotes: coolingNotes,
-          );
-
     _state = _state.copyWith(
       phase: GamePhase.roundSettlement,
-      players: finalPlayers,
+      players: players,
       settleQueue: const [],
       clearActiveSettlementBanner: true,
-      lastSettlement: finalSettlement,
+      lastSettlement: settlement,
       settlementReadyPlayerIds: const [],
       winnerId: winnerId,
       battleLog: logs,

@@ -5730,7 +5730,7 @@ void main() {
             await tester.pump();
 
             // 1. Header has 4 tabs with dynamic counts & fixed-width 3-segment source toggle
-            expect(find.text('巫术祝福 (60)'), findsOneWidget);
+            expect(find.text('巫术祝福 (65)'), findsOneWidget);
             expect(find.text('卡包与变化 (11)'), findsOneWidget);
             expect(find.text('附术 (5)'), findsOneWidget);
             expect(find.text('异变 (9)'), findsOneWidget);
@@ -5799,6 +5799,22 @@ void main() {
               closeTo(192.0, 0.5),
             );
 
+            // Scroll to Ember wide archive card alongside official cards
+            await tester.drag(
+              find.byKey(const Key('codex_enchantment_list')),
+              const Offset(-520, 0),
+            );
+            await tester.pump();
+            final emberWideSize = tester.getSize(
+              find.byKey(const ValueKey('codex_ench_card_ember')),
+            );
+            expect(
+              emberWideSize.width,
+              greaterThanOrEqualTo(325.0),
+              reason:
+                  'Ember archive card should be wide (~1.6x+ official card) on ${size.width.toInt()}x${size.height.toInt()}',
+            );
+
             // Switch to 原版 -> 4 basic enchantments, no Ember
             await tester.tap(
               find.byKey(const Key('codex_source_filter_official')),
@@ -5810,7 +5826,8 @@ void main() {
               findsNothing,
             );
 
-            // Switch to 狂想 -> 1 Ember card with inline 一次性附术 + 狂想 and fully contained specimen
+            // Switch to 狂想 -> 1 wide Ember archive card with inline 一次性附术 + 狂想,
+            // 1-line subtitle, lightweight 3-tier toggle, 4-row param table, and large right specimen
             await tester.tap(
               find.byKey(const Key('codex_source_filter_expanded')),
             );
@@ -5820,7 +5837,15 @@ void main() {
               const ValueKey('codex_ench_card_ember'),
             );
             expect(emberCardFinder, findsOneWidget);
-            expect(find.textContaining('本轮上限 -1/-3/-5'), findsOneWidget);
+            expect(find.text('抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转。'), findsOneWidget);
+            expect(
+              find.byKey(const Key('codex_ember_tier_toggle')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const Key('codex_ember_tier_stats')),
+              findsOneWidget,
+            );
             final emberTagRect = tester.getRect(find.text('一次性附术'));
             final emberReverieRect = tester.getRect(
               find.byKey(const ValueKey('codex_ench_reverie_ember')),
@@ -5847,9 +5872,9 @@ void main() {
               reason:
                   'Ember specimen card must be 100% unclipped inside card bottom edge on ${size.width.toInt()}x${size.height.toInt()}',
             );
-            expect(emberSpecimenRect.height, greaterThanOrEqualTo(60.0));
+            expect(emberSpecimenRect.height, greaterThanOrEqualTo(100.0));
 
-            // Tier selector buttons update the live specimen emberTier (default 2 -> 3 -> 1)
+            // Tier selector buttons update BOTH 3-sentence prose box and live specimen emberTier (2 -> 3 -> 1)
             expect(
               tester
                   .widget<PlayingCardWidget>(emberSpecimenFinder)
@@ -5857,6 +5882,15 @@ void main() {
                   ?.emberTier,
               2,
             );
+            expect(find.text('本轮点数上限 -3。'), findsOneWidget);
+            expect(
+              find.text(
+                '未爆牌时获得 3 巫术金块与 3 额外点数，并升为 3 阶随机传给其他玩家；爆牌则其余存活玩家各获得 1 巫术金块。',
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('整轮未触发时，轮末降为 1 阶随机漂移给其他玩家。'), findsOneWidget);
+
             await tester.tap(find.byKey(const ValueKey('codex_ember_tier_3')));
             await tester.pump();
             expect(
@@ -5866,6 +5900,28 @@ void main() {
                   ?.emberTier,
               3,
             );
+            expect(find.text('本轮点数上限 -5。'), findsOneWidget);
+            expect(
+              find.text('未爆牌时完成拆弹，获得 4 巫术金块与 8 额外点数并销毁；爆牌则其余存活玩家各获得 2 巫术金块。'),
+              findsOneWidget,
+            );
+            expect(find.text('整轮未触发时，轮末降为 2 阶随机漂移给其他玩家。'), findsOneWidget);
+
+            await tester.tap(find.byKey(const ValueKey('codex_ember_tier_1')));
+            await tester.pump();
+            expect(
+              tester
+                  .widget<PlayingCardWidget>(emberSpecimenFinder)
+                  .card
+                  ?.emberTier,
+              1,
+            );
+            expect(find.text('本轮点数上限 -1。'), findsOneWidget);
+            expect(
+              find.text('未爆牌时获得 2 巫术金块，并升为 2 阶随机传给其他玩家；爆牌则原地销毁。'),
+              findsOneWidget,
+            );
+            expect(find.text('整轮未触发时，轮末原地熄灭。'), findsOneWidget);
 
             // 4. Tab 3: 异变 -> 9 modifiers in 狂想, empty state + 查看全部 in 原版
             await tester.tap(find.byKey(const Key('codex_tab_modifiers')));
@@ -7552,6 +7608,672 @@ void main() {
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.textContaining('未抽'), findsNothing);
         expect(find.text('总计 2 张'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Reverie P3 UI: Shop suit badges, retrospect new limit, settlement ember cooling & rules copy', () {
+    testWidgets(
+      'Shop bottom bar shows chosen suit badges & tooltips for both classic suit blessings and 《“归一”》 on 800x360 and 915x412',
+      (tester) async {
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            const sampleDeck = [
+              PlayingCard(id: 'sd1', suit: CardSuit.heart, rank: CardRank.six),
+              PlayingCard(id: 'sd2', suit: CardSuit.spade, rank: CardRank.five),
+            ];
+            final state = GameState(
+              config: const GameBalanceConfig(
+                cardPoolMode: CardPoolMode.reverie,
+                enableRoundModifiers: true,
+              ),
+              aiDifficulty: AiDifficulty.normal,
+              roundNumber: 3,
+              stepNumber: 1,
+              startingPlayerIndex: 0,
+              activePointerSeatIndex: 0,
+              phase: GamePhase.shop,
+              players: [
+                PlayerState(
+                  id: 'human',
+                  name: '管理员',
+                  seatIndex: 0,
+                  seatType: SeatType.human,
+                  hp: 10,
+                  gold: 15,
+                  permanentDeck: sampleDeck,
+                  drawPile: sampleDeck,
+                  blessings: const [
+                    OwnedBlessing(
+                      id: BlessingId.bianXing,
+                      chosenSuit: CardSuit.heart,
+                    ),
+                    OwnedBlessing(
+                      id: BlessingId.zhuangDa,
+                      chosenSuit: CardSuit.spade,
+                    ),
+                    OwnedBlessing(id: BlessingId.jiQun),
+                    OwnedBlessing(
+                      id: BlessingId.guiYi,
+                      chosenSuit: CardSuit.club,
+                    ),
+                    OwnedBlessing(id: BlessingId.jinBenWei),
+                  ],
+                  shopState: const ShopState(
+                    blessingDiscountActive: false,
+                    refreshesDone: 0,
+                    ready: false,
+                    slots: [
+                      ShopSlot(
+                        slotIndex: 0,
+                        kind: ShopItemKind.blessing,
+                        blessingId: BlessingId.fenZhi,
+                        basePrice: 6,
+                        purchased: false,
+                      ),
+                      ShopSlot(
+                        slotIndex: 1,
+                        kind: ShopItemKind.cardPack,
+                        cardPackType: CardPackType.heart,
+                        basePrice: 1,
+                        purchased: false,
+                      ),
+                    ],
+                  ),
+                ),
+                const PlayerState(
+                  id: 'ai_1',
+                  name: '塞什卡信使',
+                  seatIndex: 1,
+                  seatType: SeatType.ai,
+                  hp: 10,
+                  gold: 5,
+                  permanentDeck: sampleDeck,
+                  drawPile: sampleDeck,
+                  blessings: [],
+                ),
+                const PlayerState(
+                  id: 'ai_2',
+                  name: '卡兹戴尔巫师',
+                  seatIndex: 2,
+                  seatType: SeatType.ai,
+                  hp: 10,
+                  gold: 5,
+                  permanentDeck: sampleDeck,
+                  drawPile: sampleDeck,
+                  blessings: [],
+                ),
+                const PlayerState(
+                  id: 'ai_3',
+                  name: '佩丽卡助手',
+                  seatIndex: 3,
+                  seatType: SeatType.ai,
+                  hp: 10,
+                  gold: 5,
+                  permanentDeck: sampleDeck,
+                  drawPile: sampleDeck,
+                  blessings: [],
+                ),
+              ],
+            );
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(state),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: MaterialApp(
+                  theme: buildEndfieldTheme(),
+                  home: const EnchantmentClockScope(
+                    pinnedPhase: 0.2,
+                    child: MatchScreen(),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 250));
+
+            // Pure icon slots: no corner suit badge overlay, Tooltip preserves chosen suit info
+            expect(
+              find.byKey(const ValueKey('shop_blessing_slot_bianXing')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_slot_zhuangDa')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_slot_guiYi')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_suit_badge_bianXing')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_suit_badge_zhuangDa')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_suit_badge_guiYi')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_suit_badge_jiQun')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('shop_blessing_suit_badge_jinBenWei')),
+              findsNothing,
+            );
+
+            final bianXingTooltip = tester.widget<Tooltip>(
+              find.ancestor(
+                of: find.byKey(const ValueKey('shop_blessing_slot_bianXing')),
+                matching: find.byType(Tooltip),
+              ),
+            );
+            expect(bianXingTooltip.message, contains('（已选：红桃♥）'));
+
+            final guiYiTooltip = tester.widget<Tooltip>(
+              find.ancestor(
+                of: find.byKey(const ValueKey('shop_blessing_slot_guiYi')),
+                matching: find.byType(Tooltip),
+              ),
+            );
+            expect(guiYiTooltip.message, contains('（已选：梅花♣）'));
+
+            final jiQunTooltip = tester.widget<Tooltip>(
+              find.ancestor(
+                of: find.byKey(const ValueKey('shop_blessing_slot_jiQun')),
+                matching: find.byType(Tooltip),
+              ),
+            );
+            expect(jiQunTooltip.message, isNot(contains('已选：')));
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on shop suit badges ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'InteractionOverlay retrospect keep preview reflects boosted keepPreview.pointLimit for 《协同作战》 (+4) and 《聚沙成塔》 (+1)',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const hand = [
+          PlayingCard(id: 'h1', suit: CardSuit.spade, rank: CardRank.three),
+          PlayingCard(id: 'h2', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(id: 'h3', suit: CardSuit.club, rank: CardRank.five),
+          PlayingCard(id: 'h4', suit: CardSuit.diamond, rank: CardRank.five),
+          PlayingCard(id: 'h5', suit: CardSuit.heart, rank: CardRank.three),
+        ]; // total = 20 / 21
+        const revealed = PlayingCard(
+          id: 'rev_s3',
+          suit: CardSuit.spade,
+          rank: CardRank.three,
+          enchantment: CardEnchantment.retrospect,
+        ); // keeping triggers 协同作战 (+4) + 聚沙成塔 (+1) -> 23 / 26 (not busted!)
+
+        const interaction = PendingInteraction(
+          id: 'retro_boosted_limit',
+          kind: PendingInteractionKind.retrospectDiscard,
+          title: '附术·回溯',
+          subtitle: '抽到了 ♠3，是否丢弃这张牌？',
+          cardCandidates: [revealed],
+        );
+
+        final human = PlayerState(
+          id: 'human',
+          name: '管理员',
+          seatIndex: 0,
+          seatType: SeatType.human,
+          hp: 10,
+          gold: 5,
+          permanentDeck: const [...hand, revealed],
+          drawPile: const [],
+          hand: hand,
+          blessings: const [
+            OwnedBlessing(id: BlessingId.xieTongZuoZhan),
+            OwnedBlessing(id: BlessingId.juShaChengTa),
+          ],
+          pendingInteractions: const [interaction],
+        );
+        final state = GameState(
+          config: const GameBalanceConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 4,
+          stepNumber: 5,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.resolvingStep,
+          players: [
+            human,
+            const PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+            const PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 0,
+              permanentDeck: [],
+              blessings: [],
+            ),
+          ],
+        );
+        final controller = _FixedMatchController(state);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.25,
+              child: Scaffold(
+                body: InteractionOverlay(
+                  interaction: interaction,
+                  player: human,
+                  gameState: state,
+                  controller: controller,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('若保留：点数变为 23 / 26（上限 +5）'), findsOneWidget);
+        expect(find.textContaining('将触发爆牌'), findsNothing);
+        expect(find.textContaining('协同作战'), findsNothing);
+        expect(find.textContaining('聚沙成塔'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'SettlementOverlay renders clean 4-row modal without ember cooling bar on 800x360 and 915x412',
+      (tester) async {
+        const sampleHand = [
+          PlayingCard(id: 'sh1', suit: CardSuit.heart, rank: CardRank.ten),
+          PlayingCard(id: 'sh2', suit: CardSuit.spade, rank: CardRank.nine),
+        ];
+        const results = [
+          PlayerRoundResult(
+            playerId: 'human',
+            playerName: '管理员',
+            rank: 1,
+            busted: false,
+            basePoints: 19,
+            extraPoints: 6,
+            finalPoints: 25,
+            pointLimit: 21,
+            hpDelta: 0,
+            hpAfter: 10,
+            goldDelta: 6,
+            pointsDelta: 5,
+            pointsAfter: 13,
+            rankPointsDelta: 4,
+            bonusPointsDelta: 1,
+            handSnapshot: sampleHand,
+            notes: [],
+          ),
+          PlayerRoundResult(
+            playerId: 'ai_1',
+            playerName: '塞什卡信使',
+            rank: 2,
+            busted: false,
+            basePoints: 19,
+            extraPoints: 2,
+            finalPoints: 21,
+            pointLimit: 21,
+            hpDelta: 0,
+            hpAfter: 10,
+            goldDelta: 5,
+            pointsDelta: 2,
+            pointsAfter: 8,
+            rankPointsDelta: 2,
+            handSnapshot: sampleHand,
+            notes: [],
+          ),
+          PlayerRoundResult(
+            playerId: 'ai_2',
+            playerName: '卡兹戴尔巫师',
+            rank: 3,
+            busted: false,
+            basePoints: 18,
+            extraPoints: 0,
+            finalPoints: 18,
+            pointLimit: 21,
+            hpDelta: 0,
+            hpAfter: 10,
+            goldDelta: 4,
+            pointsDelta: 1,
+            pointsAfter: 5,
+            rankPointsDelta: 1,
+            handSnapshot: sampleHand,
+            notes: [],
+          ),
+          PlayerRoundResult(
+            playerId: 'ai_3',
+            playerName: '佩丽卡助手',
+            rank: 4,
+            busted: true,
+            basePoints: 25,
+            extraPoints: 0,
+            finalPoints: 25,
+            pointLimit: 21,
+            hpDelta: 0,
+            hpAfter: 10,
+            goldDelta: 3,
+            pointsDelta: 0,
+            pointsAfter: 3,
+            rankPointsDelta: 0,
+            handSnapshot: sampleHand,
+            notes: [],
+          ),
+        ];
+
+        for (final size in const [Size(800, 360), Size(915, 412)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+
+          try {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: buildEndfieldTheme(),
+                home: Scaffold(
+                  body: SettlementOverlay(
+                    config: const GameBalanceConfig(
+                      matchFormat: MatchFormat.points,
+                      cardPoolMode: CardPoolMode.reverie,
+                      enableRoundModifiers: true,
+                    ),
+                    settlement: const RoundSettlementRecord(
+                      roundNumber: 4,
+                      results: results,
+                    ),
+                    isMatchOver: false,
+                    onProceed: () {},
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(
+              find.byKey(const Key('settlement_ember_cooling_bar')),
+              findsNothing,
+            );
+            expect(find.text('余烬冷却'), findsNothing);
+            expect(find.text('管理员'), findsOneWidget);
+            expect(find.text('佩丽卡助手'), findsOneWidget);
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Unexpected FlutterError on SettlementOverlay ${size.width.toInt()}x${size.height.toInt()}: '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'TabletopBoard ember cooling holds origin badge & hides target badge in Phase 1, then switches cleanly in Phase 2',
+      (tester) async {
+        tester.view.physicalSize = const Size(915, 412);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        const plainDeck = [
+          PlayingCard(id: 'c1', suit: CardSuit.heart, rank: CardRank.seven),
+          PlayingCard(id: 'c2', suit: CardSuit.spade, rank: CardRank.eight),
+        ];
+        const landedTier1Deck = [
+          PlayingCard(
+            id: 'c3',
+            suit: CardSuit.club,
+            rank: CardRank.six,
+            enchantment: CardEnchantment.ember,
+            emberTier: 1,
+          ),
+          PlayingCard(id: 'c4', suit: CardSuit.diamond, rank: CardRank.nine),
+        ];
+        const driftEvent = TriggerEvent(
+          id: 'ev_cool_ui_1',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '附术·火种',
+          sourceSubtitle: '余烬冷却 · 降阶漂移',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '2阶 → 1阶 漂移至 卡兹戴尔巫师',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'human',
+          emberCoolingToPlayerId: 'ai_2',
+          emberCoolingFromTier: 2,
+          emberCoolingToTier: 1,
+        );
+
+        // Post-cooling engine state: human already lost Tier-2, ai_2 already gained Tier-1
+        final basePostCoolingState = GameState(
+          config: const GameBalanceConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            matchFormat: MatchFormat.points,
+          ),
+          aiDifficulty: AiDifficulty.normal,
+          roundNumber: 3,
+          stepNumber: 3,
+          startingPlayerIndex: 0,
+          activePointerSeatIndex: 0,
+          phase: GamePhase.settlingEffects,
+          emberCoolingResolvedThisRound: true,
+          lastDispatchEvents: const [driftEvent],
+          activePlaybackEvent: driftEvent,
+          playbackEffectApplied: false,
+          players: const [
+            PlayerState(
+              id: 'human',
+              name: '管理员',
+              seatIndex: 0,
+              seatType: SeatType.human,
+              hp: 10,
+              gold: 5,
+              permanentDeck: plainDeck,
+              drawPile: plainDeck,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_1',
+              name: '塞什卡信使',
+              seatIndex: 1,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: plainDeck,
+              drawPile: plainDeck,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_2',
+              name: '卡兹戴尔巫师',
+              seatIndex: 2,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: landedTier1Deck,
+              drawPile: landedTier1Deck,
+              blessings: [],
+            ),
+            PlayerState(
+              id: 'ai_3',
+              name: '佩丽卡助手',
+              seatIndex: 3,
+              seatType: SeatType.ai,
+              hp: 10,
+              gold: 5,
+              permanentDeck: plainDeck,
+              drawPile: plainDeck,
+              blessings: [],
+            ),
+          ],
+        );
+
+        // Verify pure static tier resolver before landing vs after landing
+        final phase1Tiers = TabletopBoard.visualEmberTiersFor(
+          basePostCoolingState,
+        );
+        expect(phase1Tiers['human'], 2);
+        expect(phase1Tiers['ai_2'], isNull);
+
+        final phase2State = basePostCoolingState.copyWith(
+          playbackEffectApplied: true,
+        );
+        final phase2Tiers = TabletopBoard.visualEmberTiersFor(phase2State);
+        expect(phase2Tiers['human'], isNull);
+        expect(phase2Tiers['ai_2'], 1);
+
+        // Phase 1 render: human keeps origin badge, ai_2 hides target badge, VFX arc paints
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.2,
+              child: Scaffold(
+                body: TabletopBoard(gameState: basePostCoolingState),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_human')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_ai_2')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('ember_cooling_vfx_layer')),
+          findsOneWidget,
+        );
+
+        // Phase 2 render: origin badge disappears, destination badge lights up with ripple
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildEndfieldTheme(),
+            home: EnchantmentClockScope(
+              pinnedPhase: 0.2,
+              child: Scaffold(body: TabletopBoard(gameState: phase2State)),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_human')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('deck_ember_badge_ai_2')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('ember_cooling_vfx_layer')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'RulesSettingsScreen left rules sheet reflects Ember round-end cooling, 3-ember Airdrop overload, and Gold Tide final-round ban on 800x360',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: buildEndfieldTheme(),
+              home: const RulesSettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final rulesList = find.byType(ListView).first;
+        await tester.drag(rulesList, const Offset(0, -600));
+        await tester.pump();
+        await tester.drag(rulesList, const Offset(0, -600));
+        await tester.pump();
+
+        expect(find.textContaining('轮末冷却：'), findsOneWidget);
+        expect(find.textContaining('全桌临时超载至 3 颗'), findsOneWidget);
+        expect(find.textContaining('+2 金、+4 额外点数'), findsOneWidget);
+        expect(find.textContaining('「黄金潮汐」与「狂欢夜市」在定轮积分末轮不出现'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

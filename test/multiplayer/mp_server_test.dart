@@ -1423,10 +1423,77 @@ void main() {
       }
     });
 
-    test('Reverie round-end ember cooling syncs emberCoolingNotes to clients, scrubs roundStartEmberIds, caps embers at <= 2, and does not stall settlement-to-shop countdown', () async {
+    test(
+      'Ember cooling client/server lockstep timings match across all speeds',
+      () {
+        const driftEv = TriggerEvent(
+          id: 'ev_cool_drift',
+          seatIndex: 0,
+          playerId: 'p0',
+          playerName: 'A',
+          timing: TriggerTiming.settlement,
+          sourceName: '附术·火种',
+          sourceSubtitle: '余烬冷却 · 降阶漂移',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '2阶 → 1阶 漂移至 B',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'p0',
+          emberCoolingToPlayerId: 'p1',
+          emberCoolingFromTier: 2,
+          emberCoolingToTier: 1,
+        );
+        const extinguishEv = TriggerEvent(
+          id: 'ev_cool_ext',
+          seatIndex: 1,
+          playerId: 'p1',
+          playerName: 'B',
+          timing: TriggerTiming.settlement,
+          sourceName: '附术·火种',
+          sourceSubtitle: '余烬冷却 · 原地熄灭',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '整轮未触发 · 1阶火种原地熄灭',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'p1',
+          emberCoolingFromTier: 1,
+        );
+
+        expect(MatchAnimationTimings.isEmberCoolingEvent(driftEv), isTrue);
+        expect(MatchAnimationTimings.isEmberCoolingEvent(extinguishEv), isTrue);
+        expect(MatchAnimationTimings.isTwoPhaseEvent(driftEv), isTrue);
+        expect(MatchAnimationTimings.isTwoPhaseEvent(extinguishEv), isTrue);
+
+        for (final speed in AnimationSpeed.values) {
+          final phases = MatchAnimationTimings.eventPhaseTimings(
+            driftEv,
+            speed: speed,
+          );
+          expect(phases.animMs, MatchAnimationTimings.scaleMs(480, speed) + 30);
+          expect(phases.applyHoldMs, MatchAnimationTimings.scaleMs(260, speed));
+          expect(
+            RoomActor.clientEventDurationMsForSpeed(driftEv, speed),
+            MatchAnimationTimings.eventDurationMs(driftEv, speed: speed),
+          );
+          expect(
+            RoomActor.clientEventDurationMsForSpeed(extinguishEv, speed),
+            MatchAnimationTimings.eventDurationMs(extinguishEv, speed: speed),
+          );
+        }
+      },
+    );
+
+    test('Reverie round-end ember cooling emits cooling TriggerEvents in settlingEffects, scrubs roundStartEmberIds, caps embers at <= 2, and does not stall settlement-to-shop countdown', () async {
       // Seed 4 deterministically schedules 《火种空投》 on Round 2 with 4 standing
       // humans, triggering Scheme A round-end cooling (drift + normal-cap extinguish)
-      // and verifying the server settlement soft-countdown advances cleanly to shop.
+      // as two-phase settlement TriggerEvents and verifying the settlement soft-countdown
+      // advances cleanly to shop.
       final server = WsRoomServer(
         timing: RoomTimingConfig.fastTest,
         seedGenerator: () => 4,
@@ -1476,7 +1543,7 @@ void main() {
       host.send(const StartMatchClientMessage());
 
       final sentMarkers = <String>{};
-      bool sawCoolingNotes = false;
+      bool sawCoolingEvent = false;
       bool sawShopAfterCooling = false;
       int? coolingRound;
       final stopwatch = Stopwatch()..start();
@@ -1495,11 +1562,15 @@ void main() {
           // Client projection must ALWAYS scrub internal roundStartEmberIds
           expect(s.players.every((p) => p.roundStartEmberIds.isEmpty), isTrue);
 
-          if (s.phase == GamePhase.roundSettlement &&
-              (s.lastSettlement?.emberCoolingNotes.isNotEmpty ?? false)) {
-            sawCoolingNotes = true;
+          final coolingEvents = hostMatch.events
+              .where(MatchAnimationTimings.isEmberCoolingEvent)
+              .toList();
+          if (s.phase == GamePhase.settlingEffects &&
+              coolingEvents.isNotEmpty) {
+            sawCoolingEvent = true;
             coolingRound = s.roundNumber;
             expect(s.activeRoundModifier, RoundModifierId.emberAirdrop);
+            expect(s.emberCoolingResolvedThisRound, isTrue);
             expect(
               EmberRules.globalEmberCount(s.players),
               lessThanOrEqualTo(s.config.maxGlobalEmbers),
@@ -1537,8 +1608,7 @@ void main() {
               !s.settlementReadyPlayerIds.contains(c.playerId!)) {
             // On the cooling round, let the server's soft settlement countdown
             // auto-advance to shop so we prove cooling never stalls the timer!
-            if (coolingRound != s.roundNumber &&
-                (s.lastSettlement?.emberCoolingNotes.isEmpty ?? true)) {
+            if (coolingRound != s.roundNumber) {
               final key = '${c.playerId}:settle:${s.roundNumber}';
               if (sentMarkers.add(key)) {
                 c.sendAction(
@@ -1557,7 +1627,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
 
-      expect(sawCoolingNotes, isTrue);
+      expect(sawCoolingEvent, isTrue);
       expect(sawShopAfterCooling, isTrue);
     });
   });

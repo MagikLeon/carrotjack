@@ -1101,7 +1101,325 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
     };
   }
 
+  List<String> _emberTierSentences(int tier) {
+    return switch (tier.clamp(1, 3)) {
+      1 => const [
+        '本轮点数上限 -1。',
+        '未爆牌时获得 2 巫术金块，并升为 2 阶随机传给其他玩家；爆牌则原地销毁。',
+        '整轮未触发时，轮末原地熄灭。',
+      ],
+      2 => const [
+        '本轮点数上限 -3。',
+        '未爆牌时获得 3 巫术金块与 3 额外点数，并升为 3 阶随机传给其他玩家；爆牌则其余存活玩家各获得 1 巫术金块。',
+        '整轮未触发时，轮末降为 1 阶随机漂移给其他玩家。',
+      ],
+      _ => const [
+        '本轮点数上限 -5。',
+        '未爆牌时完成拆弹，获得 4 巫术金块与 8 额外点数并销毁；爆牌则其余存活玩家各获得 2 巫术金块。',
+        '整轮未触发时，轮末降为 2 阶随机漂移给其他玩家。',
+      ],
+    };
+  }
+
+  Widget _buildEnchantmentSpecimenTray({
+    required CardEnchantment ench,
+    required PlayingCard sampleCard,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: EndfieldColors.bgCanvas,
+        border: Border.all(color: EndfieldColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+            child: Text(
+              'SPECIMEN // 牌面示例',
+              key: ValueKey('codex_ench_specimen_header_${ench.name}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 8,
+                fontWeight: FontWeight.w900,
+                color: EndfieldColors.textMuted,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+              child: LayoutBuilder(
+                builder: (ctx, box) {
+                  final availH = box.maxHeight;
+                  final availW = box.maxWidth;
+                  if (availH <= 0 || availW <= 0) {
+                    return const SizedBox.shrink();
+                  }
+                  final cardH = math
+                      .min(availH, availW / 0.71)
+                      .clamp(40.0, 136.0);
+                  final cardW = cardH * 0.71;
+                  return Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: PlayingCardWidget(
+                        key: ValueKey('codex_ench_specimen_${ench.name}'),
+                        card: sampleCard,
+                        width: cardW,
+                        height: cardH,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEnchantmentCardHeader(CardEnchantment ench) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        EnchantmentIconWidget(enchantment: ench, width: 22, height: 30),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    color: ench.isPermanent
+                        ? EndfieldColors.dialDark
+                        : EndfieldColors.yellow,
+                    child: Text(
+                      ench.isPermanent ? '永久附术' : '一次性附术',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                        color: ench.isPermanent
+                            ? Colors.white
+                            : EndfieldColors.ink,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                  if (ench.isExpanded) ...[
+                    const SizedBox(width: 4),
+                    ReverieBadge(
+                      key: ValueKey('codex_ench_reverie_${ench.name}'),
+                      fontSize: 8.5,
+                      horizontalPadding: 4.5,
+                      verticalPadding: 1.5,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '附术 · ${ench.label}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  color: EndfieldColors.ink,
+                  height: 1.15,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmberArchiveCard({
+    required PlayingCard sampleCard,
+    required bool isCompactWidth,
+    required bool isCompactHeight,
+  }) {
+    final activeColor = EndfieldColors.emberTierColor(_previewEmberTier);
+    final sentences = _emberTierSentences(_previewEmberTier);
+    final cardWidth = isCompactWidth ? 336.0 : 360.0;
+
+    return SizedBox(
+      key: const ValueKey('codex_ench_card_ember'),
+      width: cardWidth,
+      child: ChamferPanel(
+        elevated: true,
+        color: Colors.white,
+        borderColor: EndfieldColors.ink,
+        accentStripeColor: activeColor,
+        padding: EdgeInsets.fromLTRB(
+          12,
+          isCompactHeight ? 8 : 10,
+          10,
+          isCompactHeight ? 8 : 10,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildEnchantmentCardHeader(CardEnchantment.ember),
+            SizedBox(height: isCompactHeight ? 5 : 6),
+            const Text(
+              '抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转。',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: EndfieldColors.textBody,
+                height: 1.32,
+              ),
+            ),
+            SizedBox(height: isCompactHeight ? 6 : 8),
+            Container(height: 1, color: EndfieldColors.border),
+            SizedBox(height: isCompactHeight ? 6 : 8),
+            // Two-column body: Left 58% (tier toggle + clean monochrome prose box) | Right 42% (specimen)
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 58,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Lightweight YHMX 3-segment toggle (no thick black frame)
+                        SizedBox(
+                          height: isCompactHeight ? 26 : 28,
+                          child: Container(
+                            key: const Key('codex_ember_tier_toggle'),
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              color: EndfieldColors.bgSubtle,
+                              border: Border.all(
+                                color: EndfieldColors.borderBright,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                for (int t = 1; t <= 3; t++) ...[
+                                  if (t > 1) const SizedBox(width: 2),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      key: ValueKey('codex_ember_tier_$t'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () =>
+                                          setState(() => _previewEmberTier = t),
+                                      child: Container(
+                                        alignment: Alignment.center,
+                                        color: _previewEmberTier == t
+                                            ? EndfieldColors.emberTierColor(t)
+                                            : Colors.transparent,
+                                        child: Text(
+                                          '$t 阶',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: _previewEmberTier == t
+                                                ? FontWeight.w900
+                                                : FontWeight.w800,
+                                            color: _previewEmberTier == t
+                                                ? Colors.white
+                                                : EndfieldColors.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: isCompactHeight ? 6 : 8),
+                        Expanded(
+                          child: Container(
+                            key: const Key('codex_ember_tier_stats'),
+                            padding: EdgeInsets.fromLTRB(
+                              10,
+                              isCompactHeight ? 8 : 10,
+                              10,
+                              isCompactHeight ? 8 : 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: EndfieldColors.bgPanelLight,
+                              border: Border.all(color: EndfieldColors.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  sentences[0],
+                                  style: TextStyle(
+                                    fontSize: isCompactHeight ? 10.2 : 10.8,
+                                    fontWeight: FontWeight.w800,
+                                    color: EndfieldColors.ink,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                SizedBox(height: isCompactHeight ? 6 : 8),
+                                Text(
+                                  sentences[1],
+                                  style: TextStyle(
+                                    fontSize: isCompactHeight ? 10.0 : 10.5,
+                                    color: EndfieldColors.textBody,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                SizedBox(height: isCompactHeight ? 6 : 8),
+                                Text(
+                                  sentences[2],
+                                  style: TextStyle(
+                                    fontSize: isCompactHeight ? 10.0 : 10.5,
+                                    color: EndfieldColors.textBody,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Container(width: 1, color: EndfieldColors.border),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    flex: 42,
+                    child: _buildEnchantmentSpecimenTray(
+                      ench: CardEnchantment.ember,
+                      sampleCard: sampleCard,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildEnchantmentsTab(List<CardEnchantment> enchantments) {
+    final screen = MediaQuery.sizeOf(context);
+    final isCompactWidth = screen.width < 860;
+    final isCompactHeight = screen.height < 380;
+
     return ListView.separated(
       key: const Key('codex_enchantment_list'),
       scrollDirection: Axis.horizontal,
@@ -1120,6 +1438,15 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
           emberTier: isEmber ? _previewEmberTier : null,
         );
 
+        if (isEmber) {
+          return _buildEmberArchiveCard(
+            sampleCard: sampleCard,
+            isCompactWidth: isCompactWidth,
+            isCompactHeight: isCompactHeight,
+          );
+        }
+
+        // Official 4 enchantment cards: natural compact vertical flow (zero middle void)
         return SizedBox(
           key: ValueKey('codex_ench_card_${ench.name}'),
           width: 192,
@@ -1128,219 +1455,34 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
             color: Colors.white,
             borderColor: EndfieldColors.ink,
             accentStripeColor: color,
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              isCompactHeight ? 8 : 10,
+              10,
+              isCompactHeight ? 8 : 10,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    EnchantmentIconWidget(
-                      enchantment: ench,
-                      width: 22,
-                      height: 30,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Keep permanent/consumable tag and ReverieBadge on the same row
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 1.5,
-                                ),
-                                color: ench.isPermanent
-                                    ? EndfieldColors.dialDark
-                                    : EndfieldColors.yellow,
-                                child: Text(
-                                  ench.isPermanent ? '永久附术' : '一次性附术',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
-                                    color: ench.isPermanent
-                                        ? Colors.white
-                                        : EndfieldColors.ink,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ),
-                              if (ench.isExpanded) ...[
-                                const SizedBox(width: 4),
-                                ReverieBadge(
-                                  key: ValueKey(
-                                    'codex_ench_reverie_${ench.name}',
-                                  ),
-                                  fontSize: 8.5,
-                                  horizontalPadding: 4.5,
-                                  verticalPadding: 1.5,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '附术 · ${ench.label}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              color: EndfieldColors.ink,
-                              height: 1.15,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
+                _buildEnchantmentCardHeader(ench),
+                SizedBox(height: isCompactHeight ? 5 : 6),
                 Text(
                   ench.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 10.5,
                     color: EndfieldColors.textBody,
                     height: 1.32,
                   ),
                 ),
-                if (isEmber) ...[
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: EndfieldColors.bgSubtle,
-                      border: Border(
-                        left: BorderSide(color: color, width: 2.5),
-                      ),
-                    ),
-                    child: const Text(
-                      '1阶:+2金→2阶  2阶:+3金+3点→3阶\n3阶:+4金+8点拆弹  爆牌他家+0/1/2金',
-                      style: TextStyle(
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w700,
-                        color: EndfieldColors.textSecondary,
-                        height: 1.25,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 7),
-                // Adaptive specimen tray: never clips card bottom edge on 800x360 or 915x412
+                SizedBox(height: isCompactHeight ? 6 : 8),
+                Container(height: 1, color: EndfieldColors.border),
+                SizedBox(height: isCompactHeight ? 6 : 8),
                 Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: EndfieldColors.bgCanvas,
-                      border: Border.all(color: EndfieldColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(5, 4, 5, 2),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'SPECIMEN // 牌面示例',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: isEmber ? 7.5 : 8,
-                                    fontWeight: FontWeight.w900,
-                                    color: EndfieldColors.textMuted,
-                                    letterSpacing: isEmber ? 0.1 : 0.4,
-                                  ),
-                                ),
-                              ),
-                              if (isEmber)
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (int t = 1; t <= 3; t++) ...[
-                                      if (t > 1) const SizedBox(width: 2),
-                                      GestureDetector(
-                                        key: ValueKey('codex_ember_tier_$t'),
-                                        onTap: () => setState(
-                                          () => _previewEmberTier = t,
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 3,
-                                            vertical: 1,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: _previewEmberTier == t
-                                                ? color
-                                                : Colors.white,
-                                            border: Border.all(
-                                              color: _previewEmberTier == t
-                                                  ? EndfieldColors.ink
-                                                  : EndfieldColors.borderBright,
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '$t阶',
-                                            style: TextStyle(
-                                              fontSize: 7.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: _previewEmberTier == t
-                                                  ? Colors.white
-                                                  : EndfieldColors
-                                                        .textSecondary,
-                                              height: 1.05,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-                            child: LayoutBuilder(
-                              builder: (ctx, box) {
-                                final availH = box.maxHeight;
-                                final availW = box.maxWidth;
-                                if (availH <= 0 || availW <= 0) {
-                                  return const SizedBox.shrink();
-                                }
-                                final cardH = math
-                                    .min(availH, availW / 0.71)
-                                    .clamp(40.0, 134.0);
-                                final cardW = cardH * 0.71;
-                                return Center(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: PlayingCardWidget(
-                                      key: ValueKey(
-                                        'codex_ench_specimen_${ench.name}',
-                                      ),
-                                      card: sampleCard,
-                                      width: cardW,
-                                      height: cardH,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: _buildEnchantmentSpecimenTray(
+                    ench: ench,
+                    sampleCard: sampleCard,
                   ),
                 ),
               ],

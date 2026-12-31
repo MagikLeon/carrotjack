@@ -13,7 +13,6 @@ import 'package:carrotjack/engine/models/game_state.dart';
 import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/projection/state_projector.dart';
-import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/multiplayer/client/local_server_config.dart';
 import 'package:carrotjack/multiplayer/client/mp_client.dart';
 import 'package:carrotjack/multiplayer/lan/lan_discovery.dart';
@@ -950,7 +949,7 @@ void main() {
         expect(find.text('简单'), findsNothing);
         expect(find.text('困难'), findsNothing);
         expect(
-          find.textContaining('55+5 祝福 · 11 卡包变化 · 4+1 附术 · 9 异变'),
+          find.textContaining('55+10 祝福 · 11 卡包变化 · 4+1 附术 · 9 异变'),
           findsOneWidget,
         );
         expect(find.text('经典 · 淘汰 · AI普通'), findsOneWidget);
@@ -1096,8 +1095,12 @@ void main() {
           for (final tier in const [1, 2, 3]) {
             if (find.text('附术·火种 $tier阶').evaluate().isNotEmpty) {
               seenTiers.add(tier);
-              final penalty = EmberRules.limitPenaltyForTier(tier);
-              expect(find.textContaining('本轮上限 -$penalty'), findsOneWidget);
+              final expectedBody = switch (tier) {
+                1 => '本轮上限 -1，未爆获得 2 金并升 2 阶传出；整轮未触发轮末熄灭。',
+                2 => '本轮上限 -3，未爆获得 3 金与 3 额外点数并升阶传出；未触发轮末降阶漂移。',
+                _ => '本轮上限 -5，未爆拆弹获得 4 金与 8 额外点数；未触发轮末降阶漂移。',
+              };
+              expect(find.text(expectedBody), findsOneWidget);
             }
           }
           expect(tester.takeException(), isNull);

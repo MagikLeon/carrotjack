@@ -646,6 +646,14 @@ abstract final class EngineJson {
       'discardedCard': cardToJson(ev.discardedCard!),
     if (ev.discardedHandIndex != null)
       'discardedHandIndex': ev.discardedHandIndex,
+    if (ev.emberCoolingFromPlayerId != null)
+      'emberCoolingFromPlayerId': ev.emberCoolingFromPlayerId,
+    if (ev.emberCoolingToPlayerId != null)
+      'emberCoolingToPlayerId': ev.emberCoolingToPlayerId,
+    if (ev.emberCoolingFromTier != null)
+      'emberCoolingFromTier': ev.emberCoolingFromTier,
+    if (ev.emberCoolingToTier != null)
+      'emberCoolingToTier': ev.emberCoolingToTier,
     if (ev.seatDeltas.isNotEmpty)
       'seatDeltas': [for (final d in ev.seatDeltas) triggerSeatDeltaToJson(d)],
   };
@@ -691,6 +699,10 @@ abstract final class EngineJson {
             ? cardFromJson(_map(m['discardedCard']))
             : null,
         discardedHandIndex: (m['discardedHandIndex'] as num?)?.toInt(),
+        emberCoolingFromPlayerId: m['emberCoolingFromPlayerId'] as String?,
+        emberCoolingToPlayerId: m['emberCoolingToPlayerId'] as String?,
+        emberCoolingFromTier: (m['emberCoolingFromTier'] as num?)?.toInt(),
+        emberCoolingToTier: (m['emberCoolingToTier'] as num?)?.toInt(),
         seatDeltas: List<TriggerSeatDelta>.unmodifiable(
           (m['seatDeltas'] as List? ?? const []).map(
             (e) => triggerSeatDeltaFromJson(_map(e)),
@@ -773,8 +785,6 @@ abstract final class EngineJson {
       {
         'roundNumber': r.roundNumber,
         'results': [for (final res in r.results) playerRoundResultToJson(res)],
-        if (r.emberCoolingNotes.isNotEmpty)
-          'emberCoolingNotes': r.emberCoolingNotes,
       };
 
   static RoundSettlementRecord settlementRecordFromJson(
@@ -786,7 +796,6 @@ abstract final class EngineJson {
         (e) => playerRoundResultFromJson(_map(e)),
       ),
     ),
-    emberCoolingNotes: _stringList(m['emberCoolingNotes']),
   );
 
   static Map<String, dynamic> gameStateToJson(GameState s) => {
@@ -807,6 +816,7 @@ abstract final class EngineJson {
     'normalRoundsSinceModifier': s.normalRoundsSinceModifier,
     'revealDrawQueue': s.revealDrawQueue,
     'settleQueue': s.settleQueue,
+    if (s.emberCoolingResolvedThisRound) 'emberCoolingResolvedThisRound': true,
     if (s.blindRevealedPlayerIds.isNotEmpty)
       'blindRevealedPlayerIds': s.blindRevealedPlayerIds,
     'settledScores': {
@@ -864,6 +874,8 @@ abstract final class EngineJson {
           (m['normalRoundsSinceModifier'] as num?)?.toInt() ?? 0,
       revealDrawQueue: _intList(m['revealDrawQueue']),
       settleQueue: _intList(m['settleQueue']),
+      emberCoolingResolvedThisRound:
+          (m['emberCoolingResolvedThisRound'] as bool?) ?? false,
       blindRevealedPlayerIds: _stringList(m['blindRevealedPlayerIds']),
       settledScores: Map<String, SettledScoreSnapshot>.unmodifiable({
         for (final entry in settledRaw.entries)

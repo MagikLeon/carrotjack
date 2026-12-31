@@ -494,6 +494,9 @@ class MatchController extends Notifier<GameState?> {
     } else if (MatchAnimationTimings.isBlindSeatRevealEvent(ev)) {
       _hapticLight();
       _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.95 : 0.78);
+    } else if (MatchAnimationTimings.isEmberCoolingEvent(ev)) {
+      _hapticLight();
+      _playSfx(GameSfx.cardFlip, volumeScale: isSelfEvent ? 0.85 : 0.65);
     } else if (ev.timing == TriggerTiming.bust) {
       if (isSelfEvent) _hapticBust();
       _playSfx(GameSfx.bustAlarm, volumeScale: isSelfEvent ? 1.0 : 0.65);
@@ -518,6 +521,16 @@ class MatchController extends Notifier<GameState?> {
     TriggerEvent ev, {
     required String localPlayerId,
   }) {
+    if (MatchAnimationTimings.isEmberCoolingEvent(ev) &&
+        ev.emberCoolingToPlayerId != null) {
+      final isSelfTarget = ev.emberCoolingToPlayerId == localPlayerId;
+      _hapticLight();
+      _playSfx(
+        GameSfx.blessingTrigger,
+        volumeScale: isSelfTarget ? 0.68 : 0.45,
+      );
+      return;
+    }
     if (!MatchAnimationTimings.isUltimateEvent(ev)) return;
     final isSelfEvent = ev.playerId == localPlayerId;
     _hapticLight();

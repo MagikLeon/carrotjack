@@ -197,6 +197,10 @@ abstract final class StateProjector {
         removedCardIds: ev.removedCardIds,
         discardedCard: ev.discardedCard,
         discardedHandIndex: ev.discardedHandIndex,
+        emberCoolingFromPlayerId: ev.emberCoolingFromPlayerId,
+        emberCoolingToPlayerId: ev.emberCoolingToPlayerId,
+        emberCoolingFromTier: ev.emberCoolingFromTier,
+        emberCoolingToTier: ev.emberCoolingToTier,
         seatDeltas: sanitizedDeltas,
       );
     }
@@ -465,6 +469,10 @@ abstract final class StateProjector {
       removedCardIds: ev.removedCardIds,
       discardedCard: maskedDiscarded,
       discardedHandIndex: ev.discardedHandIndex,
+      emberCoolingFromPlayerId: ev.emberCoolingFromPlayerId,
+      emberCoolingToPlayerId: ev.emberCoolingToPlayerId,
+      emberCoolingFromTier: ev.emberCoolingFromTier,
+      emberCoolingToTier: ev.emberCoolingToTier,
       seatDeltas: sanitizedDeltas,
     );
   }

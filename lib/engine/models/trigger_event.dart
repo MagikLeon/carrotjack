@@ -119,6 +119,10 @@ class TriggerEvent {
     this.removedCardIds = const [],
     this.discardedCard,
     this.discardedHandIndex,
+    this.emberCoolingFromPlayerId,
+    this.emberCoolingToPlayerId,
+    this.emberCoolingFromTier,
+    this.emberCoolingToTier,
     this.seatDeltas = const [],
   });
 
@@ -156,6 +160,12 @@ class TriggerEvent {
   /// Optional hand slot index where [discardedCard] lived prior to discard
   /// (e.g. `0` for 裁军; `null` places it at the tail of the hand, e.g. 附术·回溯).
   final int? discardedHandIndex;
+
+  /// Optional Scheme A round-end ember cooling metadata (v4 conditional-omission).
+  final String? emberCoolingFromPlayerId;
+  final String? emberCoolingToPlayerId;
+  final int? emberCoolingFromTier;
+  final int? emberCoolingToTier;
 
   final List<TriggerSeatDelta> seatDeltas;
 

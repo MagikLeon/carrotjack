@@ -240,13 +240,86 @@ void main() {
           BlessingId.ruWuJianCha,
         ]),
       );
-      expect(fullMobilization.recommendedExtras, [BlessingId.xiaoFeiZhuYi]);
+      expect(fullMobilization.recommendedExtras, [
+        BlessingId.xieTongZuoZhan,
+        BlessingId.xiaoFeiZhuYi,
+      ]);
       expect(fullMobilization.antiSynergyNote, contains('删牌提纯'));
+      expect(fullMobilization.antiSynergyNote, contains('裁军'));
       expect(
         BlessingBuildCatalog.buildsForBlessing(BlessingId.quanYuanZhengZhao),
         [fullMobilization],
       );
+      expect(
+        BlessingBuildCatalog.buildsForBlessing(BlessingId.xieTongZuoZhan),
+        [fullMobilization],
+      );
     });
+
+    test(
+      'preserves all official builds purity and registers P3 reverie builds',
+      () {
+        for (final officialId in const [
+          '小牌无限连',
+          '魔王',
+          '肖像连抽',
+          '777',
+          '扩军',
+          '夺城大牌',
+          '同花小牌',
+          '花车多彩',
+          '黄金印钞',
+        ]) {
+          final build = BlessingBuildCatalog.byId(officialId);
+          expect(
+            build.allBlessings.every(
+              (id) => !BlessingCatalog.byId(id).isExpanded,
+            ),
+            isTrue,
+            reason:
+                'Official build $officialId must stay free of reverie cards',
+          );
+        }
+
+        final wanSe = BlessingBuildCatalog.byId('万色归一');
+        expect(wanSe.archetype, BlessingArchetype.suit);
+        expect(wanSe.recommendedExtras, contains(BlessingId.guiYi));
+        expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.guiYi), [
+          wanSe,
+        ]);
+
+        final wangTing = BlessingBuildCatalog.byId('王庭册封');
+        expect(wangTing.archetype, BlessingArchetype.royal);
+        expect(
+          wangTing.recommendedExtras,
+          containsAll([
+            BlessingId.ceFeng,
+            BlessingId.caiJun,
+            BlessingId.xiaoFeiZhuYi,
+          ]),
+        );
+        expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.ceFeng), [
+          wangTing,
+        ]);
+
+        final shaTa = BlessingBuildCatalog.byId('沙塔连城');
+        expect(shaTa.archetype, BlessingArchetype.general);
+        expect(shaTa.recommendedExtras, contains(BlessingId.juShaChengTa));
+        expect(shaTa.antiSynergyNote, contains('裁军'));
+        expect(
+          BlessingBuildCatalog.buildsForBlessing(BlessingId.juShaChengTa),
+          [shaTa],
+        );
+
+        final jinBenWei = BlessingBuildCatalog.byId('金本位印钞');
+        expect(jinBenWei.archetype, BlessingArchetype.utility);
+        expect(jinBenWei.recommendedExtras, contains(BlessingId.jinBenWei));
+        expect(jinBenWei.antiSynergyNote, contains('孤注一掷'));
+        expect(BlessingBuildCatalog.buildsForBlessing(BlessingId.jinBenWei), [
+          jinBenWei,
+        ]);
+      },
+    );
 
     test('Chinese recipe parser supports quote-optional names and reports unknown names clearly', () {
       final parsed = BlessingBuildCatalog.parseRecipes('''

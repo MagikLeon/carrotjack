@@ -79,6 +79,64 @@ class TabletopBoard extends StatefulWidget {
     return maxTier;
   }
 
+  /// Resolves visual deck ember tiers (`1..3` or `null`) per player ID,
+  /// preventing premature badge teleportation while round-end cooling
+  /// [TriggerEvent]s are still queued or playing Phase 1 (`!playbackEffectApplied`).
+  static Map<String, int?> visualEmberTiersFor(GameState s) {
+    final tiers = <String, int?>{
+      for (final p in s.players) p.id: heldEmberTierFor(p),
+    };
+    final active = s.activePlaybackEvent;
+    if (active == null) return tiers;
+
+    final coolingInBatch = <TriggerEvent>[
+      for (final ev in s.lastDispatchEvents)
+        if (MatchAnimationTimings.isEmberCoolingEvent(ev)) ev,
+    ];
+
+    final unapplied = <TriggerEvent>[];
+    final activeIdx = coolingInBatch.indexWhere((e) => e.id == active.id);
+    if (activeIdx >= 0) {
+      final startIdx = s.playbackEffectApplied ? activeIdx + 1 : activeIdx;
+      unapplied.addAll(coolingInBatch.sublist(startIdx));
+    } else {
+      if (MatchAnimationTimings.isEmberCoolingEvent(active) &&
+          !s.playbackEffectApplied) {
+        unapplied.add(active);
+      }
+      final activeBatchIdx = s.lastDispatchEvents.indexWhere(
+        (e) => e.id == active.id,
+      );
+      if (activeBatchIdx >= 0) {
+        for (int i = activeBatchIdx + 1; i < s.lastDispatchEvents.length; i++) {
+          final ev = s.lastDispatchEvents[i];
+          if (MatchAnimationTimings.isEmberCoolingEvent(ev)) {
+            unapplied.add(ev);
+          }
+        }
+      }
+    }
+
+    if (unapplied.isEmpty) return tiers;
+
+    // First hide destination badges for drifts that have not landed yet.
+    for (final ev in unapplied) {
+      final toId = ev.emberCoolingToPlayerId;
+      if (toId != null && tiers.containsKey(toId)) {
+        tiers[toId] = null;
+      }
+    }
+    // Then preserve source badges for embers that have not left/extinguished yet.
+    for (final ev in unapplied) {
+      final fromId = ev.emberCoolingFromPlayerId;
+      final fromTier = ev.emberCoolingFromTier;
+      if (fromId != null && fromTier != null && tiers.containsKey(fromId)) {
+        tiers[fromId] = fromTier;
+      }
+    }
+    return tiers;
+  }
+
   @override
   State<TabletopBoard> createState() => _TabletopBoardState();
 }
@@ -181,6 +239,11 @@ class _TabletopBoardState extends State<TabletopBoard>
   String? _activeBlindRevealEventId;
   String? _activeBlindRevealPlayerId;
   bool _activeBlindRevealIsSelf = false;
+
+  late final AnimationController _emberCoolingController;
+  String? _activeEmberCoolingEventId;
+  TriggerEvent? _activeEmberCoolingEvent;
+  bool _activeEmberCoolingPhase2 = false;
 
   int _toVisualSlot(int absoluteSeat) =>
       TabletopBoard.toVisualSlot(absoluteSeat, widget.localSeatIndex);
@@ -407,6 +470,24 @@ class _TabletopBoardState extends State<TabletopBoard>
           }
         });
 
+    _emberCoolingController =
+        AnimationController(
+          vsync: this,
+          duration: MatchAnimationTimings.emberCoolingAnimDuration(
+            widget.animationSpeed,
+          ),
+        )..addStatusListener((status) {
+          // Single-direction replay: only clean up on completed (never dismissed).
+          if (status == AnimationStatus.completed &&
+              mounted &&
+              _activeEmberCoolingPhase2) {
+            setState(() {
+              _activeEmberCoolingEvent = null;
+              _activeEmberCoolingPhase2 = false;
+            });
+          }
+        });
+
     _recordPreConsumeEnchantments(widget.gameState);
     _recordPendingCardMutations(widget.gameState);
     _recordPendingDiscards(widget.gameState);
@@ -559,7 +640,47 @@ class _TabletopBoardState extends State<TabletopBoard>
 
     final ev = s.activePlaybackEvent;
     if (ev == null) {
+      if (_activeEmberCoolingEvent != null) {
+        _emberCoolingController.stop();
+        _activeEmberCoolingEvent = null;
+        _activeEmberCoolingPhase2 = false;
+      }
       return;
+    }
+
+    // Trigger Scheme A round-end ember cooling (Phase 1 arc/extinguish -> Phase 2 impact ripple)
+    if (MatchAnimationTimings.isEmberCoolingEvent(ev)) {
+      if (!s.playbackEffectApplied && ev.id != _activeEmberCoolingEventId) {
+        _activeEmberCoolingEventId = ev.id;
+        _activeEmberCoolingEvent = ev;
+        _activeEmberCoolingPhase2 = false;
+        _emberCoolingController.duration =
+            MatchAnimationTimings.emberCoolingAnimDuration(
+              widget.animationSpeed,
+            );
+        _emberCoolingController.forward(from: 0.0);
+      } else if (s.playbackEffectApplied &&
+          (ev.id != _activeEmberCoolingEventId || !_activeEmberCoolingPhase2)) {
+        _activeEmberCoolingEventId = ev.id;
+        if (ev.emberCoolingToPlayerId != null) {
+          _activeEmberCoolingEvent = ev;
+          _activeEmberCoolingPhase2 = true;
+          _emberCoolingController.duration =
+              MatchAnimationTimings.emberCoolingApplyHoldDuration(
+                widget.animationSpeed,
+              );
+          _emberCoolingController.forward(from: 0.0);
+        } else {
+          _emberCoolingController.stop();
+          _activeEmberCoolingEvent = null;
+          _activeEmberCoolingPhase2 = false;
+        }
+      }
+    } else if (_activeEmberCoolingEvent != null &&
+        ev.id != _activeEmberCoolingEventId) {
+      _emberCoolingController.stop();
+      _activeEmberCoolingEvent = null;
+      _activeEmberCoolingPhase2 = false;
     }
 
     // Trigger 《盲盒牌桌》 per-seat in-place staggered reveal wave (Phase 1 only)
@@ -715,6 +836,7 @@ class _TabletopBoardState extends State<TabletopBoard>
     _bustFeedbackController.dispose();
     _winnerSweepController.dispose();
     _blindRevealController.dispose();
+    _emberCoolingController.dispose();
     super.dispose();
   }
 
@@ -758,6 +880,13 @@ class _TabletopBoardState extends State<TabletopBoard>
           MatchAnimationTimings.blindSeatRevealAnimDuration(
             widget.animationSpeed,
           );
+      _emberCoolingController.duration = _activeEmberCoolingPhase2
+          ? MatchAnimationTimings.emberCoolingApplyHoldDuration(
+              widget.animationSpeed,
+            )
+          : MatchAnimationTimings.emberCoolingAnimDuration(
+              widget.animationSpeed,
+            );
     }
 
     if (widget.gameState.roundNumber != _lastRoundNumber) {
@@ -774,6 +903,7 @@ class _TabletopBoardState extends State<TabletopBoard>
       _bustFeedbackController.stop();
       _winnerSweepController.stop();
       _blindRevealController.stop();
+      _emberCoolingController.stop();
       _activeFlight = null;
       _activeConsumeCardId = null;
       _activeConsumeSeatIndex = null;
@@ -794,6 +924,9 @@ class _TabletopBoardState extends State<TabletopBoard>
       _activeBlindRevealEventId = null;
       _activeBlindRevealPlayerId = null;
       _activeBlindRevealIsSelf = false;
+      _activeEmberCoolingEventId = null;
+      _activeEmberCoolingEvent = null;
+      _activeEmberCoolingPhase2 = false;
       _preConsumeEnchantments.clear();
       _preConsumeEmberTiers.clear();
       _destroyedCardIds.clear();
@@ -884,6 +1017,13 @@ class _TabletopBoardState extends State<TabletopBoard>
         ? PointsStandingsCalculator.rankLiveStandings(gameState)
         : null;
     final visualCardOverrides = _buildVisualCardOverrides(gameState);
+    final visualEmberTiers = TabletopBoard.visualEmberTiersFor(gameState);
+    final activeExtinguishPlayerId =
+        _activeEmberCoolingEvent != null &&
+            !_activeEmberCoolingPhase2 &&
+            _activeEmberCoolingEvent!.emberCoolingToPlayerId == null
+        ? _activeEmberCoolingEvent!.emberCoolingFromPlayerId
+        : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1311,7 +1451,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: topAi.visibleTopDrawEnchantment,
-                emberTier: TabletopBoard.heldEmberTierFor(topAi),
+                emberTier: visualEmberTiers[topAi.id],
+                emberExtinguishAnimation: activeExtinguishPlayerId == topAi.id
+                    ? _emberCoolingController
+                    : null,
                 onTap: () => openInfo(topAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1328,7 +1471,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: rightAi.visibleTopDrawEnchantment,
-                emberTier: TabletopBoard.heldEmberTierFor(rightAi),
+                emberTier: visualEmberTiers[rightAi.id],
+                emberExtinguishAnimation: activeExtinguishPlayerId == rightAi.id
+                    ? _emberCoolingController
+                    : null,
                 onTap: () => openInfo(rightAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1345,7 +1491,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: leftAi.visibleTopDrawEnchantment,
-                emberTier: TabletopBoard.heldEmberTierFor(leftAi),
+                emberTier: visualEmberTiers[leftAi.id],
+                emberExtinguishAnimation: activeExtinguishPlayerId == leftAi.id
+                    ? _emberCoolingController
+                    : null,
                 onTap: () => openInfo(leftAi, PlayerInfoTab.deck),
               ),
             ),
@@ -1363,7 +1512,10 @@ class _TabletopBoardState extends State<TabletopBoard>
                 uiScale: uiScale,
                 animationSpeed: widget.animationSpeed,
                 topEnchantment: human.visibleTopDrawEnchantment,
-                emberTier: TabletopBoard.heldEmberTierFor(human),
+                emberTier: visualEmberTiers[human.id],
+                emberExtinguishAnimation: activeExtinguishPlayerId == human.id
+                    ? _emberCoolingController
+                    : null,
                 onTap: () => openInfo(human, PlayerInfoTab.deck),
               ),
             ),
@@ -1758,6 +1910,25 @@ class _TabletopBoardState extends State<TabletopBoard>
                 ],
                 cardGap: cardGap,
               ),
+
+            // 9. Scheme 1 Round-End Ember Cooling Tactical Arc / Extinguish Overlay
+            if (_activeEmberCoolingEvent != null)
+              _buildEmberCoolingLayer(
+                event: _activeEmberCoolingEvent!,
+                isPhase2: _activeEmberCoolingPhase2,
+                gameState: gameState,
+                tableRect: Rect.fromLTWH(tableLeft, tableTop, tableW, tableH),
+                deckRects: [
+                  humanDeckRect,
+                  leftDeckRect,
+                  topDeckRect,
+                  rightDeckRect,
+                ],
+                dialCenter: Offset(centerX, centerY),
+                dialRx: dialRx,
+                dialRy: dialRy,
+                uiScale: uiScale,
+              ),
           ],
         );
 
@@ -1797,6 +1968,75 @@ class _TabletopBoardState extends State<TabletopBoard>
       }
     }
     return ids;
+  }
+
+  static Offset _deckEmberBadgeCenter(Rect screenDeckRect, double uiScale) =>
+      Offset(
+        screenDeckRect.right - 6.0 * uiScale,
+        screenDeckRect.top + 1.0 * uiScale,
+      );
+
+  Widget _buildEmberCoolingLayer({
+    required TriggerEvent event,
+    required bool isPhase2,
+    required GameState gameState,
+    required Rect tableRect,
+    required List<Rect> deckRects,
+    required Offset dialCenter,
+    required double dialRx,
+    required double dialRy,
+    required double uiScale,
+  }) {
+    final fromId = event.emberCoolingFromPlayerId;
+    if (fromId == null) return const SizedBox.shrink();
+    final fromPlayer = gameState.players
+        .where((p) => p.id == fromId)
+        .firstOrNull;
+    if (fromPlayer == null) return const SizedBox.shrink();
+
+    final tableOffset = tableRect.topLeft;
+    final fromSlot = _toVisualSlot(fromPlayer.seatIndex);
+    final fromPos = _deckEmberBadgeCenter(
+      deckRects[fromSlot].shift(tableOffset),
+      uiScale,
+    );
+
+    Offset? toPos;
+    final toId = event.emberCoolingToPlayerId;
+    if (toId != null) {
+      final toPlayer = gameState.players.where((p) => p.id == toId).firstOrNull;
+      if (toPlayer != null) {
+        final toSlot = _toVisualSlot(toPlayer.seatIndex);
+        toPos = _deckEmberBadgeCenter(
+          deckRects[toSlot].shift(tableOffset),
+          uiScale,
+        );
+      }
+    }
+
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _emberCoolingController,
+          builder: (context, _) => CustomPaint(
+            key: const Key('ember_cooling_vfx_layer'),
+            painter: _EmberCoolingPainter(
+              fromPoint: fromPos,
+              toPoint: toPos,
+              fromTier: event.emberCoolingFromTier ?? 1,
+              toTier: event.emberCoolingToTier,
+              progress: _emberCoolingController.value,
+              isPhase2: isPhase2,
+              tableRect: tableRect,
+              dialCenter: dialCenter,
+              dialRx: dialRx,
+              dialRy: dialRy,
+              uiScale: uiScale,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   ({Offset center, double width, double height, double angle})
@@ -3780,6 +4020,7 @@ class _CornerDeckStack extends StatefulWidget {
     this.animationSpeed = AnimationSpeed.normal,
     this.topEnchantment,
     this.emberTier,
+    this.emberExtinguishAnimation,
     this.onTap,
   });
 
@@ -3794,6 +4035,7 @@ class _CornerDeckStack extends StatefulWidget {
   final AnimationSpeed animationSpeed;
   final CardEnchantment? topEnchantment;
   final int? emberTier;
+  final Animation<double>? emberExtinguishAnimation;
   final VoidCallback? onTap;
 
   @override
@@ -3850,11 +4092,26 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
     final emberTier = widget.alive ? widget.emberTier : null;
     final deckOpacity = !widget.alive ? 0.3 : (widget.count == 0 ? 0.52 : 1.0);
 
+    final extinguishAnim = widget.emberExtinguishAnimation;
+    final listenable = extinguishAnim != null
+        ? Listenable.merge([_recoilController, extinguishAnim])
+        : _recoilController;
+
     return GestureDetector(
       onTap: widget.onTap,
       child: AnimatedBuilder(
-        animation: _recoilController,
+        animation: listenable,
         builder: (context, child) {
+          final extinguishT = extinguishAnim?.value.clamp(0.0, 1.0) ?? 0.0;
+          final badgeScale = extinguishAnim != null
+              ? (1.0 - 0.58 * Curves.easeInCubic.transform(extinguishT)).clamp(
+                  0.2,
+                  1.0,
+                )
+              : 1.0;
+          final badgeOpacity = extinguishAnim != null
+              ? (1.0 - Curves.easeInQuad.transform(extinguishT)).clamp(0.0, 1.0)
+              : 1.0;
           final t = _recoilController.value;
           final pulse = t == 0 ? 0.0 : math.sin(math.pi * t);
           final scale = t == 0
@@ -3957,10 +4214,16 @@ class _CornerDeckStackState extends State<_CornerDeckStack>
                   Positioned(
                     top: -5.0 * s,
                     right: -4.5 * s,
-                    child: _DeckEmberBadge(
-                      key: ValueKey('deck_ember_badge_${widget.playerId}'),
-                      tier: emberTier,
-                      scale: s,
+                    child: Opacity(
+                      opacity: badgeOpacity,
+                      child: Transform.scale(
+                        scale: badgeScale,
+                        child: _DeckEmberBadge(
+                          key: ValueKey('deck_ember_badge_${widget.playerId}'),
+                          tier: emberTier,
+                          scale: s,
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -5411,6 +5674,351 @@ class _BlindEmberFlashPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.intensity != intensity ||
       oldDelegate.color != color;
+}
+
+/// Scheme 1 YHMX tactical ember cooling overlay:
+/// - Drift (`toPoint != null`):
+///   * Phase 1: restrained scorched-orange dashed quadratic Bezier arc avoiding
+///     the central dial numbers, plus a sharp diamond star-core spark with a
+///     short fading trail gliding from origin badge to target badge.
+///   * Phase 2: brief scorched-orange tactical impact ripple & bracket pulse at
+///     the destination deck badge as the cooled tier lights up.
+/// - Extinguish (`toPoint == null`):
+///   * Phase 1: contracting/dissipating ember ring and fine drifting sparks at
+///     the origin deck badge while the badge shrinks & fades away.
+class _EmberCoolingPainter extends CustomPainter {
+  const _EmberCoolingPainter({
+    required this.fromPoint,
+    required this.toPoint,
+    required this.fromTier,
+    required this.toTier,
+    required this.progress,
+    required this.isPhase2,
+    required this.tableRect,
+    required this.dialCenter,
+    required this.dialRx,
+    required this.dialRy,
+    required this.uiScale,
+  });
+
+  static const Color _tacticalOrange = Color(0xFFFF5533);
+  static const Color _hotCore = Color(0xFFFFF4C8);
+
+  final Offset fromPoint;
+  final Offset? toPoint;
+  final int fromTier;
+  final int? toTier;
+  final double progress;
+  final bool isPhase2;
+  final Rect tableRect;
+  final Offset dialCenter;
+  final double dialRx;
+  final double dialRy;
+  final double uiScale;
+
+  Offset _controlPoint(Offset p0, Offset p2) {
+    final mid = Offset((p0.dx + p2.dx) / 2, (p0.dy + p2.dy) / 2);
+    final delta = p2 - p0;
+    final dist = delta.distance;
+    if (dist < 1.0) return mid;
+
+    final toMid = mid - dialCenter;
+    final midDistToDial = toMid.distance;
+    final Offset rawControl;
+    if (midDistToDial < dialRy * 0.55) {
+      // Opposite/diagonal decks: bow smoothly sideways around the central dial.
+      final perp = Offset(-delta.dy / dist, delta.dx / dist);
+      final bend = math.max(dialRx, dialRy) * 1.48;
+      rawControl = mid + perp * bend;
+    } else {
+      // Adjacent decks: curve gently outward along the tabletop perimeter.
+      final outward = Offset(
+        toMid.dx / midDistToDial,
+        toMid.dy / midDistToDial,
+      );
+      rawControl = mid + outward * (dist * 0.24);
+    }
+
+    final pad = 12.0 * uiScale;
+    return Offset(
+      rawControl.dx.clamp(tableRect.left + pad, tableRect.right - pad),
+      rawControl.dy.clamp(tableRect.top + pad, tableRect.bottom - pad),
+    );
+  }
+
+  static Offset _quadPoint(Offset p0, Offset p1, Offset p2, double t) {
+    final mt = 1.0 - t;
+    return Offset(
+      mt * mt * p0.dx + 2.0 * mt * t * p1.dx + t * t * p2.dx,
+      mt * mt * p0.dy + 2.0 * mt * t * p1.dy + t * t * p2.dy,
+    );
+  }
+
+  static Offset _quadTangent(Offset p0, Offset p1, Offset p2, double t) {
+    final mt = 1.0 - t;
+    return Offset(
+      2.0 * mt * (p1.dx - p0.dx) + 2.0 * t * (p2.dx - p1.dx),
+      2.0 * mt * (p1.dy - p0.dy) + 2.0 * t * (p2.dy - p1.dy),
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = progress.clamp(0.0, 1.0);
+    final s = uiScale;
+    final tierAccent = EndfieldColors.emberTierColor(fromTier);
+
+    if (toPoint == null) {
+      if (!isPhase2) {
+        _paintExtinguish(canvas, p, s, tierAccent);
+      }
+      return;
+    }
+
+    if (isPhase2) {
+      _paintLandingRipple(canvas, toPoint!, p, s);
+    } else {
+      _paintDriftArcAndSpark(canvas, fromPoint, toPoint!, p, s, tierAccent);
+    }
+  }
+
+  void _paintDriftArcAndSpark(
+    Canvas canvas,
+    Offset p0,
+    Offset p2,
+    double p,
+    double s,
+    Color tierAccent,
+  ) {
+    final p1 = _controlPoint(p0, p2);
+    final u = Curves.easeInOutCubic.transform(p);
+    final arcFadeIn = (p / 0.14).clamp(0.0, 1.0);
+    final arcFadeOut = p > 0.88
+        ? (1.0 - (p - 0.88) / 0.12).clamp(0.0, 1.0)
+        : 1.0;
+    final arcAlpha = 0.72 * arcFadeIn * arcFadeOut;
+
+    // 1. Tactical dashed Bezier arc (crisp YHMX blueprint trajectory)
+    final dashPaint = Paint()
+      ..color = _tacticalOrange.withValues(alpha: arcAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.45 * s
+      ..strokeCap = StrokeCap.square;
+
+    const totalSamples = 42;
+    for (int i = 0; i < totalSamples; i += 2) {
+      final tA = i / totalSamples;
+      final tB = math.min(1.0, (i + 1.15) / totalSamples);
+      final ptA = _quadPoint(p0, p1, p2, tA);
+      final ptB = _quadPoint(p0, p1, p2, tB);
+      canvas.drawLine(ptA, ptB, dashPaint);
+    }
+
+    // Subtle origin & destination tactical ticks
+    final tickPaint = Paint()
+      ..color = _tacticalOrange.withValues(alpha: 0.55 * arcFadeIn * arcFadeOut)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1 * s;
+    canvas.drawCircle(p0, 3.6 * s, tickPaint);
+    final targetRingR = (4.8 + 1.6 * math.sin(p * math.pi * 2.0)) * s;
+    canvas.drawCircle(p2, targetRingR, tickPaint);
+
+    // 2. Short fading comet tail behind the spark
+    const tailLen = 0.22;
+    const tailSteps = 10;
+    for (int i = 0; i < tailSteps; i++) {
+      final frac0 = i / tailSteps;
+      final frac1 = (i + 1) / tailSteps;
+      final t0 = (u - tailLen * (1.0 - frac0)).clamp(0.0, 1.0);
+      final t1 = (u - tailLen * (1.0 - frac1)).clamp(0.0, 1.0);
+      if (t1 <= t0) continue;
+      final a = _quadPoint(p0, p1, p2, t0);
+      final b = _quadPoint(p0, p1, p2, t1);
+      final segAlpha = (frac1 * frac1 * 0.85).clamp(0.0, 0.9);
+      final segWidth = (0.9 + 2.8 * frac1) * s;
+      canvas.drawLine(
+        a,
+        b,
+        Paint()
+          ..color = Color.lerp(
+            tierAccent,
+            _tacticalOrange,
+            frac1,
+          )!.withValues(alpha: segAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = segWidth
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // 3. Sharp diamond star-core spark oriented along trajectory tangent
+    final head = _quadPoint(p0, p1, p2, u);
+    final tangent = _quadTangent(p0, p1, p2, u);
+    final angle = math.atan2(tangent.dy, tangent.dx);
+
+    // Soft scorched halo
+    canvas.drawCircle(
+      head,
+      10.5 * s,
+      Paint()..color = _tacticalOrange.withValues(alpha: 0.22),
+    );
+    canvas.drawCircle(
+      head,
+      6.2 * s,
+      Paint()..color = _tacticalOrange.withValues(alpha: 0.42),
+    );
+
+    canvas.save();
+    canvas.translate(head.dx, head.dy);
+    canvas.rotate(angle);
+
+    // Outer sharp tactical diamond
+    final outerR = 7.4 * s;
+    final sideR = 4.3 * s;
+    final outerDiamond = Path()
+      ..moveTo(outerR, 0)
+      ..lineTo(0, sideR)
+      ..lineTo(-outerR * 0.82, 0)
+      ..lineTo(0, -sideR)
+      ..close();
+    canvas.drawPath(outerDiamond, Paint()..color = _tacticalOrange);
+    canvas.drawPath(
+      outerDiamond,
+      Paint()
+        ..color = EndfieldColors.ink.withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9 * s,
+    );
+
+    // Inner bright star-core diamond
+    final coreR = 3.9 * s;
+    final coreSide = 2.1 * s;
+    final innerDiamond = Path()
+      ..moveTo(coreR, 0)
+      ..lineTo(0, coreSide)
+      ..lineTo(-coreR * 0.78, 0)
+      ..lineTo(0, -coreSide)
+      ..close();
+    canvas.drawPath(innerDiamond, Paint()..color = _hotCore);
+    canvas.restore();
+
+    // 4. Fine trailing ember specks
+    for (int k = 1; k <= 3; k++) {
+      final speckT = (u - 0.055 * k).clamp(0.0, 1.0);
+      if (speckT <= 0.005) continue;
+      final base = _quadPoint(p0, p1, p2, speckT);
+      final jitter = Offset(
+        math.sin((p * 9.0 + k * 2.1) * math.pi) * 2.4 * s,
+        math.cos((p * 7.0 + k * 1.7) * math.pi) * 2.4 * s,
+      );
+      final speckAlpha = (1.0 - k * 0.24).clamp(0.15, 0.85);
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: base + jitter,
+          width: (2.2 - k * 0.35) * s,
+          height: (2.2 - k * 0.35) * s,
+        ),
+        Paint()..color = _hotCore.withValues(alpha: speckAlpha),
+      );
+    }
+  }
+
+  void _paintLandingRipple(Canvas canvas, Offset center, double p, double s) {
+    final ease = Curves.easeOutCubic.transform(p);
+    final fade = (1.0 - ease).clamp(0.0, 1.0);
+    if (fade <= 0.01) return;
+
+    // Expanding scorched-orange tactical ring
+    final ringR = (6.0 + 19.0 * ease) * s;
+    canvas.drawCircle(
+      center,
+      ringR,
+      Paint()
+        ..color = _tacticalOrange.withValues(alpha: 0.86 * fade)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (2.4 - 1.5 * ease) * s,
+    );
+
+    // Secondary crisp signal flash diamond
+    if (p < 0.65) {
+      final flashT = Curves.easeOut.transform((p / 0.65).clamp(0.0, 1.0));
+      final flashFade = (1.0 - flashT).clamp(0.0, 1.0);
+      final dR = (5.0 + 10.0 * flashT) * s;
+      final diamond = Path()
+        ..moveTo(center.dx, center.dy - dR)
+        ..lineTo(center.dx + dR, center.dy)
+        ..lineTo(center.dx, center.dy + dR)
+        ..lineTo(center.dx - dR, center.dy)
+        ..close();
+      canvas.drawPath(
+        diamond,
+        Paint()
+          ..color = EndfieldColors.yellow.withValues(alpha: 0.78 * flashFade)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4 * s,
+      );
+    }
+
+    // Four crisp tactical tick marks radiating out
+    final tickPaint = Paint()
+      ..color = _tacticalOrange.withValues(alpha: 0.72 * fade)
+      ..strokeWidth = 1.3 * s
+      ..strokeCap = StrokeCap.square;
+    final r0 = (7.5 + 8.0 * ease) * s;
+    final r1 = (11.5 + 12.0 * ease) * s;
+    for (int i = 0; i < 4; i++) {
+      final a = (i * math.pi / 2) + math.pi / 4;
+      final dir = Offset(math.cos(a), math.sin(a));
+      canvas.drawLine(center + dir * r0, center + dir * r1, tickPaint);
+    }
+  }
+
+  void _paintExtinguish(Canvas canvas, double p, double s, Color tierAccent) {
+    final ease = Curves.easeOutCubic.transform(p);
+    final fade = (1.0 - p).clamp(0.0, 1.0);
+    if (fade <= 0.01) return;
+
+    // Dissipating outer ember-to-ash ring
+    final ringR = (5.0 + 15.5 * ease) * s;
+    final ringColor = Color.lerp(
+      _tacticalOrange,
+      EndfieldColors.textSecondary,
+      ease,
+    )!;
+    canvas.drawCircle(
+      fromPoint,
+      ringR,
+      Paint()
+        ..color = ringColor.withValues(alpha: 0.78 * fade)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (1.8 - 1.0 * ease) * s,
+    );
+
+    // 6 fine dissipating ember motes drifting outward and shrinking
+    for (int i = 0; i < 6; i++) {
+      final a = (i / 6.0) * math.pi * 2.0 + 0.35;
+      final dist = (4.0 + 14.0 * ease) * s;
+      final motePos =
+          fromPoint +
+          Offset(math.cos(a) * dist, math.sin(a) * dist - 3.5 * ease * s);
+      final moteSize = (2.8 * (1.0 - 0.75 * ease)) * s;
+      final moteColor = i.isEven ? _tacticalOrange : tierAccent;
+      canvas.drawRect(
+        Rect.fromCenter(center: motePos, width: moteSize, height: moteSize),
+        Paint()..color = moteColor.withValues(alpha: 0.85 * fade),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EmberCoolingPainter oldDelegate) =>
+      oldDelegate.fromPoint != fromPoint ||
+      oldDelegate.toPoint != toPoint ||
+      oldDelegate.fromTier != fromTier ||
+      oldDelegate.toTier != toTier ||
+      oldDelegate.progress != progress ||
+      oldDelegate.isPhase2 != isPhase2 ||
+      oldDelegate.uiScale != uiScale;
 }
 
 class HumanBlessingStrip extends StatelessWidget {

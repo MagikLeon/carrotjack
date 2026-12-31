@@ -7,6 +7,34 @@ import '../models/trigger_event.dart';
 import 'blessing_effects.dart';
 import 'score_calculator.dart';
 
+/// Structured record of a single Scheme A round-end ember cooling outcome
+/// (extinguish in place or `-1` tier drift to another surviving seat).
+class EmberCoolingEntry {
+  const EmberCoolingEntry({
+    required this.fromSeatIndex,
+    required this.fromPlayerId,
+    required this.fromPlayerName,
+    required this.fromTier,
+    this.toSeatIndex,
+    this.toPlayerId,
+    this.toPlayerName,
+    this.toTier,
+    this.capFull = false,
+  });
+
+  final int fromSeatIndex;
+  final String fromPlayerId;
+  final String fromPlayerName;
+  final int fromTier;
+  final int? toSeatIndex;
+  final String? toPlayerId;
+  final String? toPlayerName;
+  final int? toTier;
+  final bool capFull;
+
+  bool get isDrift => toPlayerId != null && toTier != null;
+}
+
 /// Pure Dart rules for the Reverie-exclusive 「附术·火种」 (`CardEnchantment.ember`).
 ///
 /// Covers:
@@ -575,8 +603,9 @@ class EmberRules {
     return leaders[rng.nextInt(leaders.length)];
   }
 
-  /// Scheme A round-end ember cooling (executed at `_finalizeRoundSettlement`
-  /// only when `winnerId == null && config.isEmberEnabled`).
+  /// Scheme A round-end ember cooling (executed at the end of
+  /// `GamePhase.settlingEffects` only on non-terminal rounds when
+  /// `config.isEmberEnabled`).
   ///
   /// Strictly runs in two steps:
   /// 1. Traverse seats clockwise from [startingPlayerIndex] to collect all
@@ -587,12 +616,13 @@ class EmberRules {
   /// 2. Process the collected cooling entries in clockwise order:
   ///    - Tier 1: extinguishes safely in place.
   ///    - Tier 2~3: if `globalEmberCount(players) < config.maxGlobalEmbers`
-  ///      and an eligible alive non-owner opponent exists (no ember & at least
+  ///      and an eligible alive non-owner opponent exists (in
+  ///      [eligibleTargetPlayerIds] when provided, no ember, and at least
   ///      one unenchanted card), cools by `-1` tier and drifts via
   ///      [pickPassTargetCardId] + [applyEmberToCard]; otherwise extinguishes.
   static ({
     List<PlayerState> players,
-    List<String> coolingNotes,
+    List<EmberCoolingEntry> entries,
     List<String> battleLogs,
   })
   resolveRoundEndCooling({
@@ -600,17 +630,26 @@ class EmberRules {
     required int startingPlayerIndex,
     required GameBalanceConfig config,
     required Random rng,
+    Set<String>? eligibleTargetPlayerIds,
   }) {
     if (players.isEmpty) {
-      return (players: const [], coolingNotes: const [], battleLogs: const []);
+      return (players: const [], entries: const [], battleLogs: const []);
     }
 
     final nextPlayers = [...players];
     final startIdx =
         ((startingPlayerIndex % nextPlayers.length) + nextPlayers.length) %
         nextPlayers.length;
-    final coolingEntries =
-        <({int ownerIndex, String ownerId, String ownerName, int tier})>[];
+    final coolingSeeds =
+        <
+          ({
+            int ownerIndex,
+            int ownerSeatIndex,
+            String ownerId,
+            String ownerName,
+            int tier,
+          })
+        >[];
 
     // Step 1: Collect all untouched round-start embers, clear them from owners,
     // and reset roundStartEmberIds across every seat before any drift runs.
@@ -631,8 +670,9 @@ class EmberRules {
           if (!seen.add(cardId) || !heldIds.contains(cardId)) continue;
           final tier = _emberTierForCard(p, cardId);
           p = clearEmberFromCard(p, cardId);
-          coolingEntries.add((
+          coolingSeeds.add((
             ownerIndex: idx,
+            ownerSeatIndex: p.seatIndex,
             ownerId: p.id,
             ownerName: p.name,
             tier: tier,
@@ -643,31 +683,42 @@ class EmberRules {
       }
     }
 
-    if (coolingEntries.isEmpty) {
-      return (
-        players: nextPlayers,
-        coolingNotes: const [],
-        battleLogs: const [],
-      );
+    if (coolingSeeds.isEmpty) {
+      return (players: nextPlayers, entries: const [], battleLogs: const []);
     }
 
     // Step 2: Extinguish Tier 1 or cool & drift Tier 2~3 in clockwise order,
     // enforcing the normal global cap (`config.maxGlobalEmbers`) before drift.
-    final coolingNotes = <String>[];
+    final entries = <EmberCoolingEntry>[];
     final battleLogs = <String>[];
 
-    for (final entry in coolingEntries) {
-      if (entry.tier <= 1) {
-        coolingNotes.add('${entry.ownerName} 1阶火种熄灭');
-        battleLogs.add('[余烬冷却] ${entry.ownerName} 未抽出的 1 阶火种安全熄灭');
+    for (final seed in coolingSeeds) {
+      if (seed.tier <= 1) {
+        entries.add(
+          EmberCoolingEntry(
+            fromSeatIndex: seed.ownerSeatIndex,
+            fromPlayerId: seed.ownerId,
+            fromPlayerName: seed.ownerName,
+            fromTier: seed.tier,
+          ),
+        );
+        battleLogs.add('[余烬冷却] ${seed.ownerName} 未抽出的 1 阶火种安全熄灭');
         continue;
       }
 
-      final cooledTier = entry.tier - 1;
+      final cooledTier = seed.tier - 1;
       if (globalEmberCount(nextPlayers) >= config.maxGlobalEmbers) {
-        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        entries.add(
+          EmberCoolingEntry(
+            fromSeatIndex: seed.ownerSeatIndex,
+            fromPlayerId: seed.ownerId,
+            fromPlayerName: seed.ownerName,
+            fromTier: seed.tier,
+            capFull: true,
+          ),
+        );
         battleLogs.add(
-          '[余烬冷却] 全桌火种已达常态上限（${config.maxGlobalEmbers} 颗），${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+          '[余烬冷却] 全桌火种已达常态上限（${config.maxGlobalEmbers} 颗），${seed.ownerName} 未抽出的 ${seed.tier} 阶火种安全熄灭',
         );
         continue;
       }
@@ -675,16 +726,27 @@ class EmberRules {
       final eligibleIndices = <int>[];
       for (int i = 0; i < nextPlayers.length; i++) {
         final other = nextPlayers[i];
-        if (other.id == entry.ownerId || !other.isAlive) continue;
+        if (other.id == seed.ownerId || !other.isAlive) continue;
+        if (eligibleTargetPlayerIds != null &&
+            !eligibleTargetPlayerIds.contains(other.id)) {
+          continue;
+        }
         if (playerEmberCount(other) >= config.maxPlayerEmbers) continue;
         if (!other.permanentDeck.any((c) => c.enchantment == null)) continue;
         eligibleIndices.add(i);
       }
 
       if (eligibleIndices.isEmpty) {
-        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        entries.add(
+          EmberCoolingEntry(
+            fromSeatIndex: seed.ownerSeatIndex,
+            fromPlayerId: seed.ownerId,
+            fromPlayerName: seed.ownerName,
+            fromTier: seed.tier,
+          ),
+        );
         battleLogs.add(
-          '[余烬冷却] 无合适目标，${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+          '[余烬冷却] 无合适目标，${seed.ownerName} 未抽出的 ${seed.tier} 阶火种安全熄灭',
         );
         continue;
       }
@@ -697,9 +759,16 @@ class EmberRules {
         skipTopDrawCard: false,
       );
       if (chosenCardId == null) {
-        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        entries.add(
+          EmberCoolingEntry(
+            fromSeatIndex: seed.ownerSeatIndex,
+            fromPlayerId: seed.ownerId,
+            fromPlayerName: seed.ownerName,
+            fromTier: seed.tier,
+          ),
+        );
         battleLogs.add(
-          '[余烬冷却] 无合适目标，${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+          '[余烬冷却] 无合适目标，${seed.ownerName} 未抽出的 ${seed.tier} 阶火种安全熄灭',
         );
         continue;
       }
@@ -709,18 +778,69 @@ class EmberRules {
         chosenCardId,
         cooledTier,
       );
-      coolingNotes.add(
-        '${entry.ownerName} ${entry.tier}阶→${target.name} $cooledTier阶',
+      entries.add(
+        EmberCoolingEntry(
+          fromSeatIndex: seed.ownerSeatIndex,
+          fromPlayerId: seed.ownerId,
+          fromPlayerName: seed.ownerName,
+          fromTier: seed.tier,
+          toSeatIndex: target.seatIndex,
+          toPlayerId: target.id,
+          toPlayerName: target.name,
+          toTier: cooledTier,
+        ),
       );
       battleLogs.add(
-        '[余烬冷却] ${entry.ownerName} 未抽出的 ${entry.tier} 阶火种降为 $cooledTier 阶漂移至 ${target.name}',
+        '[余烬冷却] ${seed.ownerName} 未抽出的 ${seed.tier} 阶火种降为 $cooledTier 阶漂移至 ${target.name}',
       );
     }
 
     return (
       players: nextPlayers,
-      coolingNotes: coolingNotes,
+      entries: List<EmberCoolingEntry>.unmodifiable(entries),
       battleLogs: battleLogs,
+    );
+  }
+
+  /// Builds the standardized two-phase [TriggerEvent] emitted for a single
+  /// Scheme A round-end ember cooling entry at the end of `settlingEffects`.
+  static TriggerEvent buildCoolingEvent(
+    EmberCoolingEntry entry, {
+    required String eventId,
+  }) {
+    final String subtitle;
+    final String effectLabel;
+    if (entry.isDrift) {
+      subtitle = '余烬冷却 · 降阶漂移';
+      effectLabel =
+          '${entry.fromTier}阶 → ${entry.toTier}阶 漂移至 ${entry.toPlayerName}';
+    } else if (entry.fromTier <= 1) {
+      subtitle = '余烬冷却 · 原地熄灭';
+      effectLabel = '整轮未触发 · 1阶火种原地熄灭';
+    } else if (entry.capFull) {
+      subtitle = '余烬冷却 · 上限熄灭';
+      effectLabel = '常态上限已满 · ${entry.fromTier}阶火种安全熄灭';
+    } else {
+      subtitle = '余烬冷却 · 无目标熄灭';
+      effectLabel = '无合适目标 · ${entry.fromTier}阶火种安全熄灭';
+    }
+
+    return TriggerEvent(
+      id: eventId,
+      seatIndex: entry.fromSeatIndex,
+      playerId: entry.fromPlayerId,
+      playerName: entry.fromPlayerName,
+      timing: TriggerTiming.settlement,
+      sourceName: '附术·火种',
+      sourceSubtitle: subtitle,
+      enchantment: CardEnchantment.ember,
+      effects: [
+        TriggerEffectItem(icon: TriggerEffectIcon.enchant, label: effectLabel),
+      ],
+      emberCoolingFromPlayerId: entry.fromPlayerId,
+      emberCoolingToPlayerId: entry.toPlayerId,
+      emberCoolingFromTier: entry.fromTier,
+      emberCoolingToTier: entry.toTier,
     );
   }
 

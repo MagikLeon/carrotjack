@@ -24,10 +24,12 @@ abstract final class MatchAnimationTimings {
   static const int ultimateWaitMarginMs = 30;
   static const int roundStartBannerWaitMarginMs = 30;
   static const int blindSeatRevealWaitMarginMs = 30;
+  static const int emberCoolingWaitMarginMs = 30;
 
   // Core UI animation base durations at 1x (ms).
   static const int roundStartBannerBaseMs = 1300;
   static const int blindSeatRevealBaseMs = 520;
+  static const int emberCoolingBaseMs = 480;
   static const int dealFlightBaseMs = 270;
   static const int consumeFlipBaseMs = 960;
   static const int cardMorphBaseMs = 600;
@@ -47,6 +49,7 @@ abstract final class MatchAnimationTimings {
   static const int actionApplyHoldBaseMs = 300;
   static const int destroyApplyHoldBaseMs = 320;
   static const int blindSeatRevealApplyHoldBaseMs = 320;
+  static const int emberCoolingApplyHoldBaseMs = 260;
 
   /// Returns whether [blessingId] has a dedicated signature ultimate banner.
   static bool isUltimateBlessing(BlessingId? blessingId) =>
@@ -95,6 +98,13 @@ abstract final class MatchAnimationTimings {
       event.timing == TriggerTiming.settlement &&
       event.modifierId == RoundModifierId.blindBoxTable;
 
+  /// Returns whether [event] is a Scheme A round-end ember cooling event.
+  static bool isEmberCoolingEvent(TriggerEvent? event) =>
+      event != null &&
+      event.timing == TriggerTiming.settlement &&
+      event.enchantment == CardEnchantment.ember &&
+      event.emberCoolingFromPlayerId != null;
+
   // Controller pacing / event hold base durations at 1x (ms).
   static const int settlementEmptyBeatBaseMs = 240;
   static const int bustPreventionHoldBaseMs = 820;
@@ -128,6 +138,18 @@ abstract final class MatchAnimationTimings {
 
   static Duration blindSeatRevealAnimDuration(AnimationSpeed speed) =>
       Duration(milliseconds: blindSeatRevealAnimMs(speed));
+
+  static int emberCoolingAnimMs(AnimationSpeed speed) =>
+      scaleMs(emberCoolingBaseMs, speed);
+
+  static Duration emberCoolingAnimDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: emberCoolingAnimMs(speed));
+
+  static int emberCoolingApplyHoldMs(AnimationSpeed speed) =>
+      scaleMs(emberCoolingApplyHoldBaseMs, speed);
+
+  static Duration emberCoolingApplyHoldDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: emberCoolingApplyHoldMs(speed));
 
   static int dealFlightAnimMs(AnimationSpeed speed) =>
       scaleMs(dealFlightBaseMs, speed);
@@ -217,6 +239,12 @@ abstract final class MatchAnimationTimings {
   static Duration blindSeatRevealWaitDuration(AnimationSpeed speed) =>
       Duration(milliseconds: blindSeatRevealWaitMs(speed));
 
+  static int emberCoolingWaitMs(AnimationSpeed speed) =>
+      emberCoolingAnimMs(speed) + emberCoolingWaitMarginMs;
+
+  static Duration emberCoolingWaitDuration(AnimationSpeed speed) =>
+      Duration(milliseconds: emberCoolingWaitMs(speed));
+
   static int dealFlightWaitMs(AnimationSpeed speed) =>
       dealFlightAnimMs(speed) + flightWaitMarginMs;
 
@@ -294,6 +322,7 @@ abstract final class MatchAnimationTimings {
   static bool isTwoPhaseEvent(TriggerEvent ev) {
     if (isUltimateEvent(ev)) return true;
     if (isBlindSeatRevealEvent(ev)) return true;
+    if (isEmberCoolingEvent(ev)) return true;
     if (ev.subjectCardId != null &&
         (ev.enchantment == CardEnchantment.gold ||
             ev.enchantment == CardEnchantment.kingdom ||
@@ -327,6 +356,13 @@ abstract final class MatchAnimationTimings {
       return (
         animMs: blindSeatRevealWaitMs(speed),
         applyHoldMs: scaleMs(blindSeatRevealApplyHoldBaseMs, speed),
+      );
+    }
+    // Scheme A round-end ember cooling (extinguish or tactical arc spark drift)
+    if (isEmberCoolingEvent(ev)) {
+      return (
+        animMs: emberCoolingWaitMs(speed),
+        applyHoldMs: emberCoolingApplyHoldMs(speed),
       );
     }
     // One-shot enchantment consume flip (黄金 / 王国 / 火种): lift -> flip -> return plain

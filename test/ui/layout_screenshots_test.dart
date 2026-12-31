@@ -2945,7 +2945,7 @@ void main() {
               await tester.pump();
               await tester.drag(
                 find.byKey(const Key('codex_enchantment_list')),
-                const Offset(-400, 0),
+                const Offset(-520, 0),
               );
             },
           );
@@ -3389,6 +3389,453 @@ void main() {
             settleDelay: const Duration(milliseconds: 350),
             outputFileName: 'preview_blind_box_reveal_applied_$tag.png',
           );
+        }
+      },
+    );
+
+    testWidgets(
+      'Reverie P3 T4 screenshots: Codex 10 expanded, Shop suit badges, Settlement ember cooling bar, and Retrospect new limit on 915x412 and 800x360',
+      (tester) async {
+        await tester.runAsync(loadPreviewFonts);
+
+        const reveriePointsConfig = GameBalanceConfig(
+          matchFormat: MatchFormat.points,
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        );
+
+        // 1. CodexScreen filtered to 狂想 (10 expanded blessings, scrolled to show new P3 cards + 金本位)
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: EnchantmentClockScope(
+                      pinnedPhase: 0.18,
+                      child: CodexScreen(key: UniqueKey()),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.tap(
+              find.byKey(const Key('codex_source_filter_expanded')),
+            );
+            await tester.pump();
+            await tester.drag(find.byType(GridView), const Offset(0, -320));
+            await tester.pump(const Duration(milliseconds: 250));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on Codex reverie 10 ($tag): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: 'preview_p3_codex_reverie_10_$tag.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 2. Codex Enchantments tab scrolled to show official cards aligned with redesigned Ember card
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            await tester.pumpWidget(
+              ProviderScope(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: EnchantmentClockScope(
+                      pinnedPhase: 0.22,
+                      child: CodexScreen(key: UniqueKey()),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.tap(find.byKey(const Key('codex_tab_enchantments')));
+            await tester.pump();
+            await tester.drag(
+              find.byKey(const Key('codex_enchantment_list')),
+              const Offset(-520, 0),
+            );
+            await tester.pump(const Duration(milliseconds: 200));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on Codex ember redesign ($tag): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: 'preview_p3_codex_ember_redesign_$tag.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 3. Tabletop Scheme 1 Ember Cooling mid-flight frame (Phase 1: origin badge held,
+        //    scorched-orange dashed Bezier arc + diamond spark mid-flight, right cooling card)
+        final coolBase = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.settlingEffects,
+          config: reveriePointsConfig,
+        );
+        const coolDriftEv = TriggerEvent(
+          id: 'ev_cool_shot_1',
+          seatIndex: 0,
+          playerId: 'human',
+          playerName: '管理员',
+          timing: TriggerTiming.settlement,
+          sourceName: '附术·火种',
+          sourceSubtitle: '余烬冷却 · 降阶漂移',
+          enchantment: CardEnchantment.ember,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: '2阶 → 1阶 漂移至 卡兹戴尔巫师',
+            ),
+          ],
+          emberCoolingFromPlayerId: 'human',
+          emberCoolingToPlayerId: 'ai_2',
+          emberCoolingFromTier: 2,
+          emberCoolingToTier: 1,
+        );
+        final coolPlayers = [...coolBase.players];
+        final ai2DeckWithLanded = [
+          coolPlayers[2].permanentDeck.first.copyWith(
+            enchantment: CardEnchantment.ember,
+            emberTier: 1,
+          ),
+          ...coolPlayers[2].permanentDeck.skip(1),
+        ];
+        coolPlayers[2] = coolPlayers[2].copyWith(
+          permanentDeck: ai2DeckWithLanded,
+          drawPile: ai2DeckWithLanded,
+        );
+        final coolState = coolBase.copyWith(
+          roundNumber: 5,
+          activeRoundModifier: RoundModifierId.emberAirdrop,
+          activePointerSeatIndex: 0,
+          settleQueue: const [],
+          emberCoolingResolvedThisRound: true,
+          players: coolPlayers,
+          lastDispatchEvents: const [coolDriftEv],
+          activePlaybackEvent: coolDriftEv,
+          playbackEffectApplied: false,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(coolState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.25,
+                      child: MatchScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            // Mid-flight Phase 1 frame (~50% of 480ms arc)
+            await tester.pump(const Duration(milliseconds: 240));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 100)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on Ember cooling drift ($tag): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: 'preview_p3_ember_cooling_drift_$tag.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
+        }
+
+        // 4. Clean 4-row Settlement overlay (ember cooling summary bar removed)
+        const settlementHand = [
+          PlayingCard(id: 'se_h1', suit: CardSuit.heart, rank: CardRank.king),
+          PlayingCard(
+            id: 'se_h2',
+            suit: CardSuit.spade,
+            rank: CardRank.queen,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(id: 'se_h3', suit: CardSuit.club, rank: CardRank.jack),
+        ];
+        final settlementBase = _buildStressState(
+          handCount: 3,
+          phase: GamePhase.roundSettlement,
+          config: reveriePointsConfig,
+        );
+        final settlementState = settlementBase.copyWith(
+          roundNumber: 5,
+          activeRoundModifier: RoundModifierId.emberAirdrop,
+          lastSettlement: const RoundSettlementRecord(
+            roundNumber: 5,
+            results: [
+              PlayerRoundResult(
+                playerId: 'human',
+                playerName: '管理员',
+                rank: 1,
+                busted: false,
+                basePoints: 30,
+                extraPoints: 18,
+                finalPoints: 48,
+                pointLimit: 30,
+                hpDelta: 0,
+                hpAfter: 10,
+                goldDelta: 6,
+                pointsDelta: 5,
+                pointsAfter: 19,
+                rankPointsDelta: 4,
+                bonusPointsDelta: 1,
+                handSnapshot: settlementHand,
+                notes: [],
+              ),
+              PlayerRoundResult(
+                playerId: 'ai_1',
+                playerName: '塞什卡信使',
+                rank: 2,
+                busted: false,
+                basePoints: 21,
+                extraPoints: 8,
+                finalPoints: 29,
+                pointLimit: 24,
+                hpDelta: 0,
+                hpAfter: 10,
+                goldDelta: 5,
+                pointsDelta: 2,
+                pointsAfter: 14,
+                rankPointsDelta: 2,
+                handSnapshot: settlementHand,
+                notes: [],
+              ),
+              PlayerRoundResult(
+                playerId: 'ai_2',
+                playerName: '卡兹戴尔巫师',
+                rank: 3,
+                busted: false,
+                basePoints: 19,
+                extraPoints: 4,
+                finalPoints: 23,
+                pointLimit: 21,
+                hpDelta: 0,
+                hpAfter: 10,
+                goldDelta: 4,
+                pointsDelta: 1,
+                pointsAfter: 9,
+                rankPointsDelta: 1,
+                handSnapshot: settlementHand,
+                notes: [],
+              ),
+              PlayerRoundResult(
+                playerId: 'ai_3',
+                playerName: '佩丽卡助手',
+                rank: 4,
+                busted: true,
+                basePoints: 26,
+                extraPoints: 0,
+                finalPoints: 26,
+                pointLimit: 21,
+                hpDelta: 0,
+                hpAfter: 10,
+                goldDelta: 3,
+                pointsDelta: 0,
+                pointsAfter: 4,
+                rankPointsDelta: 0,
+                handSnapshot: settlementHand,
+                notes: [],
+              ),
+            ],
+          ),
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          await _renderAndCapture(
+            tester,
+            size: size,
+            state: settlementState,
+            outputFileName: 'preview_p3_settlement_clean_$tag.png',
+          );
+        }
+
+        // 5. Retrospect keep preview modal with generic prompt + numeric limit delta (+5)
+        const retroHand = [
+          PlayingCard(id: 'rh1', suit: CardSuit.spade, rank: CardRank.three),
+          PlayingCard(id: 'rh2', suit: CardSuit.heart, rank: CardRank.four),
+          PlayingCard(id: 'rh3', suit: CardSuit.club, rank: CardRank.five),
+          PlayingCard(id: 'rh4', suit: CardSuit.diamond, rank: CardRank.five),
+          PlayingCard(id: 'rh5', suit: CardSuit.heart, rank: CardRank.three),
+        ];
+        const retroRevealed = PlayingCard(
+          id: 'rh_rev',
+          suit: CardSuit.spade,
+          rank: CardRank.three,
+          enchantment: CardEnchantment.retrospect,
+        );
+        final retroBase = _buildStressState(
+          handCount: 5,
+          phase: GamePhase.resolvingStep,
+          config: reveriePointsConfig,
+        );
+        final retroPlayers = [...retroBase.players];
+        retroPlayers[0] = retroPlayers[0].copyWith(
+          permanentLimitBonus: 0,
+          roundLimitBonus: 0,
+          hand: retroHand,
+          permanentDeck: [...retroHand, retroRevealed],
+          blessings: const [
+            OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+            OwnedBlessing(id: BlessingId.xieTongZuoZhan),
+            OwnedBlessing(id: BlessingId.juShaChengTa),
+          ],
+          pendingInteractions: const [
+            PendingInteraction(
+              id: 'retro_p3_preview',
+              kind: PendingInteractionKind.retrospectDiscard,
+              title: '附术·回溯',
+              subtitle: '抽到了 ♠3，是否丢弃这张牌？',
+              cardCandidates: [retroRevealed],
+            ),
+          ],
+        );
+        final retroState = retroBase.copyWith(
+          roundNumber: 5,
+          players: retroPlayers,
+        );
+        for (final size in const [Size(915, 412), Size(800, 360)]) {
+          final tag = '${size.width.toInt()}x${size.height.toInt()}';
+          final boundaryKey = GlobalKey();
+          final errors = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = errors.add;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          try {
+            final container = ProviderContainer(
+              overrides: [
+                matchControllerProvider.overrideWith(
+                  () => _FixedMatchController(retroState),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: buildEndfieldTheme(),
+                    home: const EnchantmentClockScope(
+                      pinnedPhase: 0.25,
+                      child: MatchScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 120)),
+            );
+            await tester.pump();
+
+            expect(
+              errors,
+              isEmpty,
+              reason:
+                  'Errors on Retrospect new limit ($tag): '
+                  '${errors.map((e) => e.exceptionAsString()).join('\n')}',
+            );
+            await captureBoundaryPng(
+              tester,
+              boundaryKey: boundaryKey,
+              outputFileName: 'preview_p3_retrospect_new_limit_$tag.png',
+            );
+          } finally {
+            FlutterError.onError = prevHandler;
+            tester.view.resetPhysicalSize();
+          }
         }
       },
     );

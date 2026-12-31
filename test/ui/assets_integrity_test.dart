@@ -24,13 +24,18 @@ void main() {
       );
     }
 
-    expect(BlessingCatalog.expandedBlessings.length, 5);
+    expect(BlessingCatalog.expandedBlessings.length, 10);
     expect(BlessingCatalog.expandedBlessings.map((b) => b.id).toSet(), {
       BlessingId.qiDeGongMing,
       BlessingId.qiDeJianYue,
       BlessingId.quanYuanZhengZhao,
       BlessingId.juXiangYueJie,
       BlessingId.wanHuaDieYing,
+      BlessingId.guiYi,
+      BlessingId.ceFeng,
+      BlessingId.xieTongZuoZhan,
+      BlessingId.juShaChengTa,
+      BlessingId.jinBenWei,
     });
     for (final def in BlessingCatalog.expandedBlessings) {
       expect(
@@ -51,9 +56,12 @@ void main() {
 
     expect(RoundModifierCatalog.all.length, 9);
     for (final def in RoundModifierCatalog.all) {
+      final path = ModifierIconWidget.assetPath(def.id);
+      expect(path, 'assets/icons/reverie/modifiers/${def.id.name}.webp');
       expect(
-        ModifierIconWidget.assetPath(def.id),
-        'assets/icons/reverie/modifiers/${def.id.name}.webp',
+        File(path).existsSync(),
+        isTrue,
+        reason: 'Missing dedicated round modifier icon at $path',
       );
     }
     expect(

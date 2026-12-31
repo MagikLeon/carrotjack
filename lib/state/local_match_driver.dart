@@ -313,9 +313,13 @@ class LocalMatchDriver implements MatchSessionDriver {
             }
             continue;
           } else {
-            // Final beat after last seat settled -> open ranking modal!
+            // Final beat after last seat settled -> run ember cooling finale or open ranking modal!
             await _delay(
-              MatchAnimationTimings.settlementFinalBeatDuration(speed),
+              s.emberCoolingResolvedThisRound
+                  ? Duration(
+                      milliseconds: MatchAnimationTimings.scaleMs(120, speed),
+                    )
+                  : MatchAnimationTimings.settlementFinalBeatDuration(speed),
             );
             if (_disposed) return;
             final next = _engine.dispatch(const AdvanceSettlementStepAction());

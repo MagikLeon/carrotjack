@@ -302,7 +302,6 @@ void main() {
       );
       final richSettlement = RoundSettlementRecord(
         roundNumber: 7,
-        emberCoolingNotes: const ['甲：1 阶火种熄灭', '乙：2 阶火种降阶漂移至丙'],
         results: const [
           PlayerRoundResult(
             playerId: 'p1',
@@ -325,8 +324,29 @@ void main() {
           ),
         ],
       );
+      final coolingSampleEvent = const TriggerEvent(
+        id: 'ev_cool_rt',
+        seatIndex: 0,
+        playerId: 'p0',
+        playerName: '甲',
+        timing: TriggerTiming.settlement,
+        sourceName: '附术·火种',
+        sourceSubtitle: '余烬冷却 · 降阶漂移',
+        enchantment: CardEnchantment.ember,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.enchant,
+            label: '2阶 → 1阶 漂移至 乙',
+          ),
+        ],
+        emberCoolingFromPlayerId: 'p0',
+        emberCoolingToPlayerId: 'p1',
+        emberCoolingFromTier: 2,
+        emberCoolingToTier: 1,
+      );
       final richState = engine.state.copyWith(
         players: richPlayers,
+        emberCoolingResolvedThisRound: true,
         activeRoundModifier: RoundModifierId.nightMarket,
         scheduledModifierRounds: const [2, 5, 7],
         usedRoundModifiers: const [
@@ -334,7 +354,7 @@ void main() {
           RoundModifierId.nightMarket,
         ],
         normalRoundsSinceModifier: 1,
-        lastDispatchEvents: [sampleEvent],
+        lastDispatchEvents: [sampleEvent, coolingSampleEvent],
         activePlaybackEvent: sampleEvent,
         playbackSeatSnapshots: const {
           'p1': VisualSeatSnapshot(
@@ -443,10 +463,13 @@ void main() {
       expect(restored.players[1].bustCount, 1);
       expect(restored.players[1].roundBonusCarrotPoints, 1);
       expect(restored.players[1].bestRoundPoints, 21);
-      expect(restored.lastSettlement?.emberCoolingNotes, const [
-        '甲：1 阶火种熄灭',
-        '乙：2 阶火种降阶漂移至丙',
-      ]);
+      expect(restored.emberCoolingResolvedThisRound, isTrue);
+      expect(restored.lastDispatchEvents.length, 2);
+      final restoredCoolingEv = restored.lastDispatchEvents[1];
+      expect(restoredCoolingEv.emberCoolingFromPlayerId, 'p0');
+      expect(restoredCoolingEv.emberCoolingToPlayerId, 'p1');
+      expect(restoredCoolingEv.emberCoolingFromTier, 2);
+      expect(restoredCoolingEv.emberCoolingToTier, 1);
       expect(restored.lastSettlement?.results.first.pointsDelta, 9);
       expect(restored.lastSettlement?.results.first.rankPointsDelta, 8);
       expect(restored.lastSettlement?.results.first.bonusPointsDelta, 1);
@@ -503,18 +526,39 @@ void main() {
         isFalse,
       );
 
-      final legacySettlementJson = EngineJson.settlementRecordToJson(
-        richSettlement,
-      )..remove('emberCoolingNotes');
+      // Legacy JSON with removed emberCoolingNotes key still decodes cleanly (v4 compatible)
+      final legacySettlementJson = <String, dynamic>{
+        ...EngineJson.settlementRecordToJson(richSettlement),
+        'emberCoolingNotes': const ['旧键忽略'],
+      };
       final decodedLegacySettlement = EngineJson.settlementRecordFromJson(
         legacySettlementJson,
       );
-      expect(decodedLegacySettlement.emberCoolingNotes, isEmpty);
+      expect(decodedLegacySettlement.roundNumber, 7);
       expect(
         EngineJson.settlementRecordToJson(decodedLegacySettlement)
             .containsKey('emberCoolingNotes'),
         isFalse,
       );
+
+      // Default false/null v4 ember cooling fields are omitted from wire JSON
+      final defaultStateJson = EngineJson.gameStateToJson(
+        restored.copyWith(emberCoolingResolvedThisRound: false),
+      );
+      expect(
+        defaultStateJson.containsKey('emberCoolingResolvedThisRound'),
+        isFalse,
+      );
+      expect(
+        EngineJson.gameStateFromJson(defaultStateJson)
+            .emberCoolingResolvedThisRound,
+        isFalse,
+      );
+      final plainEvJson = EngineJson.triggerEventToJson(sampleEvent);
+      expect(plainEvJson.containsKey('emberCoolingFromPlayerId'), isFalse);
+      expect(plainEvJson.containsKey('emberCoolingToPlayerId'), isFalse);
+      expect(plainEvJson.containsKey('emberCoolingFromTier'), isFalse);
+      expect(plainEvJson.containsKey('emberCoolingToTier'), isFalse);
 
       final defaultConfigJson = EngineJson.configToJson(
         GameBalanceConfig.standard,

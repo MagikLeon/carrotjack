@@ -176,13 +176,28 @@ class InteractionOverlay extends StatelessWidget {
           sevenTransgressionCount: player.sevenTransgressionCount,
           spadeBonusPerCard: spadeBonus,
         );
-        final keepPreviewText = savedByColossus
-            ? '若保留：点数变为 ${hookPreview!.points} / ${hookPreview.pointLimit}（触发巨像越界 · 强制停牌）'
-            : keepPreview.isBusted
-            ? '若保留：点数变为 ${keepPreview.points} / $limit（将触发爆牌！）'
-            : keepPreview.sevenTransgressionTriggered
-            ? '若保留：点数变为 ${keepPreview.points} / $limit（触发 7的僭越）'
-            : '若保留：点数变为 ${keepPreview.points} / $limit';
+        final previewPoints = savedByColossus
+            ? hookPreview!.points
+            : keepPreview.points;
+        final previewLimit = savedByColossus
+            ? hookPreview!.pointLimit
+            : keepPreview.pointLimit;
+        final limitDelta = previewLimit - limit;
+        final limitDeltaText = limitDelta > 0
+            ? '上限 +$limitDelta'
+            : (limitDelta < 0 ? '上限 $limitDelta' : null);
+        final keepNotes = <String>[
+          ?limitDeltaText,
+          if (savedByColossus)
+            '触发巨像越界 · 强制停牌'
+          else if (keepPreview.isBusted)
+            '将触发爆牌！'
+          else if (keepPreview.sevenTransgressionTriggered)
+            '触发 7的僭越',
+        ];
+        final keepPreviewText = keepNotes.isEmpty
+            ? '若保留：点数变为 $previewPoints / $previewLimit'
+            : '若保留：点数变为 $previewPoints / $previewLimit（${keepNotes.join(' · ')}）';
         final keepPreviewColor = savedByColossus
             ? EndfieldColors.cyanInk
             : (keepPreview.isBusted

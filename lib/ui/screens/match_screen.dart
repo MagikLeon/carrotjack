@@ -3581,12 +3581,16 @@ class _ShopBlessingSlotBox extends StatelessWidget {
     }
 
     final def = BlessingCatalog.byId(item.id);
+    final chosenSuit = item.chosenSuit;
+    final tooltipMessage = chosenSuit == null
+        ? '${def.name}：${def.description}'
+        : '${def.name}：${def.description}（已选：${chosenSuit.label}${chosenSuit.symbol}）';
     return Tooltip(
-      message: '${def.name}：${def.description}',
+      message: tooltipMessage,
       child: Container(
+        key: ValueKey('shop_blessing_slot_${item.id.name}'),
         width: 28 * s,
         height: 28 * s,
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isExtra ? EndfieldColors.dialDark : Colors.white,
           border: Border.all(
@@ -3594,11 +3598,13 @@ class _ShopBlessingSlotBox extends StatelessWidget {
             width: isExtra ? 1.5 : 1.0,
           ),
         ),
-        child: BlessingIconWidget(
-          id: def.id,
-          size: 22 * s,
-          accentColor: EndfieldColors.archetypeColor(def.archetype),
-          isExtra: isExtra,
+        child: Center(
+          child: BlessingIconWidget(
+            id: def.id,
+            size: 22 * s,
+            accentColor: EndfieldColors.archetypeColor(def.archetype),
+            isExtra: isExtra,
+          ),
         ),
       ),
     );

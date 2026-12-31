@@ -93,12 +93,10 @@ class RoundSettlementRecord {
   const RoundSettlementRecord({
     required this.roundNumber,
     required this.results,
-    this.emberCoolingNotes = const [],
   });
 
   final int roundNumber;
   final List<PlayerRoundResult> results;
-  final List<String> emberCoolingNotes;
 }
 
 class GameState {
@@ -117,6 +115,7 @@ class GameState {
     this.normalRoundsSinceModifier = 0,
     this.revealDrawQueue = const [],
     this.settleQueue = const [],
+    this.emberCoolingResolvedThisRound = false,
     this.blindRevealedPlayerIds = const [],
     this.settledScores = const {},
     this.activeSettlementBanner,
@@ -161,6 +160,10 @@ class GameState {
 
   /// Ordered clockwise queue of seat indices waiting to trigger "结算时" blessings.
   final List<int> settleQueue;
+
+  /// Whether Scheme A round-end ember cooling has already been resolved during
+  /// the current round's [GamePhase.settlingEffects] finale.
+  final bool emberCoolingResolvedThisRound;
 
   /// Player IDs already revealed during [GamePhase.settlingEffects] under 《盲盒牌桌》.
   final List<String> blindRevealedPlayerIds;
@@ -254,6 +257,7 @@ class GameState {
     int? normalRoundsSinceModifier,
     List<int>? revealDrawQueue,
     List<int>? settleQueue,
+    bool? emberCoolingResolvedThisRound,
     List<String>? blindRevealedPlayerIds,
     Map<String, SettledScoreSnapshot>? settledScores,
     String? activeSettlementBanner,
@@ -289,6 +293,8 @@ class GameState {
           normalRoundsSinceModifier ?? this.normalRoundsSinceModifier,
       revealDrawQueue: revealDrawQueue ?? this.revealDrawQueue,
       settleQueue: settleQueue ?? this.settleQueue,
+      emberCoolingResolvedThisRound:
+          emberCoolingResolvedThisRound ?? this.emberCoolingResolvedThisRound,
       blindRevealedPlayerIds:
           blindRevealedPlayerIds ?? this.blindRevealedPlayerIds,
       settledScores: settledScores ?? this.settledScores,
