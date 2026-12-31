@@ -8,18 +8,18 @@ class AppInfo {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '0.4.0',
+    defaultValue: '0.5.0',
   );
 
   static const String buildNumber = String.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: '4',
+    defaultValue: '5',
   );
 
-  /// Short version tag with `v` prefix, e.g. `v0.4.0`.
+  /// Short version tag with `v` prefix, e.g. `v0.5.0`.
   static String get versionTag => 'v$version';
 
-  /// Full version label including build number, e.g. `v0.4.0+4`.
+  /// Full version label including build number, e.g. `v0.5.0+5`.
   static String get fullVersion => 'v$version+$buildNumber';
 
   static const String author = 'Magik Leon（神奇小凉）';

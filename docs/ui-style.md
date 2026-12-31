@@ -73,4 +73,5 @@
   - `docs/images/shop_overlay.png` ← `test_screenshots/preview_shop_icons_915x412.png`（`test/ui/layout_screenshots_test.dart`）
   - `docs/images/trigger_baojun.png` ← `test_screenshots/preview_trigger_baojun_915x412.png`（`test/ui/layout_screenshots_test.dart`）
   - `docs/images/enchanted_faces.png` ← `test_screenshots/preview_enchanted_faces_915x412.png`（`test/ui/layout_screenshots_test.dart`）
+  - `docs/images/ember_faces.png` ← `test_screenshots/preview_ember_faces_915x412.png`（`test/ui/layout_screenshots_test.dart`）
   - `docs/images/mp_lobby.png` ← `test_screenshots/mp_lobby_915x412.png`（`test/multiplayer/mp_client_and_ui_test.dart`）
