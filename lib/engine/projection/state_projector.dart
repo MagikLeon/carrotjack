@@ -228,6 +228,56 @@ abstract final class StateProjector {
       );
     }
 
+    if (ev.blessingId == BlessingId.guiYi && ev.cardMutations.isNotEmpty) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label: '将抽到的暗牌变为选定花色',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        subjectCardId: ev.subjectCardId,
+        cardMutations: const [],
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
+    if (ev.blessingId == BlessingId.ceFeng && ev.cardMutations.isNotEmpty) {
+      return TriggerEvent(
+        id: ev.id,
+        seatIndex: ev.seatIndex,
+        playerId: ev.playerId,
+        playerName: ev.playerName,
+        timing: ev.timing,
+        sourceName: ev.sourceName,
+        sourceSubtitle: ev.sourceSubtitle,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label: '将抽到的暗牌转化为随机肖像牌',
+          ),
+        ],
+        blessingId: ev.blessingId,
+        enchantment: ev.enchantment,
+        modifierId: ev.modifierId,
+        isBlindCardReveal: true,
+        subjectCardId: ev.subjectCardId,
+        cardMutations: const [],
+        seatDeltas: sanitizedDeltas,
+      );
+    }
+
     if (ev.blessingId == BlessingId.huanXue && ev.cardMutations.isNotEmpty) {
       return TriggerEvent(
         id: ev.id,
@@ -490,6 +540,14 @@ abstract final class StateProjector {
             out.add('  ↳ $matchedOpp：爆牌！');
           } else if (detail.startsWith('换血')) {
             out.add('  ↳ $matchedOpp：换血触发');
+          } else if (detail.startsWith('“归一”') || detail.startsWith('归一')) {
+            out.add('  ↳ $matchedOpp：“归一”触发（暗牌改色）');
+          } else if (detail.startsWith('册封')) {
+            out.add('  ↳ $matchedOpp：册封触发（暗牌转为肖像）');
+          } else if (detail.startsWith('协同作战')) {
+            out.add('  ↳ $matchedOpp：协同作战触发（本轮上限 +4）');
+          } else if (detail.startsWith('聚沙成塔')) {
+            out.add('  ↳ $matchedOpp：聚沙成塔触发（本轮上限 +1）');
           } else if (detail.startsWith('裁军')) {
             out.add('  ↳ $matchedOpp：裁军：丢弃第 1 张手牌（暗牌）');
           } else if (detail.startsWith('命结')) {

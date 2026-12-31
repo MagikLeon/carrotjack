@@ -1457,5 +1457,170 @@ void main() {
       expect(settlingView.playerById('p1').faceCardsDrawnThisRound, 4);
       expect(settlingView.playerById('p1').xieTongTriggersThisRound, 3);
     });
+
+    test('《盲盒牌桌》 redacts opponent “归一” / 册封 mutation events & “归一”/册封/协同作战/聚沙成塔 battleLog lines', () {
+      final oppGuiYiEvent = TriggerEvent(
+        id: 'ev_opp_guiyi',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '“归一”',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.guiYi,
+        cardMutations: const [
+          CardMutationRecord(
+            before: PlayingCard(
+              id: 'opp_c1',
+              suit: CardSuit.heart,
+              rank: CardRank.six,
+            ),
+            after: PlayingCard(
+              id: 'opp_c1',
+              suit: CardSuit.spade,
+              rank: CardRank.six,
+            ),
+          ),
+        ],
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.card, label: '♥6 变为 ♠6'),
+          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +2'),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            scoreDelta: 2,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 18,
+              pointLimit: 21,
+              extraPoints: 6,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+      final oppCeFengEvent = TriggerEvent(
+        id: 'ev_opp_cefeng',
+        seatIndex: 1,
+        playerId: 'p1',
+        playerName: '对手乙',
+        timing: TriggerTiming.drawEffect,
+        sourceName: '册封',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.ceFeng,
+        cardMutations: const [
+          CardMutationRecord(
+            before: PlayingCard(
+              id: 'opp_c1',
+              suit: CardSuit.spade,
+              rank: CardRank.six,
+            ),
+            after: PlayingCard(
+              id: 'opp_c1',
+              suit: CardSuit.spade,
+              rank: CardRank.queen,
+            ),
+          ),
+        ],
+        effects: const [
+          TriggerEffectItem(icon: TriggerEffectIcon.card, label: '♠6 转化为 ♠Q'),
+          TriggerEffectItem(icon: TriggerEffectIcon.scoreUp, label: '当前点数 +4'),
+        ],
+        seatDeltas: const [
+          TriggerSeatDelta(
+            seatIndex: 1,
+            playerId: 'p1',
+            scoreDelta: 4,
+            snapshot: VisualSeatSnapshot(
+              currentPoints: 22,
+              pointLimit: 25,
+              extraPoints: 6,
+              busted: false,
+            ),
+          ),
+        ],
+      );
+
+      final raw = GameState(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        aiDifficulty: AiDifficulty.normal,
+        roundNumber: 3,
+        stepNumber: 2,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 1,
+        phase: GamePhase.resolvingStep,
+        activeRoundModifier: RoundModifierId.blindBoxTable,
+        players: const [
+          PlayerState(
+            id: 'p0',
+            name: '视角甲',
+            seatIndex: 0,
+            seatType: SeatType.human,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [],
+            blessings: [],
+          ),
+          PlayerState(
+            id: 'p1',
+            name: '对手乙',
+            seatIndex: 1,
+            seatType: SeatType.ai,
+            hp: 10,
+            gold: 5,
+            permanentDeck: [],
+            blessings: [],
+          ),
+        ],
+        lastDispatchEvents: [oppGuiYiEvent, oppCeFengEvent],
+        battleLog: const [
+          '=== 第 3 轮开始（起始标识：视角甲｜异变：盲盒牌桌），自动进入首轮发牌 ===',
+          '  ↳ 对手乙：“归一”：♥6 变为 ♠6',
+          '  ↳ 对手乙：归一：♦4 变为 ♠4',
+          '  ↳ 对手乙：册封：♠6 转化为 ♠Q',
+          '  ↳ 对手乙：协同作战：♠Q 与手牌同点同色，本轮上限 +4、额外点数 +6（1/4）',
+          '  ↳ 对手乙：聚沙成塔：小牌/A 入牌，本轮上限 +1',
+        ],
+      );
+
+      final view = StateProjector.projectForViewer(raw, 'p0');
+      final evs = view.lastDispatchEvents;
+
+      // “归一” event redacted: no cardMutations, generic label, no scoreDelta/points leak
+      expect(evs[0].blessingId, BlessingId.guiYi);
+      expect(evs[0].isBlindCardReveal, isTrue);
+      expect(evs[0].cardMutations, isEmpty);
+      expect(evs[0].effects.single.label, '将抽到的暗牌变为选定花色');
+      expect(evs[0].seatDeltas.single.scoreDelta, isNull);
+      expect(evs[0].seatDeltas.single.snapshot?.currentPoints, 0);
+      expect(evs[0].seatDeltas.single.snapshot?.extraPoints, 0);
+
+      // 册封 event redacted: no cardMutations, generic label, no scoreDelta/points leak
+      expect(evs[1].blessingId, BlessingId.ceFeng);
+      expect(evs[1].isBlindCardReveal, isTrue);
+      expect(evs[1].cardMutations, isEmpty);
+      expect(evs[1].effects.single.label, '将抽到的暗牌转化为随机肖像牌');
+      expect(evs[1].seatDeltas.single.scoreDelta, isNull);
+      expect(evs[1].seatDeltas.single.snapshot?.currentPoints, 0);
+      expect(evs[1].seatDeltas.single.snapshot?.extraPoints, 0);
+
+      // BattleLog lines redact all card faces, suits, and secret counters
+      expect(view.battleLog[1], '  ↳ 对手乙：“归一”触发（暗牌改色）');
+      expect(view.battleLog[2], '  ↳ 对手乙：“归一”触发（暗牌改色）');
+      expect(view.battleLog[3], '  ↳ 对手乙：册封触发（暗牌转为肖像）');
+      expect(view.battleLog[4], '  ↳ 对手乙：协同作战触发（本轮上限 +4）');
+      expect(view.battleLog[5], '  ↳ 对手乙：聚沙成塔触发（本轮上限 +1）');
+      for (final line in view.battleLog.skip(1)) {
+        expect(line, isNot(contains('♥')));
+        expect(line, isNot(contains('♠')));
+        expect(line, isNot(contains('♦')));
+        expect(line, isNot(contains('Q')));
+        expect(line, isNot(contains('小牌/A')));
+      }
+    });
   });
 }

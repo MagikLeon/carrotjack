@@ -370,6 +370,11 @@ class AiStrategy {
         return ResolveEnlistmentAction(playerId: ai.id, chosenCardId: best.id);
 
       case PendingInteractionKind.chooseBlessingSuit:
+        // Reuse already-chosen suit from existing suit blessings before falling back to deck count.
+        final existingSuit = _preferredSuit(ai);
+        if (existingSuit != null) {
+          return ResolveBlessingSuitAction(playerId: ai.id, suit: existingSuit);
+        }
         // Pick the suit with the highest count in AI's permanent deck.
         CardSuit bestSuit = CardSuit.heart;
         int bestCount = -1;
@@ -789,6 +794,120 @@ class AiStrategy {
         }
       }
 
+      // “归一”：同花纯色流派觉醒附加终结技
+      if (def.id == BlessingId.guiYi) {
+        final suitBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.suit,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.suit || suitBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          final targetSuit = _preferredSuit(ai);
+          if (targetSuit != null && ai.permanentDeck.isNotEmpty) {
+            final matchingCount = ai.permanentDeck
+                .where((c) => c.matchesSuit(targetSuit))
+                .length;
+            if (matchingCount * 2 >= ai.permanentDeck.length) {
+              base += 2.0;
+            }
+          }
+        }
+      }
+
+      // 册封：王庭肖像流派觉醒附加终结技
+      if (def.id == BlessingId.ceFeng) {
+        final faceCount = ai.permanentDeck.where((c) => c.isFaceCard).length;
+        final royalBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.royal,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.royal || royalBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (faceCount >= 4) {
+            base += 2.0;
+          }
+        } else if (faceCount >= 5) {
+          base += 3.0;
+        }
+      }
+
+      // 协同作战：扩军流派觉醒附加终结技（依赖同牌复制，避坑裁军）
+      if (def.id == BlessingId.xieTongZuoZhan) {
+        final armyBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.army,
+            )
+            .length;
+        if (ai.hasBlessing(BlessingId.caiJun)) {
+          base -= 6.0;
+        } else if (prefArch == BlessingArchetype.army || armyBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (ai.hasBlessing(BlessingId.kuoJun) ||
+              ai.hasBlessing(BlessingId.quanYuanZhengZhao)) {
+            base += 2.0;
+          }
+        }
+      }
+
+      // 聚沙成塔：手牌与泛用小牌多抽流派觉醒附加终结技
+      if (def.id == BlessingId.juShaChengTa) {
+        final smallCount = ai.permanentDeck
+            .where((c) => c.isAce || (c.isNumberCard && c.effectiveValue <= 4))
+            .length;
+        final generalBlessings = ai.blessings
+            .where(
+              (b) =>
+                  BlessingCatalog.byId(b.id).archetype ==
+                  BlessingArchetype.general,
+            )
+            .length;
+        if (prefArch == BlessingArchetype.general || generalBlessings >= 2) {
+          base += difficulty == AiDifficulty.hard ? 7.5 : 5.5;
+          if (smallCount >= 4 ||
+              ai.hasBlessing(BlessingId.yiJiWeiSan) ||
+              ai.hasBlessing(BlessingId.huanXue)) {
+            base += 2.0;
+          }
+        } else if (smallCount >= 5) {
+          base += 3.0;
+        }
+      }
+
+      // 金本位：通用经济终结附加祝福（随持金与产金引擎加分，避免无经济支撑过早错配）
+      if (def.id == BlessingId.jinBenWei) {
+        const economyEngines = {
+          BlessingId.jinKuaiZengZhi,
+          BlessingId.yongXuZhiPiao,
+          BlessingId.buYiZhiCai,
+          BlessingId.zhongWangZhiLi,
+          BlessingId.zhuangDa,
+          BlessingId.jiLei,
+          BlessingId.huiJu,
+        };
+        final economyCount = ai.blessings
+            .where((b) => economyEngines.contains(b.id))
+            .length;
+        final remainingGoldAfterBuy = ai.gold - price;
+        if (remainingGoldAfterBuy >= 15) {
+          base += difficulty == AiDifficulty.hard ? 6.5 : 5.0;
+        } else if (remainingGoldAfterBuy >= 8) {
+          base += 3.5;
+        } else if (economyCount == 0 && remainingGoldAfterBuy < 5) {
+          base -= 5.0;
+        }
+        if (economyCount > 0) {
+          base += min(4.5, economyCount * 2.0);
+        }
+      }
+
       // 全员征召：扩军体系核心加速引擎（与扩军/新兵训练/消耗战/兵源完备强协同）
       const armyQuanYuanSynergies = {
         BlessingId.kuoJun,
@@ -823,6 +942,7 @@ class AiStrategy {
           BlessingId.moWeiZhiJin,
           BlessingId.yiJiWeiSan,
           BlessingId.jiDan,
+          BlessingId.xieTongZuoZhan,
         };
         final hasConflict = ai.blessings.any(
           (b) => caiJunConflicts.contains(b.id),

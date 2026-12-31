@@ -7022,4 +7022,1031 @@ void main() {
       });
     },
   );
+
+  group('Reverie P3 T3: 5 New Extra Blessings, Retrospect, Preview & AI', () {
+    BlessingRuntime makeP3Rt({
+      int seed = 7,
+      RoundModifierId? activeRoundModifier,
+    }) {
+      int cid = 0;
+      int iid = 0;
+      return BlessingRuntime(
+        config: const GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          enableRoundModifiers: true,
+        ),
+        rng: Random(seed),
+        nextCardId: () => 'p3c_${++cid}',
+        nextInteractionId: () => 'p3i_${++iid}',
+        activeRoundModifier: activeRoundModifier,
+      );
+    }
+
+    PlayingCard card(
+      String id,
+      CardRank rank, {
+      CardSuit suit = CardSuit.heart,
+      CardEnchantment? enchantment,
+      int? numberValueOverride,
+    }) => PlayingCard(
+      id: id,
+      suit: suit,
+      rank: rank,
+      enchantment: enchantment,
+      numberValueOverride: numberValueOverride,
+    );
+
+    PlayerState seat({
+      String id = 'p0',
+      String name = '甲',
+      SeatType seatType = SeatType.human,
+      int gold = 0,
+      int permanentLimitBonus = 0,
+      int roundLimitBonus = 0,
+      bool busted = false,
+      List<PlayingCard> permanentDeck = const [],
+      List<PlayingCard> drawPile = const [],
+      List<PlayingCard> hand = const [],
+      List<OwnedBlessing> blessings = const [],
+      bool guiYiUsedThisRound = false,
+      bool ceFengUsedThisRound = false,
+      int faceCardsDrawnThisRound = 0,
+      int xieTongTriggersThisRound = 0,
+      ShopState? shopState,
+      List<PendingInteraction> pendingInteractions = const [],
+    }) => PlayerState(
+      id: id,
+      name: name,
+      seatIndex: 0,
+      seatType: seatType,
+      hp: 10,
+      gold: gold,
+      permanentLimitBonus: permanentLimitBonus,
+      roundLimitBonus: roundLimitBonus,
+      busted: busted,
+      permanentDeck: permanentDeck,
+      drawPile: drawPile,
+      hand: hand,
+      blessings: blessings,
+      guiYiUsedThisRound: guiYiUsedThisRound,
+      ceFengUsedThisRound: ceFengUsedThisRound,
+      faceCardsDrawnThisRound: faceCardsDrawnThisRound,
+      xieTongTriggersThisRound: xieTongTriggersThisRound,
+      shopState: shopState,
+      pendingInteractions: pendingInteractions,
+    );
+
+    test('《“归一”》: multicolor/same-suit skip, first off-suit permanent mutate, spadeAssassin ±2 scoreDelta, settlement +8/cleared suit', () {
+      final rt = makeP3Rt();
+      final multi = card(
+        'm1',
+        CardRank.three,
+        suit: CardSuit.club,
+        enchantment: CardEnchantment.multicolor,
+      );
+      final sameSpade = card('s1', CardRank.four, suit: CardSuit.spade);
+      final offHeart1 = card('h1', CardRank.five, suit: CardSuit.heart);
+      final offDiamond2 = card('d1', CardRank.two, suit: CardSuit.diamond);
+
+      var p = seat(
+        permanentDeck: [multi, sameSpade, offHeart1, offDiamond2],
+        drawPile: [multi, sameSpade, offHeart1, offDiamond2],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+        ],
+      );
+
+      // 1. Multicolor & same-suit cards do NOT trigger or consume guiYiUsedThisRound
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: multi,
+        rt: rt,
+      ).first;
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: sameSpade,
+        rt: rt,
+      ).first;
+      expect(p.guiYiUsedThisRound, isFalse);
+      expect(
+        rt.drainEvents().where((e) => e.blessingId == BlessingId.guiYi),
+        isEmpty,
+      );
+
+      // 2. First off-suit draw under 《黑桃刺客》 mutates ♥5 -> ♠5 across hand/permanentDeck/drawPile with scoreDelta == +2
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: offHeart1,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.spadeAssassin,
+      ).first;
+      final events = rt.drainEvents();
+      expect(p.guiYiUsedThisRound, isTrue);
+      expect(p.hand.last.suit, CardSuit.spade);
+      expect(
+        p.permanentDeck.singleWhere((c) => c.id == 'h1').suit,
+        CardSuit.spade,
+      );
+      expect(p.drawPile.singleWhere((c) => c.id == 'h1').suit, CardSuit.spade);
+      final guiYiEv = events.singleWhere(
+        (e) => e.blessingId == BlessingId.guiYi,
+      );
+      expect(guiYiEv.cardMutations.length, 1);
+      expect(guiYiEv.cardMutations.single.before.suit, CardSuit.heart);
+      expect(guiYiEv.cardMutations.single.after.suit, CardSuit.spade);
+      expect(guiYiEv.seatDeltas.single.scoreDelta, 2);
+
+      // 3. Second off-suit draw in the same round does NOT trigger
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: offDiamond2,
+        rt: rt,
+      ).first;
+      expect(p.hand.last.suit, CardSuit.diamond);
+      expect(
+        rt.drainEvents().where((e) => e.blessingId == BlessingId.guiYi),
+        isEmpty,
+      );
+
+      // 4. Reverse 《黑桃刺客》: ♠5 -> ♥5 emits scoreDelta == -2
+      final pReverse = seat(
+        permanentDeck: [card('sp5', CardRank.five, suit: CardSuit.spade)],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.heart),
+        ],
+      );
+      BlessingEffects.onCardEnteredHand(
+        players: [pReverse],
+        playerIndex: 0,
+        drawnCard: pReverse.permanentDeck.first,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.spadeAssassin,
+      );
+      final revEv = rt.drainEvents().singleWhere(
+        (e) => e.blessingId == BlessingId.guiYi,
+      );
+      expect(revEv.seatDeltas.single.scoreDelta, -2);
+      expect(revEv.seatDeltas.single.snapshot?.currentPoints, 5);
+
+      // 5. Settlement: cleared other suits × 8 (multicolor does not block clearing)
+      // Deck has [m1 (club multicolor), s1 (spade), h1 (now spade), d1 (diamond)] -> heart & club cleared => +16
+      final settled2 = BlessingEffects.onSettlePlayer(
+        p.copyWith(permanentLimitBonus: 20),
+        rt,
+      );
+      expect(settled2.extraPoints, 16);
+
+      // All 3 other suits cleared (spade + multicolor only) => +24
+      final pAllCleared = seat(
+        permanentDeck: [
+          card('a', CardRank.five, suit: CardSuit.spade),
+          card(
+            'b',
+            CardRank.six,
+            suit: CardSuit.diamond,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ],
+        hand: [card('a', CardRank.five, suit: CardSuit.spade)],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+        ],
+      );
+      expect(BlessingEffects.onSettlePlayer(pAllCleared, rt).extraPoints, 24);
+
+      // Empty permanentDeck or busted => +0
+      expect(
+        BlessingEffects.onSettlePlayer(
+          pAllCleared.copyWith(permanentDeck: const []),
+          rt,
+        ).extraPoints,
+        0,
+      );
+      expect(
+        BlessingEffects.onSettlePlayer(
+          pAllCleared.copyWith(busted: true),
+          rt,
+        ).extraPoints,
+        0,
+      );
+    });
+
+    test('《册封》: first non-face becomes J/Q/K clearing override & keeping suit/enchantment, counts faceCardsDrawnThisRound (incl. 裁军), capped at +24', () {
+      final rt = makeP3Rt(seed: 13);
+      final faceFirst = card('f0', CardRank.queen, suit: CardSuit.spade);
+      final shiftedTwo = card(
+        'n1',
+        CardRank.two,
+        suit: CardSuit.diamond,
+        enchantment: CardEnchantment.multicolor,
+        numberValueOverride: 1,
+      );
+      final secondNonFace = card('n2', CardRank.six, suit: CardSuit.club);
+
+      var p = seat(
+        permanentLimitBonus: 20,
+        permanentDeck: [faceFirst, shiftedTwo, secondNonFace],
+        drawPile: [faceFirst, shiftedTwo, secondNonFace],
+        blessings: const [OwnedBlessing(id: BlessingId.ceFeng)],
+      );
+
+      // Drawing a face card first increments faceCardsDrawnThisRound without consuming ceFeng
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: faceFirst,
+        rt: rt,
+      ).first;
+      expect(p.ceFengUsedThisRound, isFalse);
+      expect(p.faceCardsDrawnThisRound, 1);
+      rt.drainEvents();
+
+      // First non-face card (overridden 2->1 with multicolor) mutates to J/Q/K,
+      // clears numberValueOverride, preserves suit & enchantment, scoreDelta == +9 (1->10),
+      // and increments faceCardsDrawnThisRound to 2!
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: shiftedTwo,
+        rt: rt,
+      ).first;
+      final cfEv = rt.drainEvents().singleWhere(
+        (e) => e.blessingId == BlessingId.ceFeng,
+      );
+      expect(p.ceFengUsedThisRound, isTrue);
+      expect(p.faceCardsDrawnThisRound, 2);
+      final mutated = p.hand.last;
+      expect(mutated.isFaceCard, isTrue);
+      expect(mutated.suit, CardSuit.diamond);
+      expect(mutated.enchantment, CardEnchantment.multicolor);
+      expect(mutated.numberValueOverride, isNull);
+      expect(mutated.effectiveValue, 10);
+      expect(
+        p.permanentDeck.singleWhere((c) => c.id == 'n1').rank,
+        mutated.rank,
+      );
+      expect(
+        p.permanentDeck.singleWhere((c) => c.id == 'n1').numberValueOverride,
+        isNull,
+      );
+      expect(cfEv.cardMutations.single.before.effectiveValue, 1);
+      expect(cfEv.cardMutations.single.after.rank, mutated.rank);
+      expect(cfEv.seatDeltas.single.scoreDelta, 9);
+
+      // Pure face settlement: 2 face cards drawn -> +4
+      expect(BlessingEffects.onSettlePlayer(p, rt).extraPoints, 4);
+
+      // Second non-face in same round does NOT transform -> mixed hand settles +0
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: secondNonFace,
+        rt: rt,
+      ).first;
+      expect(p.hand.last.rank, CardRank.six);
+      expect(p.faceCardsDrawnThisRound, 2);
+      expect(BlessingEffects.onSettlePlayer(p, rt).extraPoints, 0);
+
+      // With 裁军 dropping older face cards: faceCardsDrawnThisRound tracks all kept draws & caps at +24
+      final pCapped = seat(
+        permanentLimitBonus: 20,
+        hand: [
+          card('j1', CardRank.jack),
+          card('q1', CardRank.queen),
+          card('k1', CardRank.king),
+        ],
+        faceCardsDrawnThisRound: 15,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.ceFeng),
+          OwnedBlessing(id: BlessingId.caiJun),
+        ],
+      );
+      expect(BlessingEffects.onSettlePlayer(pCapped, rt).extraPoints, 24);
+      expect(
+        BlessingEffects.onSettlePlayer(
+          pCapped.copyWith(busted: true),
+          rt,
+        ).extraPoints,
+        0,
+      );
+    });
+
+    test('Chain order 《“归一”》→《册封》→《换血》→《列王》/《“壮大”》/《黑桃刺客》 & Retrospect reveal/discard/keep', () {
+      final rt = makeP3Rt(seed: 21);
+      final rawCard = card('c6', CardRank.six, suit: CardSuit.heart);
+      final p = seat(
+        permanentLimitBonus: 10,
+        permanentDeck: [rawCard],
+        drawPile: [rawCard],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+          OwnedBlessing(id: BlessingId.ceFeng),
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.lieWang),
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.spade),
+        ],
+      );
+
+      final after = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: rawCard,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.spadeAssassin,
+      ).first;
+      final evs = rt.drainEvents();
+
+      // Exact event order: cardDraw -> “归一” -> 册封 -> 列王 -> “壮大” (换血 MUST NOT fire!)
+      expect(evs.map((e) => e.sourceName).toList(), [
+        '抽牌 ♥6',
+        '“归一”',
+        '册封',
+        '列王',
+        '“壮大”',
+      ]);
+      expect(evs.any((e) => e.blessingId == BlessingId.huanXue), isFalse);
+      // ♥6 (6) -> ♠6 (8, +2) -> ♠J/Q/K (12, +4)
+      expect(evs[0].seatDeltas.single.scoreDelta, 6);
+      expect(evs[1].seatDeltas.single.scoreDelta, 2);
+      expect(evs[1].cardMutations.single.after.suit, CardSuit.spade);
+      expect(evs[2].seatDeltas.single.scoreDelta, 4);
+      expect(evs[2].cardMutations.single.after.isFaceCard, isTrue);
+      expect(after.hand.single.suit, CardSuit.spade);
+      expect(after.hand.single.isFaceCard, isTrue);
+      expect(after.faceCardsDrawnThisRound, 1);
+      expect(after.roundLimitBonus, 4); // 列王 +3, 壮大 +1
+
+      // Retrospect reveal (cardInHand: false) -> scoreDelta == 0, manual cardMutations, permanent deck keeps mutations even on discard!
+      final retroCard = card(
+        'r6',
+        CardRank.six,
+        suit: CardSuit.heart,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final pRetro = seat(
+        permanentDeck: [retroCard],
+        drawPile: [retroCard],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+          OwnedBlessing(id: BlessingId.ceFeng),
+          OwnedBlessing(id: BlessingId.huanXue),
+        ],
+      );
+      final revealed = BlessingEffects.onCardRevealed(
+        players: [pRetro],
+        playerIndex: 0,
+        drawnCard: retroCard,
+        rt: rt,
+        activeRoundModifier: RoundModifierId.spadeAssassin,
+      );
+      final revealEvs = rt.drainEvents();
+      expect(revealed.intercepted, isTrue);
+      expect(revealed.card.suit, CardSuit.spade);
+      expect(revealed.card.isFaceCard, isTrue);
+      expect(revealed.card.enchantment, CardEnchantment.retrospect);
+      expect(revealed.players.first.faceCardsDrawnThisRound, 0);
+
+      final rGuiYi = revealEvs.singleWhere(
+        (e) => e.blessingId == BlessingId.guiYi,
+      );
+      final rCeFeng = revealEvs.singleWhere(
+        (e) => e.blessingId == BlessingId.ceFeng,
+      );
+      expect(rGuiYi.seatDeltas.single.scoreDelta, 0);
+      expect(rGuiYi.cardMutations.single.before.suit, CardSuit.heart);
+      expect(rGuiYi.cardMutations.single.after.suit, CardSuit.spade);
+      expect(rCeFeng.seatDeltas.single.scoreDelta, 0);
+      expect(rCeFeng.cardMutations.single.before.rank, CardRank.six);
+      expect(rCeFeng.cardMutations.single.after.isFaceCard, isTrue);
+
+      // Discard: faceCardsDrawnThisRound stays 0, permanentDeck STILL retains mutated ♠Face [retrospect]
+      final afterDiscard = BlessingEffects.completeRetrospectDiscard(
+        players: revealed.players,
+        playerIndex: 0,
+        discardedCard: revealed.card,
+        rt: rt,
+      ).first;
+      rt.drainEvents();
+      expect(afterDiscard.faceCardsDrawnThisRound, 0);
+      expect(afterDiscard.permanentDeck.single.suit, CardSuit.spade);
+      expect(afterDiscard.permanentDeck.single.isFaceCard, isTrue);
+      expect(
+        afterDiscard.permanentDeck.single.enchantment,
+        CardEnchantment.retrospect,
+      );
+
+      // Keep: faceCardsDrawnThisRound increments to 1
+      final afterKeep = BlessingEffects.completeRetrospectKeep(
+        players: revealed.players,
+        playerIndex: 0,
+        drawnCard: revealed.card,
+        rt: rt,
+      ).first;
+      rt.drainEvents();
+      expect(afterKeep.faceCardsDrawnThisRound, 1);
+    });
+
+    test('《协同作战》: exact match & multicolor shareSuit, 4-trigger cap, 裁军 eviction exclusion, retrospect discard skip & keep bust rescue', () {
+      final rt = makeP3Rt();
+      var p = seat(
+        permanentLimitBonus: 30,
+        hand: [card('h0', CardRank.five, suit: CardSuit.heart)],
+        blessings: const [OwnedBlessing(id: BlessingId.xieTongZuoZhan)],
+      );
+
+      // Different suit does NOT trigger
+      p = BlessingEffects.onCardEnteredHand(
+        players: [p],
+        playerIndex: 0,
+        drawnCard: card('c_diff', CardRank.five, suit: CardSuit.spade),
+        rt: rt,
+      ).first;
+      expect(p.xieTongTriggersThisRound, 0);
+
+      // 4 matching draws (including a multicolor 5) trigger 4 times -> +16 limit, +24 extra; 5th does NOT trigger
+      for (int i = 1; i <= 5; i++) {
+        p = BlessingEffects.onCardEnteredHand(
+          players: [p],
+          playerIndex: 0,
+          drawnCard: card(
+            'm_$i',
+            CardRank.five,
+            suit: i == 2 ? CardSuit.club : CardSuit.heart,
+            enchantment: i == 2 ? CardEnchantment.multicolor : null,
+          ),
+          rt: rt,
+        ).first;
+      }
+      rt.drainEvents();
+      expect(p.xieTongTriggersThisRound, 4);
+      expect(p.roundLimitBonus, 16);
+      expect(p.roundExtraPoints, 24);
+
+      // With 裁军: matching card is hand[0] which gets dropped on entry -> MUST NOT trigger
+      final pCaiJun = seat(
+        hand: [
+          card('c0', CardRank.seven, suit: CardSuit.heart),
+          card('c1', CardRank.two, suit: CardSuit.spade),
+          card('c2', CardRank.three, suit: CardSuit.club),
+        ],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.caiJun),
+          OwnedBlessing(id: BlessingId.xieTongZuoZhan),
+        ],
+      );
+      final afterCaiJun = BlessingEffects.onCardEnteredHand(
+        players: [pCaiJun],
+        playerIndex: 0,
+        drawnCard: card('c3', CardRank.seven, suit: CardSuit.heart),
+        rt: rt,
+      ).first;
+      rt.drainEvents();
+      expect(afterCaiJun.xieTongTriggersThisRound, 0);
+
+      // Retrospect: reveal & discard MUST NOT trigger; keep triggers BEFORE bust check and rescues 24/25!
+      final retroMatch = card(
+        'rm',
+        CardRank.eight,
+        suit: CardSuit.heart,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final pNearBust = seat(
+        hand: [
+          card('a1', CardRank.eight, suit: CardSuit.heart),
+          card('a2', CardRank.eight, suit: CardSuit.spade),
+        ], // 16 / 21; keeping ♥8 -> 24, rescued by 协同作战 (+4 limit -> 25)!
+        blessings: const [OwnedBlessing(id: BlessingId.xieTongZuoZhan)],
+      );
+      final rev = BlessingEffects.onCardRevealed(
+        players: [pNearBust],
+        playerIndex: 0,
+        drawnCard: retroMatch,
+        rt: rt,
+      );
+      expect(rev.players.first.xieTongTriggersThisRound, 0);
+      expect(rev.players.first.roundLimitBonus, 0);
+
+      final disc = BlessingEffects.completeRetrospectDiscard(
+        players: rev.players,
+        playerIndex: 0,
+        discardedCard: rev.card,
+        rt: rt,
+      ).first;
+      expect(disc.xieTongTriggersThisRound, 0);
+      expect(disc.roundLimitBonus, 0);
+
+      final kept = BlessingEffects.completeRetrospectKeep(
+        players: rev.players,
+        playerIndex: 0,
+        drawnCard: rev.card,
+        rt: rt,
+      ).first;
+      rt.drainEvents();
+      expect(kept.xieTongTriggersThisRound, 1);
+      expect(kept.roundLimitBonus, 4);
+      expect(kept.roundExtraPoints, 6);
+      expect(kept.busted, isFalse);
+    });
+
+    test('《聚沙成塔》: previousHand>=5 guard (no 5th-card misfire), 换血 5->4 trigger, retrospect rescue, settlement 8/11/14 tiers', () {
+      final rt = makeP3Rt();
+      List<PlayingCard> nTwos(int count, [String prefix = 't']) => [
+        for (int i = 0; i < count; i++)
+          card('${prefix}_$i', CardRank.two, suit: CardSuit.values[i % 4]),
+      ];
+
+      // 4 cards in hand -> drawing 5th card (A) MUST NOT trigger
+      final p4 = seat(
+        hand: nTwos(4),
+        blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+      );
+      final after5th = BlessingEffects.onCardEnteredHand(
+        players: [p4],
+        playerIndex: 0,
+        drawnCard: card('a5', CardRank.ace),
+        rt: rt,
+      ).first;
+      expect(after5th.roundLimitBonus, 0);
+
+      // 5 cards in hand -> drawing A (+1), 4 (+1), 5 with 换血 shifted to 4 (+1), J (+0)
+      var p5 = seat(
+        permanentLimitBonus: 20,
+        hand: nTwos(5),
+        blessings: const [
+          OwnedBlessing(id: BlessingId.juShaChengTa),
+          OwnedBlessing(id: BlessingId.huanXue),
+        ],
+      );
+      p5 = BlessingEffects.onCardEnteredHand(
+        players: [p5],
+        playerIndex: 0,
+        drawnCard: card('d_ace', CardRank.ace),
+        rt: rt,
+      ).first;
+      expect(p5.roundLimitBonus, 1);
+
+      p5 = BlessingEffects.onCardEnteredHand(
+        players: [p5],
+        playerIndex: 0,
+        drawnCard: card('d_five', CardRank.five),
+        rt: rt,
+      ).first; // 换血 shifts 5 -> 4, then 聚沙成塔 triggers!
+      expect(p5.roundLimitBonus, 2);
+
+      p5 = BlessingEffects.onCardEnteredHand(
+        players: [p5],
+        playerIndex: 0,
+        drawnCard: card('d_jack', CardRank.jack),
+        rt: rt,
+      ).first; // Face card does NOT trigger
+      expect(p5.roundLimitBonus, 2);
+      rt.drainEvents();
+
+      // Retrospect: reveal & discard do NOT trigger; keep triggers before bust check & rescues 22/22!
+      final retro4 = card(
+        'r4',
+        CardRank.four,
+        enchantment: CardEnchantment.retrospect,
+      );
+      final pRetro = seat(
+        hand: [
+          card('x1', CardRank.four),
+          card('x2', CardRank.four),
+          card('x3', CardRank.four),
+          card('x4', CardRank.three),
+          card('x5', CardRank.three),
+        ], // 5 cards, 18 / 21; keeping 4 -> 22, rescued by 聚沙成塔 (+1 -> 22)!
+        blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+      );
+      final rev = BlessingEffects.onCardRevealed(
+        players: [pRetro],
+        playerIndex: 0,
+        drawnCard: retro4,
+        rt: rt,
+      );
+      expect(rev.players.first.roundLimitBonus, 0);
+      final disc = BlessingEffects.completeRetrospectDiscard(
+        players: rev.players,
+        playerIndex: 0,
+        discardedCard: rev.card,
+        rt: rt,
+      ).first;
+      expect(disc.roundLimitBonus, 0);
+      final kept = BlessingEffects.completeRetrospectKeep(
+        players: rev.players,
+        playerIndex: 0,
+        drawnCard: rev.card,
+        rt: rt,
+      ).first;
+      rt.drainEvents();
+      expect(kept.roundLimitBonus, 1);
+      expect(kept.busted, isFalse);
+
+      // Settlement tiers: 7 -> 0, 8 -> +10, 11 -> +22, 14 -> +36, busted -> 0
+      for (final entry in {
+        7: 0,
+        8: 10,
+        10: 10,
+        11: 22,
+        13: 22,
+        14: 36,
+        15: 36,
+      }.entries) {
+        final pSettle = seat(
+          permanentLimitBonus: 40,
+          hand: nTwos(entry.key, 's_${entry.key}'),
+          blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+        );
+        expect(
+          BlessingEffects.onSettlePlayer(pSettle, rt).extraPoints,
+          entry.value,
+          reason: 'hand size ${entry.key}',
+        );
+      }
+      expect(
+        BlessingEffects.onSettlePlayer(
+          seat(
+            hand: nTwos(14, 'bust'),
+            busted: true,
+            blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+          ),
+          rt,
+        ).extraPoints,
+        0,
+      );
+    });
+
+    test('《金本位》: freezes initialGold before same-settlement gold (踩线狂欢/高压牌桌/7的解放/金块增殖), caps at +25, skips busted', () {
+      final rt = makeP3Rt();
+      final hand21 = [
+        card('s1', CardRank.seven, suit: CardSuit.spade),
+        card('s2', CardRank.seven, suit: CardSuit.heart),
+        card('s3', CardRank.seven, suit: CardSuit.club),
+      ];
+
+      // Start settlement with 10 gold; 踩线狂欢 (+4 gold, +10 extra), 7的解放 (+3 gold), 金块增殖 (+3 gold) all fire
+      // -> 金本位 MUST still award exactly +10 (frozen initialGold), NOT +17 or +20!
+      final p = seat(
+        gold: 10,
+        hand: hand21,
+        blessings: const [
+          OwnedBlessing(id: BlessingId.jinBenWei),
+          OwnedBlessing(id: BlessingId.qiDeJieFang),
+          OwnedBlessing(id: BlessingId.jinKuaiZengZhi),
+        ],
+      );
+      final res = BlessingEffects.onSettlePlayer(
+        p,
+        rt,
+        activeRoundModifier: RoundModifierId.onTheLine,
+      );
+      final evs = rt.drainEvents();
+      final jbwEv = evs.singleWhere(
+        (e) => e.blessingId == BlessingId.jinBenWei,
+      );
+      expect(jbwEv.seatDeltas.single.extraDelta, 10);
+      expect(res.extraPoints, 20); // 踩线狂欢 +10 + 金本位 +10
+      expect(res.player.gold, 20); // 10 + 4 + 3 + 3
+
+      // High pressure table (+4 gold) also does not pollute 金本位
+      final resHp = BlessingEffects.onSettlePlayer(
+        seat(
+          gold: 6,
+          hand: [
+            card('hp1', CardRank.ten),
+            card('hp2', CardRank.nine),
+          ], // 19 >= 21 - 3
+          blessings: const [OwnedBlessing(id: BlessingId.jinBenWei)],
+        ),
+        rt,
+        activeRoundModifier: RoundModifierId.highPressureTable,
+      );
+      expect(resHp.extraPoints, 6);
+      expect(resHp.player.gold, 10);
+
+      // Cap at +25 when initialGold > 25; 0 gold -> +0; busted -> +0
+      expect(
+        BlessingEffects.onSettlePlayer(
+          seat(
+            gold: 40,
+            hand: [card('c1', CardRank.ten)],
+            blessings: const [OwnedBlessing(id: BlessingId.jinBenWei)],
+          ),
+          rt,
+        ).extraPoints,
+        25,
+      );
+      expect(
+        BlessingEffects.onSettlePlayer(
+          seat(
+            gold: 0,
+            hand: [card('c1', CardRank.ten)],
+            blessings: const [OwnedBlessing(id: BlessingId.jinBenWei)],
+          ),
+          rt,
+        ).extraPoints,
+        0,
+      );
+      expect(
+        BlessingEffects.onSettlePlayer(
+          seat(
+            gold: 25,
+            hand: [card('c1', CardRank.ten)],
+            busted: true,
+            blessings: const [OwnedBlessing(id: BlessingId.jinBenWei)],
+          ),
+          rt,
+        ).extraPoints,
+        0,
+      );
+    });
+
+    test('previewDrawOutcome: simulates “归一”/册封 when !cardAlreadyRevealed and 协同作战/聚沙成塔 on both normal & retrospect keep', () {
+      // 1. “归一” (spade) + 壮大 (spade) + 黑桃刺客: drawing ♥10 at 10/21 -> ♠10 (+2 pts => 22) and 壮大 (+1 limit => 22) -> safe!
+      final pGuiYi = seat(
+        hand: [card('h1', CardRank.ten, suit: CardSuit.heart)],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.guiYi, chosenSuit: CardSuit.spade),
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.spade),
+        ],
+      );
+      final gyPreview = BlessingEffects.previewDrawOutcome(
+        player: pGuiYi,
+        card: card('h2', CardRank.ten, suit: CardSuit.heart),
+        defaultPointLimit: 21,
+        spadeBonusPerCard: 2,
+        cardAlreadyRevealed: false,
+      );
+      expect(gyPreview.points, 22);
+      expect(gyPreview.pointLimit, 22);
+      expect(gyPreview.outcome, BustPreviewKind.safe);
+
+      // 2. 册封 + 换血 + 列王: drawing ♥5 with [♥Q] in hand -> 册封 turns ♥5 into ♥J (10pt), 换血 skipped, 列王 +3 limit -> 20/24 safe!
+      final pCeFeng = seat(
+        hand: [card('q1', CardRank.queen, suit: CardSuit.heart)],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.ceFeng),
+          OwnedBlessing(id: BlessingId.huanXue),
+          OwnedBlessing(id: BlessingId.lieWang),
+        ],
+      );
+      final cfPreview = BlessingEffects.previewDrawOutcome(
+        player: pCeFeng,
+        card: card('n5', CardRank.five, suit: CardSuit.heart),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: false,
+      );
+      expect(cfPreview.points, 20);
+      expect(cfPreview.pointLimit, 24);
+      expect(cfPreview.outcome, BustPreviewKind.safe);
+
+      // 3. 协同作战 on cardAlreadyRevealed: true (retrospect keep) adds +4 limit and rescues 24/25
+      final pXieTong = seat(
+        hand: [
+          card('x1', CardRank.eight, suit: CardSuit.heart),
+          card('x2', CardRank.eight, suit: CardSuit.spade),
+        ],
+        blessings: const [OwnedBlessing(id: BlessingId.xieTongZuoZhan)],
+      );
+      final xtPreview = BlessingEffects.previewDrawOutcome(
+        player: pXieTong,
+        card: card(
+          'xr',
+          CardRank.eight,
+          suit: CardSuit.heart,
+          enchantment: CardEnchantment.retrospect,
+        ),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: true,
+      );
+      expect(xtPreview.points, 24);
+      expect(xtPreview.pointLimit, 25);
+      expect(xtPreview.outcome, BustPreviewKind.safe);
+
+      // 4. 聚沙成塔 preview: previousHand.length == 4 -> no +1; == 5 (even with cardAlreadyRevealed: true) -> +1 rescues 22/22
+      final pJuSha4 = seat(
+        hand: [
+          card('j1', CardRank.five),
+          card('j2', CardRank.five),
+          card('j3', CardRank.five),
+          card('j4', CardRank.three),
+        ], // 18 / 21, 4 cards
+        blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+      );
+      final js4 = BlessingEffects.previewDrawOutcome(
+        player: pJuSha4,
+        card: card('j5', CardRank.four),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: true,
+      );
+      expect(js4.pointLimit, 21);
+      expect(js4.outcome, BustPreviewKind.busted);
+
+      final pJuSha5 = seat(
+        hand: [
+          card('j1', CardRank.four),
+          card('j2', CardRank.four),
+          card('j3', CardRank.four),
+          card('j4', CardRank.three),
+          card('j5', CardRank.three),
+        ], // 18 / 21, 5 cards
+        blessings: const [OwnedBlessing(id: BlessingId.juShaChengTa)],
+      );
+      final js5 = BlessingEffects.previewDrawOutcome(
+        player: pJuSha5,
+        card: card(
+          'j6',
+          CardRank.four,
+          enchantment: CardEnchantment.retrospect,
+        ),
+        defaultPointLimit: 21,
+        cardAlreadyRevealed: true,
+      );
+      expect(js5.points, 22);
+      expect(js5.pointLimit, 22);
+      expect(js5.outcome, BustPreviewKind.safe);
+    });
+
+    test('AiStrategy: chooseBlessingSuit reuses _preferredSuit(ai) and shop valuation scores all 5 new extra blessings', () {
+      GameState makeAiState(PlayerState ai, GamePhase phase) => GameState(
+        config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+        aiDifficulty: AiDifficulty.hard,
+        roundNumber: 3,
+        stepNumber: 1,
+        startingPlayerIndex: 0,
+        activePointerSeatIndex: 0,
+        phase: phase,
+        players: [ai],
+      );
+
+      // 1. chooseBlessingSuit reuses existing chosenSuit (diamond) even though deck has mostly spades
+      final aiReuseSuit = seat(
+        id: 'ai_1',
+        seatType: SeatType.ai,
+        permanentDeck: [
+          card('s1', CardRank.five, suit: CardSuit.spade),
+          card('s2', CardRank.six, suit: CardSuit.spade),
+          card('s3', CardRank.seven, suit: CardSuit.spade),
+          card('d1', CardRank.five, suit: CardSuit.diamond),
+        ],
+        blessings: const [
+          OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.diamond),
+          OwnedBlessing(id: BlessingId.guiYi),
+        ],
+        pendingInteractions: const [
+          PendingInteraction(
+            id: 'suit_1',
+            kind: PendingInteractionKind.chooseBlessingSuit,
+            title: '选择花色',
+            subtitle: '',
+            blessingId: BlessingId.guiYi,
+          ),
+        ],
+      );
+      final suitAct = AiStrategy.resolvePendingInteraction(
+        state: makeAiState(aiReuseSuit, GamePhase.shop),
+        ai: aiReuseSuit,
+        rng: Random(1),
+      ) as ResolveBlessingSuitAction;
+      expect(suitAct.suit, CardSuit.diamond);
+
+      // Without existing suit blessing, falls back to deck majority suit (spade)
+      final aiDeckSuit = aiReuseSuit.copyWith(
+        blessings: const [OwnedBlessing(id: BlessingId.guiYi)],
+      );
+      final fallbackAct = AiStrategy.resolvePendingInteraction(
+        state: makeAiState(aiDeckSuit, GamePhase.shop),
+        ai: aiDeckSuit,
+        rng: Random(1),
+      ) as ResolveBlessingSuitAction;
+      expect(fallbackAct.suit, CardSuit.spade);
+
+      // 2. Shop AI buys each of the 5 new extra blessings in matching builds over a generic card pack
+      ShopState extraShop(BlessingId id) => ShopState(
+        slots: [
+          ShopSlot(
+            slotIndex: 0,
+            kind: ShopItemKind.blessing,
+            basePrice: 10,
+            purchased: false,
+            blessingId: id,
+            isExtraBlessing: true,
+          ),
+          const ShopSlot(
+            slotIndex: 1,
+            kind: ShopItemKind.cardPack,
+            basePrice: 1,
+            purchased: false,
+            cardPackType: CardPackType.small,
+          ),
+        ],
+        blessingDiscountActive: true,
+        refreshesDone: 0,
+        ready: false,
+      );
+
+      final cases = <(BlessingId, List<OwnedBlessing>, int)>[
+        (
+          BlessingId.guiYi,
+          const [
+            OwnedBlessing(id: BlessingId.zhuangDa, chosenSuit: CardSuit.heart),
+            OwnedBlessing(id: BlessingId.fenZhi, chosenSuit: CardSuit.heart),
+          ],
+          12,
+        ),
+        (
+          BlessingId.ceFeng,
+          const [
+            OwnedBlessing(id: BlessingId.lieWang),
+            OwnedBlessing(id: BlessingId.chuanCheng),
+          ],
+          12,
+        ),
+        (
+          BlessingId.xieTongZuoZhan,
+          const [
+            OwnedBlessing(id: BlessingId.kuoJun),
+            OwnedBlessing(id: BlessingId.bingYuanWanBei),
+          ],
+          12,
+        ),
+        (
+          BlessingId.juShaChengTa,
+          const [
+            OwnedBlessing(id: BlessingId.yiJiWeiSan),
+            OwnedBlessing(id: BlessingId.huanXue),
+          ],
+          12,
+        ),
+        (
+          BlessingId.jinBenWei,
+          const [
+            OwnedBlessing(id: BlessingId.jinKuaiZengZhi),
+            OwnedBlessing(id: BlessingId.yongXuZhiPiao),
+          ],
+          22,
+        ),
+      ];
+
+      for (final (id, blessings, gold) in cases) {
+        final aiShop = seat(
+          id: 'ai_shop',
+          seatType: SeatType.ai,
+          gold: gold,
+          blessings: blessings,
+          shopState: extraShop(id),
+        );
+        final act = AiStrategy.decideShopAction(
+          state: makeAiState(aiShop, GamePhase.shop),
+          ai: aiShop,
+          rng: Random(5),
+        );
+        expect(
+          act,
+          isA<ShopBuySlotAction>().having((a) => a.slotIndex, 'slotIndex', 0),
+          reason: 'AI should prioritize buying $id in its synergy build',
+        );
+      }
+
+      // Broke AI with no economy engines avoids overpaying 10g for 金本位 when a cheaper 1g pack is available
+      final brokeAi = seat(
+        id: 'ai_broke',
+        seatType: SeatType.ai,
+        gold: 10,
+        blessings: const [OwnedBlessing(id: BlessingId.duoCheng)],
+        shopState: const ShopState(
+          slots: [
+            ShopSlot(
+              slotIndex: 0,
+              kind: ShopItemKind.blessing,
+              basePrice: 10,
+              purchased: false,
+              blessingId: BlessingId.jinBenWei,
+              isExtraBlessing: true,
+            ),
+            ShopSlot(
+              slotIndex: 1,
+              kind: ShopItemKind.cardPack,
+              basePrice: 1,
+              purchased: false,
+              cardPackType: CardPackType.enchanted,
+            ),
+          ],
+          blessingDiscountActive: false,
+          refreshesDone: 0,
+          ready: false,
+        ),
+      );
+      final brokeAct = AiStrategy.decideShopAction(
+        state: makeAiState(brokeAi, GamePhase.shop),
+        ai: brokeAi,
+        rng: Random(5),
+      ) as ShopBuySlotAction;
+      expect(brokeAct.slotIndex, 1);
+    });
+  });
 }

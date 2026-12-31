@@ -1435,6 +1435,12 @@ class BlessingEffects {
         rt,
         rawEnchantment: drawnCard.enchantment,
       );
+      p = _applyOnCardKeptBlessings(
+        player: p,
+        card: drawnCard,
+        previousHand: previousHand,
+        rt: rt,
+      );
       p = _applySevenTransgressionIfEligible(
         player: p,
         drawnCard: drawnCard,
@@ -1556,12 +1562,18 @@ class BlessingEffects {
       final resolvedCard = blessingRes.card;
       p = afterBlessings[playerIndex];
 
-      // Sub-stage 3.2: Round modifier draw hooks (黄金潮汐 / 附术狂欢)
+      // Sub-stage 3.2: Round modifier draw hooks (黄金潮汐 / 附术狂欢) & shared kept-card blessings
       p = _applyGoldTideIfEligible(p, rt, isActiveDraw: isActiveDraw);
       p = _applyEnchantmentCarnivalKeepIfEligible(
         p,
         rt,
         rawEnchantment: rawEnchantment,
+      );
+      p = _applyOnCardKeptBlessings(
+        player: p,
+        card: resolvedCard,
+        previousHand: previousHand,
+        rt: rt,
       );
 
       // Sub-stage 3.5: 「7的僭越」 draw-time transgression (post-换血, pre-bust)
@@ -1799,6 +1811,147 @@ class BlessingEffects {
     final all = [...players];
     var p = all[playerIndex];
     var card = drawnCard;
+
+    // 1. “归一”：每轮首次抽到非选定花色的牌 -> 永久变为该花色（多彩牌与同色牌不消耗次数）
+    final guiYi = p.getBlessing(BlessingId.guiYi);
+    if (guiYi?.chosenSuit != null &&
+        !p.guiYiUsedThisRound &&
+        !card.matchesSuit(guiYi!.chosenSuit!)) {
+      final chosenSuit = guiYi.chosenSuit!;
+      final beforeCard = card;
+      final handBefore = p.hand;
+      final spadeBonus = _spadeBonus(rt);
+      final limit = p.pointLimit(rt.config.defaultPointLimit);
+      final beforeScore = cardInHand
+          ? ScoreCalculator.evaluate(
+              hand: p.hand,
+              pointLimit: limit,
+              pointAdjustment: p.roundPointAdjustment,
+              sevenTransgressionCount: p.sevenTransgressionCount,
+              spadeBonusPerCard: spadeBonus,
+            ).currentPoints
+          : 0;
+      card = card.copyWith(suit: chosenSuit);
+      p = _mutateCardById(
+        p,
+        card.id,
+        (c) => c.copyWith(suit: chosenSuit),
+        mutateHand: cardInHand,
+      );
+      p = p.copyWith(guiYiUsedThisRound: true);
+      final afterScore = cardInHand
+          ? ScoreCalculator.evaluate(
+              hand: p.hand,
+              pointLimit: limit,
+              pointAdjustment: p.roundPointAdjustment,
+              sevenTransgressionCount: p.sevenTransgressionCount,
+              spadeBonusPerCard: spadeBonus,
+            ).currentPoints
+          : 0;
+      final scoreDelta = cardInHand ? (afterScore - beforeScore) : 0;
+      p = _appendLog(
+        p,
+        '“归一”：${beforeCard.suit.symbol}${beforeCard.displayLabel} 变为 ${card.suit.symbol}${card.displayLabel}',
+      );
+      final mutations = cardInHand
+          ? _diffHandMutations(handBefore, p.hand)
+          : [CardMutationRecord(before: beforeCard, after: card)];
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '“归一”',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.guiYi,
+        cardMutations: mutations,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label:
+                '${beforeCard.suit.symbol}${beforeCard.displayLabel} 变为 ${card.suit.symbol}${card.displayLabel}',
+          ),
+          if (scoreDelta != 0)
+            TriggerEffectItem(
+              icon: scoreDelta > 0
+                  ? TriggerEffectIcon.scoreUp
+                  : TriggerEffectIcon.scoreDown,
+              label: scoreDelta > 0 ? '当前点数 +$scoreDelta' : '当前点数 $scoreDelta',
+            ),
+        ],
+        scoreDelta: scoreDelta,
+        overrideBusted: false,
+      );
+    }
+
+    // 2. 册封：每轮首次抽到非肖像牌 -> 永久变为随机 J/Q/K（保留原花色与原附术，不额外贴附术）
+    if (p.hasBlessing(BlessingId.ceFeng) &&
+        !p.ceFengUsedThisRound &&
+        !card.isFaceCard) {
+      final beforeCard = card;
+      final handBefore = p.hand;
+      final spadeBonus = _spadeBonus(rt);
+      final limit = p.pointLimit(rt.config.defaultPointLimit);
+      final beforeScore = cardInHand
+          ? ScoreCalculator.evaluate(
+              hand: p.hand,
+              pointLimit: limit,
+              pointAdjustment: p.roundPointAdjustment,
+              sevenTransgressionCount: p.sevenTransgressionCount,
+              spadeBonusPerCard: spadeBonus,
+            ).currentPoints
+          : 0;
+      final newFace = rt.randomFaceRank();
+      card = card.copyWith(rank: newFace, clearNumberValueOverride: true);
+      p = _mutateCardById(
+        p,
+        card.id,
+        (c) => c.copyWith(rank: newFace, clearNumberValueOverride: true),
+        mutateHand: cardInHand,
+      );
+      p = p.copyWith(ceFengUsedThisRound: true);
+      final afterScore = cardInHand
+          ? ScoreCalculator.evaluate(
+              hand: p.hand,
+              pointLimit: limit,
+              pointAdjustment: p.roundPointAdjustment,
+              sevenTransgressionCount: p.sevenTransgressionCount,
+              spadeBonusPerCard: spadeBonus,
+            ).currentPoints
+          : 0;
+      final scoreDelta = cardInHand ? (afterScore - beforeScore) : 0;
+      p = _appendLog(
+        p,
+        '册封：${beforeCard.suit.symbol}${beforeCard.displayLabel} 转化为 ${card.suit.symbol}${card.displayLabel}',
+      );
+      final mutations = cardInHand
+          ? _diffHandMutations(handBefore, p.hand)
+          : [CardMutationRecord(before: beforeCard, after: card)];
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '册封',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.ceFeng,
+        cardMutations: mutations,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.card,
+            label:
+                '${beforeCard.suit.symbol}${beforeCard.displayLabel} 转化为 ${card.suit.symbol}${card.displayLabel}',
+          ),
+          if (scoreDelta != 0)
+            TriggerEffectItem(
+              icon: scoreDelta > 0
+                  ? TriggerEffectIcon.scoreUp
+                  : TriggerEffectIcon.scoreDown,
+              label: scoreDelta > 0 ? '当前点数 +$scoreDelta' : '当前点数 $scoreDelta',
+            ),
+        ],
+        scoreDelta: scoreDelta,
+        overrideBusted: false,
+      );
+    }
 
     // 3. 换血：数字牌 <5 得 1 金；≥5 使该牌点数 -1
     if (p.hasBlessing(BlessingId.huanXue) && card.isNumberCard) {
@@ -2360,6 +2513,96 @@ class BlessingEffects {
     return (players: all, card: card);
   }
 
+  /// Shared kept-card hook invoked ONLY when a drawn card is seated and kept in
+  /// hand ([onCardEnteredHand] Sub-stage 3.2 and [completeRetrospectKeep]), never
+  /// on unseated reveal or retrospect discard.
+  ///
+  /// Receives the post-mutation [card] (post 「“归一”」 / 「册封」 / 「换血」):
+  /// - Increments [PlayerState.faceCardsDrawnThisRound] when [card.isFaceCard].
+  /// - Evaluates 「协同作战」 against remaining cards currently in [player.hand].
+  /// - Evaluates 「聚沙成塔」 against pre-draw [previousHand.length >= 5].
+  static PlayerState _applyOnCardKeptBlessings({
+    required PlayerState player,
+    required PlayingCard card,
+    required List<PlayingCard> previousHand,
+    required BlessingRuntime rt,
+  }) {
+    var p = player;
+
+    // 本轮肖像抽牌数统计（涵盖《册封》当场转化与《裁军》顶弃，严格排除回溯丢弃）
+    if (card.isFaceCard) {
+      p = p.copyWith(faceCardsDrawnThisRound: p.faceCardsDrawnThisRound + 1);
+    }
+
+    // 协同作战：抽牌并保留时，若与当前留在手牌中的其余已有牌点数和花色均相同，
+    // 本轮点数上限 +4，本轮额外点数 +6（每轮限 4 次）
+    if (p.hasBlessing(BlessingId.xieTongZuoZhan) &&
+        p.xieTongTriggersThisRound < 4 &&
+        p.hand.any(
+          (c) =>
+              c.id != card.id &&
+              c.rank == card.rank &&
+              ScoreCalculator.shareSuit(c, card),
+        )) {
+      p = p.copyWith(
+        roundLimitBonus: p.roundLimitBonus + 4,
+        roundExtraPoints: p.roundExtraPoints + 6,
+        xieTongTriggersThisRound: p.xieTongTriggersThisRound + 1,
+      );
+      p = _appendLog(
+        p,
+        '协同作战：${card.suit.symbol}${card.displayLabel} 与手牌同点同色，本轮上限 +4、额外点数 +6（${p.xieTongTriggersThisRound}/4）',
+      );
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '协同作战',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.xieTongZuoZhan,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '本轮点数上限 +4',
+          ),
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '本轮额外点数 +6',
+          ),
+        ],
+        limitDelta: 4,
+        extraDelta: 6,
+        overrideBusted: false,
+      );
+    }
+
+    // 聚沙成塔：入牌前手牌 ≥ 5 张时，抽到 A 或点数 ≤ 4 的牌使本轮点数上限 +1
+    if (p.hasBlessing(BlessingId.juShaChengTa) &&
+        previousHand.length >= 5 &&
+        (card.isAce || (card.isNumberCard && card.effectiveValue <= 4))) {
+      p = p.copyWith(roundLimitBonus: p.roundLimitBonus + 1);
+      p = _appendLog(p, '聚沙成塔：小牌/A 入牌，本轮上限 +1');
+      _emitPlayerEvent(
+        rt: rt,
+        player: p,
+        timing: TriggerTiming.drawEffect,
+        sourceName: '聚沙成塔',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.juShaChengTa,
+        effects: const [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.limitUp,
+            label: '本轮点数上限 +1',
+          ),
+        ],
+        limitDelta: 1,
+        overrideBusted: false,
+      );
+    }
+
+    return p;
+  }
+
   /// Shared eligibility predicate for 「7的僭越」 draw-time transgression.
   /// Unaffected by point-limit changes (e.g. 「忌惮」).
   static bool canTriggerSevenTransgression({
@@ -2815,13 +3058,15 @@ class BlessingEffects {
   }
 
   /// Pure, side-effect-free simulation of drawing [card] into [player]'s hand:
-  /// applies deterministic draw-time limit/point modifiers (`裁军`, `王国`, `换血`,
-  /// `忌惮`, `双生子`, `歌利亚`, `虚张声势`, `夺城`, `列王`, `壮大`, `绯色之形`,
-  /// `黑色幽默`, `万花叠影`), then simulates `7的僭越` and evaluates [previewBustOutcome].
+  /// applies deterministic draw-time limit/point modifiers (`裁军`, `王国`, `火种`,
+  /// `“归一”`, `册封`, `换血`, `忌惮`, `双生子`, `歌利亚`, `虚张声势`, `夺城`,
+  /// `列王`, `壮大`, `绯色之形`, `黑色幽默`, `万花叠影`), followed by kept-card
+  /// limit modifiers (`协同作战`, `聚沙成塔`), then simulates `7的僭越` and
+  /// evaluates [previewBustOutcome].
   ///
   /// Set [cardAlreadyRevealed] to `true` when previewing a 「附术·回溯」 keep
-  /// decision whose on-draw blessings (including 「换血」) already ran during
-  /// [onCardRevealed], so those modifiers are not applied twice.
+  /// decision whose on-draw blessings (including 「“归一”」 / 「册封」 / 「换血」)
+  /// already ran during [onCardRevealed], so those modifiers are not applied twice.
   static DrawPreviewResult previewDrawOutcome({
     required PlayerState player,
     required PlayingCard card,
@@ -2852,6 +3097,24 @@ class BlessingEffects {
       if (simCard.isEmber) {
         extraLimitDelta -= EmberRules.limitPenaltyForTier(
           simCard.resolvedEmberTier,
+        );
+      }
+
+      // “归一”：每轮首次抽到非选定花色牌 -> 变为选定花色（早于册封、换血与下游同花判定）
+      final guiYi = player.getBlessing(BlessingId.guiYi);
+      if (guiYi?.chosenSuit != null &&
+          !player.guiYiUsedThisRound &&
+          !simCard.matchesSuit(guiYi!.chosenSuit!)) {
+        simCard = simCard.copyWith(suit: guiYi.chosenSuit!);
+      }
+
+      // 册封：每轮首次抽到非肖像牌 -> 变为 10 点肖像牌（以 J 确定性等价，早于换血/歌利亚/列王）
+      if (player.hasBlessing(BlessingId.ceFeng) &&
+          !player.ceFengUsedThisRound &&
+          !simCard.isFaceCard) {
+        simCard = simCard.copyWith(
+          rank: CardRank.jack,
+          clearNumberValueOverride: true,
         );
       }
 
@@ -2931,6 +3194,26 @@ class BlessingEffects {
       }
     }
 
+    // 协同作战（落座保留触发）：与保留后其余手牌存在同点同色（每轮限 4 次）-> 本轮上限 +4
+    if (player.hasBlessing(BlessingId.xieTongZuoZhan) &&
+        player.xieTongTriggersThisRound < 4 &&
+        simHand.any(
+          (c) =>
+              c.id != simCard.id &&
+              c.rank == simCard.rank &&
+              ScoreCalculator.shareSuit(c, simCard),
+        )) {
+      extraLimitDelta += 4;
+    }
+
+    // 聚沙成塔（落座保留触发）：入牌前手牌 ≥ 5 张且 A 或点数 ≤ 4 -> 本轮上限 +1
+    if (player.hasBlessing(BlessingId.juShaChengTa) &&
+        previousHand.length >= 5 &&
+        (simCard.isAce ||
+            (simCard.isNumberCard && simCard.effectiveValue <= 4))) {
+      extraLimitDelta += 1;
+    }
+
     // 7的僭越（位于换血之后、爆牌判定之前）
     final sevenTransgressionTriggered = canTriggerSevenTransgression(
       player: player,
@@ -3000,6 +3283,7 @@ class BlessingEffects {
       rt.activeRoundModifier = activeRoundModifier;
     }
     try {
+      final initialGold = p.gold;
       final initialHand = List<PlayingCard>.unmodifiable(p.hand);
       final limit = p.pointLimit(rt.config.defaultPointLimit);
       final score = ScoreCalculator.evaluate(
@@ -3027,6 +3311,7 @@ class BlessingEffects {
         settledHand: handRes.settledHand,
         limit: limit,
         basePoints: handRes.basePoints,
+        initialGold: initialGold,
         rt: rt,
       );
 
@@ -3166,6 +3451,7 @@ class BlessingEffects {
     required List<PlayingCard> settledHand,
     required int limit,
     required int basePoints,
+    required int initialGold,
     required BlessingRuntime rt,
   }) {
     var cur = player;
@@ -3662,6 +3948,136 @@ class BlessingEffects {
           overrideScore: resolvedBase,
         );
       }
+    }
+
+    // 1.11 “归一”：未爆牌结算时，牌库每清空 1 种其他花色（多彩牌不碍清空），本轮额外点数 +8（最多 +24）
+    final guiYi = cur.getBlessing(BlessingId.guiYi);
+    if (!cur.busted &&
+        guiYi?.chosenSuit != null &&
+        cur.permanentDeck.isNotEmpty) {
+      final chosen = guiYi!.chosenSuit!;
+      final clearedOtherSuits = CardSuit.values
+          .where(
+            (s) =>
+                s != chosen &&
+                cur.permanentDeck.every((c) => c.isMulticolor || c.suit != s),
+          )
+          .length;
+      if (clearedOtherSuits > 0) {
+        final bonus = clearedOtherSuits * 8;
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        cur = _appendLog(
+          cur,
+          '“归一”：牌库已清空 $clearedOtherSuits 种其他花色，本轮额外点数 +$bonus',
+        );
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '“归一”',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.guiYi,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '牌库已清空 $clearedOtherSuits 种其他花色，本轮额外点数 +$bonus',
+            ),
+          ],
+          extraDelta: bonus,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.12 册封：未爆牌结算时，若手牌非空且全为肖像牌，本轮每抽到 1 张肖像牌额外 +2（最多 +24）
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.ceFeng) &&
+        initialHand.isNotEmpty &&
+        initialHand.every((c) => c.isFaceCard) &&
+        cur.faceCardsDrawnThisRound > 0) {
+      final bonus = min(24, cur.faceCardsDrawnThisRound * 2);
+      cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+      cur = _appendLog(
+        cur,
+        '册封：纯肖像手牌，本轮抽到 ${cur.faceCardsDrawnThisRound} 张肖像牌，本轮额外点数 +$bonus',
+      );
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '册封',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.ceFeng,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label:
+                '纯肖像手牌（本轮抽到 ${cur.faceCardsDrawnThisRound} 张肖像），本轮额外点数 +$bonus',
+          ),
+        ],
+        extraDelta: bonus,
+        overrideScore: resolvedBase,
+      );
+    }
+
+    // 1.13 聚沙成塔：未爆牌结算时，按冻结手牌数取最高单档（14/+36、11/+22、8/+10）
+    if (!cur.busted && cur.hasBlessing(BlessingId.juShaChengTa)) {
+      final handCount = initialHand.length;
+      final int bonus;
+      if (handCount >= 14) {
+        bonus = 36;
+      } else if (handCount >= 11) {
+        bonus = 22;
+      } else if (handCount >= 8) {
+        bonus = 10;
+      } else {
+        bonus = 0;
+      }
+      if (bonus > 0) {
+        cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+        cur = _appendLog(cur, '聚沙成塔：手牌 $handCount 张，本轮额外点数 +$bonus');
+        _emitPlayerEvent(
+          rt: rt,
+          player: cur,
+          timing: TriggerTiming.settlement,
+          sourceName: '聚沙成塔',
+          sourceSubtitle: '附加祝福效果触发',
+          blessingId: BlessingId.juShaChengTa,
+          effects: [
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.extraUp,
+              label: '手牌达到 $handCount 张，本轮额外点数 +$bonus',
+            ),
+          ],
+          extraDelta: bonus,
+          overrideScore: resolvedBase,
+        );
+      }
+    }
+
+    // 1.14 金本位：未爆牌结算时，按进入结算时冻结的金块数，每 1 金块额外 +1（最多 +25）
+    if (!cur.busted &&
+        cur.hasBlessing(BlessingId.jinBenWei) &&
+        initialGold > 0) {
+      final bonus = min(25, initialGold);
+      cur = cur.copyWith(roundExtraPoints: cur.roundExtraPoints + bonus);
+      cur = _appendLog(cur, '金本位：持有 $initialGold 金块，本轮额外点数 +$bonus');
+      _emitPlayerEvent(
+        rt: rt,
+        player: cur,
+        timing: TriggerTiming.settlement,
+        sourceName: '金本位',
+        sourceSubtitle: '附加祝福效果触发',
+        blessingId: BlessingId.jinBenWei,
+        effects: [
+          TriggerEffectItem(
+            icon: TriggerEffectIcon.extraUp,
+            label: '持有 $initialGold 巫术金块，本轮额外点数 +$bonus',
+          ),
+        ],
+        extraDelta: bonus,
+        overrideScore: resolvedBase,
+      );
     }
 
     return (player: cur, basePoints: resolvedBase);
