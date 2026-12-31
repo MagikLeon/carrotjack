@@ -5837,7 +5837,10 @@ void main() {
               const ValueKey('codex_ench_card_ember'),
             );
             expect(emberCardFinder, findsOneWidget);
-            expect(find.text('抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转。'), findsOneWidget);
+            expect(
+              find.text('抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转；在牌堆顶伪装为普通卡背。'),
+              findsOneWidget,
+            );
             expect(
               find.byKey(const Key('codex_ember_tier_toggle')),
               findsOneWidget,

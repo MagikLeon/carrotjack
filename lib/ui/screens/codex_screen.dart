@@ -1274,7 +1274,7 @@ class _CodexScreenState extends ConsumerState<CodexScreen> {
             _buildEnchantmentCardHeader(CardEnchantment.ember),
             SizedBox(height: isCompactHeight ? 5 : 6),
             const Text(
-              '抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转。',
+              '抽到这张牌时，该牌失去附术·火种，按当前阶数生效并流转；在牌堆顶伪装为普通卡背。',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
