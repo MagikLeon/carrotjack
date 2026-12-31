@@ -86,6 +86,11 @@ enum BlessingId {
   qiDeJianYue, // 7的僭越（狂想扩展·流派觉醒附加）
   juXiangYueJie, // 巨像越界（狂想扩展·流派觉醒附加）
   wanHuaDieYing, // 万花叠影（狂想扩展·流派觉醒附加）
+  guiYi, // “归一”（狂想扩展·流派觉醒附加）
+  ceFeng, // 册封（狂想扩展·流派觉醒附加）
+  xieTongZuoZhan, // 协同作战（狂想扩展·流派觉醒附加）
+  juShaChengTa, // 聚沙成塔（狂想扩展·流派觉醒附加）
+  jinBenWei, // 金本位（狂想扩展·通用附加）
 }
 
 class BlessingDef {

@@ -148,6 +148,9 @@ void main() {
           cardPoolMode: CardPoolMode.reverie,
           matchFormat: MatchFormat.points,
           enableRoundModifiers: true,
+          emberAirdropMaxGlobalEmbers: 4,
+          emberAirdropLeaderTopWindow: 2,
+          emberAirdropExtraPointsBonus: 5,
           awakeningExtraWeightMultiplier: 3.0,
         ),
         seed: 101,
@@ -282,6 +285,11 @@ void main() {
         sevenTransgressionCount: 2,
         colossusOverstepTriggeredThisRound: true,
         freeAllPacksUsedThisShop: 2,
+        roundStartEmberIds: const ['em_start_1'],
+        guiYiUsedThisRound: true,
+        ceFengUsedThisRound: true,
+        faceCardsDrawnThisRound: 5,
+        xieTongTriggersThisRound: 3,
         carrotPoints: 12,
         roundWinCount: 2,
         bustCount: 1,
@@ -294,6 +302,7 @@ void main() {
       );
       final richSettlement = RoundSettlementRecord(
         roundNumber: 7,
+        emberCoolingNotes: const ['甲：1 阶火种熄灭', '乙：2 阶火种降阶漂移至丙'],
         results: const [
           PlayerRoundResult(
             playerId: 'p1',
@@ -354,6 +363,9 @@ void main() {
       expect(restored.config.enableRoundModifiers, isTrue);
       expect(restored.config.isEmberEnabled, isTrue);
       expect(restored.config.isRoundModifiersEnabled, isTrue);
+      expect(restored.config.emberAirdropMaxGlobalEmbers, 4);
+      expect(restored.config.emberAirdropLeaderTopWindow, 2);
+      expect(restored.config.emberAirdropExtraPointsBonus, 5);
       expect(restored.config.awakeningExtraWeightMultiplier, 3.0);
       expect(restored.activeRoundModifier, RoundModifierId.nightMarket);
       expect(restored.scheduledModifierRounds, const [2, 5, 7]);
@@ -421,11 +433,20 @@ void main() {
       expect(restored.players[1].sevenTransgressionCount, 2);
       expect(restored.players[1].colossusOverstepTriggeredThisRound, isTrue);
       expect(restored.players[1].freeAllPacksUsedThisShop, 2);
+      expect(restored.players[1].roundStartEmberIds, const ['em_start_1']);
+      expect(restored.players[1].guiYiUsedThisRound, isTrue);
+      expect(restored.players[1].ceFengUsedThisRound, isTrue);
+      expect(restored.players[1].faceCardsDrawnThisRound, 5);
+      expect(restored.players[1].xieTongTriggersThisRound, 3);
       expect(restored.players[1].carrotPoints, 12);
       expect(restored.players[1].roundWinCount, 2);
       expect(restored.players[1].bustCount, 1);
       expect(restored.players[1].roundBonusCarrotPoints, 1);
       expect(restored.players[1].bestRoundPoints, 21);
+      expect(restored.lastSettlement?.emberCoolingNotes, const [
+        '甲：1 阶火种熄灭',
+        '乙：2 阶火种降阶漂移至丙',
+      ]);
       expect(restored.lastSettlement?.results.first.pointsDelta, 9);
       expect(restored.lastSettlement?.results.first.rankPointsDelta, 8);
       expect(restored.lastSettlement?.results.first.bonusPointsDelta, 1);
@@ -440,11 +461,16 @@ void main() {
       );
       expect(restored.players[0].shopState?.slots.first.locked, isTrue);
 
-      // Missing v3/v2 optional fields default cleanly (backwards-compatible)
+      // Missing v3/v2/v4-p3 optional fields default cleanly (backwards-compatible)
       final legacyPlayerJson = EngineJson.playerToJson(richPlayers[1])
         ..remove('sevenTransgressionCount')
         ..remove('colossusOverstepTriggeredThisRound')
         ..remove('freeAllPacksUsedThisShop')
+        ..remove('roundStartEmberIds')
+        ..remove('guiYiUsedThisRound')
+        ..remove('ceFengUsedThisRound')
+        ..remove('faceCardsDrawnThisRound')
+        ..remove('xieTongTriggersThisRound')
         ..remove('shopSeenBlessingCounts')
         ..remove('carrotPoints')
         ..remove('roundWinCount')
@@ -454,21 +480,64 @@ void main() {
       expect(decodedLegacy.sevenTransgressionCount, 0);
       expect(decodedLegacy.colossusOverstepTriggeredThisRound, isFalse);
       expect(decodedLegacy.freeAllPacksUsedThisShop, 0);
+      expect(decodedLegacy.roundStartEmberIds, isEmpty);
+      expect(decodedLegacy.guiYiUsedThisRound, isFalse);
+      expect(decodedLegacy.ceFengUsedThisRound, isFalse);
+      expect(decodedLegacy.faceCardsDrawnThisRound, 0);
+      expect(decodedLegacy.xieTongTriggersThisRound, 0);
       expect(decodedLegacy.shopSeenBlessingCounts, isEmpty);
       expect(decodedLegacy.carrotPoints, 0);
       expect(decodedLegacy.roundWinCount, 0);
       expect(decodedLegacy.bustCount, 0);
       expect(decodedLegacy.roundBonusCarrotPoints, 0);
 
-      // Empty shopSeenBlessingCounts is omitted from wire JSON
+      // Default/empty v4-p3 fields are omitted from wire JSON
+      final compactPlayerJson = EngineJson.playerToJson(decodedLegacy);
+      expect(compactPlayerJson.containsKey('shopSeenBlessingCounts'), isFalse);
+      expect(compactPlayerJson.containsKey('roundStartEmberIds'), isFalse);
+      expect(compactPlayerJson.containsKey('guiYiUsedThisRound'), isFalse);
+      expect(compactPlayerJson.containsKey('ceFengUsedThisRound'), isFalse);
+      expect(compactPlayerJson.containsKey('faceCardsDrawnThisRound'), isFalse);
       expect(
-        EngineJson.playerToJson(decodedLegacy)
-            .containsKey('shopSeenBlessingCounts'),
+        compactPlayerJson.containsKey('xieTongTriggersThisRound'),
         isFalse,
       );
+
+      final legacySettlementJson = EngineJson.settlementRecordToJson(
+        richSettlement,
+      )..remove('emberCoolingNotes');
+      final decodedLegacySettlement = EngineJson.settlementRecordFromJson(
+        legacySettlementJson,
+      );
+      expect(decodedLegacySettlement.emberCoolingNotes, isEmpty);
+      expect(
+        EngineJson.settlementRecordToJson(decodedLegacySettlement)
+            .containsKey('emberCoolingNotes'),
+        isFalse,
+      );
+
+      final defaultConfigJson = EngineJson.configToJson(
+        GameBalanceConfig.standard,
+      );
+      expect(
+        defaultConfigJson.containsKey('emberAirdropMaxGlobalEmbers'),
+        isFalse,
+      );
+      expect(
+        defaultConfigJson.containsKey('emberAirdropLeaderTopWindow'),
+        isFalse,
+      );
+      expect(
+        defaultConfigJson.containsKey('emberAirdropExtraPointsBonus'),
+        isFalse,
+      );
+      final decodedDefaultConfig = EngineJson.configFromJson(defaultConfigJson);
+      expect(decodedDefaultConfig.emberAirdropMaxGlobalEmbers, 3);
+      expect(decodedDefaultConfig.emberAirdropLeaderTopWindow, 3);
+      expect(decodedDefaultConfig.emberAirdropExtraPointsBonus, 4);
     });
 
-    test('_startNextRound resets sevenTransgressionCount to 0', () {
+    test('_startNextRound resets per-round counters and P3 round flags', () {
       const seats = [
         SeatSetup(id: 'p0', name: '甲', seatType: SeatType.human),
         SeatSetup(id: 'p1', name: '乙', seatType: SeatType.ai),
@@ -488,10 +557,19 @@ void main() {
       engine.dispatch(const ProceedFromSettlementAction(playerId: 'p0'));
       expect(engine.state.phase, GamePhase.shop);
 
-      // Inject sevenTransgressionCount = 2 before transitioning into Round 2
+      // Inject per-round counters & flags before transitioning into Round 2
       final injectedPlayers = [
         for (final p in engine.state.players)
-          p.id == 'p0' ? p.copyWith(sevenTransgressionCount: 2) : p,
+          p.id == 'p0'
+              ? p.copyWith(
+                  sevenTransgressionCount: 2,
+                  roundStartEmberIds: const ['em_old'],
+                  guiYiUsedThisRound: true,
+                  ceFengUsedThisRound: true,
+                  faceCardsDrawnThisRound: 6,
+                  xieTongTriggersThisRound: 4,
+                )
+              : p,
       ];
       final roundEngine = GameEngine.fromState(
         engine.state.copyWith(players: injectedPlayers),
@@ -501,7 +579,13 @@ void main() {
         roundEngine.dispatch(ShopReadyAction(playerId: p.id));
       }
       expect(roundEngine.state.roundNumber, 2);
-      expect(roundEngine.state.playerById('p0').sevenTransgressionCount, 0);
+      final p0After = roundEngine.state.playerById('p0');
+      expect(p0After.sevenTransgressionCount, 0);
+      expect(p0After.roundStartEmberIds, isEmpty);
+      expect(p0After.guiYiUsedThisRound, isFalse);
+      expect(p0After.ceFengUsedThisRound, isFalse);
+      expect(p0After.faceCardsDrawnThisRound, 0);
+      expect(p0After.xieTongTriggersThisRound, 0);
     });
   });
 
@@ -539,6 +623,11 @@ void main() {
           sevenTransgressionCount: 1,
           colossusOverstepTriggeredThisRound: true,
           freeAllPacksUsedThisShop: 1,
+          roundStartEmberIds: const ['em_self'],
+          guiYiUsedThisRound: true,
+          ceFengUsedThisRound: true,
+          faceCardsDrawnThisRound: 3,
+          xieTongTriggersThisRound: 2,
           bestRoundPoints: 21,
           carrotPoints: 10,
           roundWinCount: 2,
@@ -603,6 +692,11 @@ void main() {
           sevenTransgressionCount: 2,
           colossusOverstepTriggeredThisRound: true,
           freeAllPacksUsedThisShop: 2,
+          roundStartEmberIds: const ['em_opp'],
+          guiYiUsedThisRound: true,
+          ceFengUsedThisRound: true,
+          faceCardsDrawnThisRound: 4,
+          xieTongTriggersThisRound: 1,
           bestRoundPoints: 19,
           carrotPoints: 7,
           roundWinCount: 1,
@@ -731,15 +825,34 @@ void main() {
       expect(self.drawPileProjected, isTrue);
       expect(opp.drawPileProjected, isTrue);
 
-      // 5. shopSeenBlessingCounts is cleared for every seat (self & opponents) and omitted from wire JSON
+      // 5. shopSeenBlessingCounts & roundStartEmberIds are cleared for every seat and omitted from wire JSON;
+      //    non-blind round keeps per-round P3 counters visible
       expect(self.shopSeenBlessingCounts, isEmpty);
       expect(opp.shopSeenBlessingCounts, isEmpty);
+      expect(self.roundStartEmberIds, isEmpty);
+      expect(opp.roundStartEmberIds, isEmpty);
+      expect(self.guiYiUsedThisRound, isTrue);
+      expect(self.ceFengUsedThisRound, isTrue);
+      expect(self.faceCardsDrawnThisRound, 3);
+      expect(self.xieTongTriggersThisRound, 2);
+      expect(opp.guiYiUsedThisRound, isTrue);
+      expect(opp.ceFengUsedThisRound, isTrue);
+      expect(opp.faceCardsDrawnThisRound, 4);
+      expect(opp.xieTongTriggersThisRound, 1);
       expect(
         EngineJson.playerToJson(self).containsKey('shopSeenBlessingCounts'),
         isFalse,
       );
       expect(
         EngineJson.playerToJson(opp).containsKey('shopSeenBlessingCounts'),
+        isFalse,
+      );
+      expect(
+        EngineJson.playerToJson(self).containsKey('roundStartEmberIds'),
+        isFalse,
+      );
+      expect(
+        EngineJson.playerToJson(opp).containsKey('roundStartEmberIds'),
         isFalse,
       );
     });
@@ -1158,6 +1271,11 @@ void main() {
             gold: 3,
             permanentDeck: [selfHand],
             hand: [selfHand],
+            roundStartEmberIds: ['em_self_blind'],
+            guiYiUsedThisRound: true,
+            ceFengUsedThisRound: true,
+            faceCardsDrawnThisRound: 2,
+            xieTongTriggersThisRound: 1,
             blessings: [],
             pendingInteractions: [
               PendingInteraction(
@@ -1188,6 +1306,11 @@ void main() {
             drawPile: [oppDraw1, oppDraw2],
             roundPointAdjustment: 10,
             sevenTransgressionCount: 1,
+            roundStartEmberIds: ['em_opp_blind'],
+            guiYiUsedThisRound: true,
+            ceFengUsedThisRound: true,
+            faceCardsDrawnThisRound: 4,
+            xieTongTriggersThisRound: 3,
             busted: true,
             blessings: [],
             roundLogs: ['抽到了 ♥K'],
@@ -1223,9 +1346,14 @@ void main() {
       final self = view.playerById('p0');
       final opp = view.playerById('p1');
 
-      // Self remains completely visible
+      // Self remains completely visible (except internal roundStartEmberIds)
       expect(self.hand.single.rank, CardRank.ten);
       expect(self.hand.single.isBlindHidden, isFalse);
+      expect(self.roundStartEmberIds, isEmpty);
+      expect(self.guiYiUsedThisRound, isTrue);
+      expect(self.ceFengUsedThisRound, isTrue);
+      expect(self.faceCardsDrawnThisRound, 2);
+      expect(self.xieTongTriggersThisRound, 1);
 
       // Opponent hand & discards masked: id kept, suit/rank masked to spade two, ember stripped, gold/retrospect back preserved
       expect(opp.hand.length, 2);
@@ -1257,6 +1385,11 @@ void main() {
       expect(opp.visibleTopDrawEnchantment, CardEnchantment.kingdom);
       expect(opp.roundPointAdjustment, 0);
       expect(opp.sevenTransgressionCount, 0);
+      expect(opp.roundStartEmberIds, isEmpty);
+      expect(opp.guiYiUsedThisRound, isFalse);
+      expect(opp.ceFengUsedThisRound, isFalse);
+      expect(opp.faceCardsDrawnThisRound, 0);
+      expect(opp.xieTongTriggersThisRound, 0);
       expect(opp.roundLogs, isEmpty);
       expect(opp.busted, isTrue);
 
@@ -1318,6 +1451,11 @@ void main() {
       expect(settlingView.playerById('p1').hand[0].rank, CardRank.king);
       expect(settlingView.playerById('p1').hand[0].isBlindHidden, isFalse);
       expect(settlingView.playerById('p1').roundPointAdjustment, 10);
+      expect(settlingView.playerById('p1').roundStartEmberIds, isEmpty);
+      expect(settlingView.playerById('p1').guiYiUsedThisRound, isTrue);
+      expect(settlingView.playerById('p1').ceFengUsedThisRound, isTrue);
+      expect(settlingView.playerById('p1').faceCardsDrawnThisRound, 4);
+      expect(settlingView.playerById('p1').xieTongTriggersThisRound, 3);
     });
   });
 }

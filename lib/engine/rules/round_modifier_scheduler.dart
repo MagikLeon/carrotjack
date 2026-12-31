@@ -100,9 +100,9 @@ class RoundModifierScheduler {
       case RoundModifierId.thinDeckSprint:
         return roundNumber >= 2 && roundNumber <= 5;
       case RoundModifierId.nightMarket:
+      case RoundModifierId.goldTide:
         return !isFinalPointsRound;
       case RoundModifierId.blindBoxTable:
-      case RoundModifierId.goldTide:
       case RoundModifierId.onTheLine:
       case RoundModifierId.highPressureTable:
       case RoundModifierId.spadeAssassin:

@@ -11,8 +11,9 @@ import 'score_calculator.dart';
 ///
 /// Covers:
 /// - Tier-to-limit-penalty bidirectional mapping (`-1 / -3 / -5`)
-/// - Global (<= 2) & per-player (<= 1) deduplicated ember counting across alive seats
-/// - Round-start anti-bury shuffle placing ember cards within the top 6 of drawPile
+/// - Global (<= 2 normal, <= 3 during 《火种空投》) & per-player (<= 1) deduplicated ember counting
+/// - Round-start anti-bury shuffle placing ember cards within the top window of drawPile
+/// - Leader targeting for 《火种空投》 and Scheme A round-end cooling (2-step clear then drift)
 /// - Post-bust resolution: non-bust reward + 3-tier fallback pass (skipping top
 ///   draw card of opponents still pending in `revealDrawQueue` this step) / tier-3
 ///   defuse, and bust explosion destruction + opponent gold compensation
@@ -150,9 +151,9 @@ class EmberRules {
   /// 3-tier bust hooks (`_evaluateBustHooks`) finish.
   ///
   /// - Non-bust (`!carrier.busted`, including saves by bust-prevention blessings):
-  ///   - Tier 1: +2 gold (+2 extra under 《火种空投》), pass as Tier 2
-  ///   - Tier 2: +3 gold (+2 extra under 《火种空投》), +3 extra points, pass as Tier 3
-  ///   - Tier 3: +4 gold (+2 extra under 《火种空投》), +8 extra points, defuse & destroy
+  ///   - Tier 1: +2 gold (+2 extra under 《火种空投》), +0 extra points (+4 under 《火种空投》), pass as Tier 2
+  ///   - Tier 2: +3 gold (+2 extra under 《火种空投》), +3 extra points (+4 under 《火种空投》), pass as Tier 3
+  ///   - Tier 3: +4 gold (+2 extra under 《火种空投》), +8 extra points (+4 under 《火种空投》), defuse & destroy
   /// - Bust (`carrier.busted`):
   ///   - No reward, ember destroyed
   ///   - Tier 2: other alive opponents each gain +1 gold
@@ -185,11 +186,14 @@ class EmberRules {
       _ => 4,
     };
     final goldReward = baseGold + (emberAirdropActive ? 2 : 0);
-    final extraPointsReward = switch (tier) {
+    final baseExtraPoints = switch (tier) {
       1 => 0,
       2 => 3,
       _ => 8,
     };
+    final extraPointsReward =
+        baseExtraPoints +
+        (emberAirdropActive ? rt.config.emberAirdropExtraPointsBonus : 0);
 
     final prevGold = carrier.gold;
     carrier = BlessingEffects.addGold(
@@ -252,6 +256,9 @@ class EmberRules {
       carrierIndex: carrierIndex,
       nextTier: nextTier,
       rt: rt,
+      maxGlobalEmbersOverride: emberAirdropActive
+          ? rt.config.emberAirdropMaxGlobalEmbers
+          : rt.config.maxGlobalEmbers,
       pendingRevealDrawSeats: pendingRevealDrawSeats,
     );
 
@@ -362,9 +369,12 @@ class EmberRules {
     required int carrierIndex,
     required int nextTier,
     required BlessingRuntime rt,
+    int? maxGlobalEmbersOverride,
     Set<int> pendingRevealDrawSeats = const {},
   }) {
-    if (globalEmberCount(players) >= rt.config.maxGlobalEmbers) {
+    final effectiveMaxGlobalEmbers =
+        maxGlobalEmbersOverride ?? rt.config.maxGlobalEmbers;
+    if (globalEmberCount(players) >= effectiveMaxGlobalEmbers) {
       return (players: players, targetIndex: null, cardId: null);
     }
 
@@ -516,6 +526,218 @@ class EmberRules {
             : c,
     ];
     return target.copyWith(permanentDeck: nextDeck, drawPile: nextDrawPile);
+  }
+
+  /// Clears [CardEnchantment.ember] and its tier from [cardId] in
+  /// [player]'s `permanentDeck` and `drawPile` (never mutating `hand`).
+  static PlayerState clearEmberFromCard(PlayerState player, String cardId) {
+    final nextDeck = [
+      for (final c in player.permanentDeck)
+        c.id == cardId && c.isEmber
+            ? c.copyWith(clearEnchantment: true, clearEmberTier: true)
+            : c,
+    ];
+    final nextDrawPile = [
+      for (final c in player.drawPile)
+        c.id == cardId && c.isEmber
+            ? c.copyWith(clearEnchantment: true, clearEmberTier: true)
+            : c,
+    ];
+    return player.copyWith(permanentDeck: nextDeck, drawPile: nextDrawPile);
+  }
+
+  /// Selects the current leader's index in [players] among alive seats:
+  /// - [MatchFormat.points]: highest `carrotPoints` (matching
+  ///   `PointsStandingsCalculator.rankLiveStandings`), random tie-break.
+  /// - [MatchFormat.survival]: highest `hp`, random tie-break.
+  /// Returns `null` when no seat is alive.
+  static int? pickLeaderSeatIndex({
+    required List<PlayerState> players,
+    required GameBalanceConfig config,
+    required Random rng,
+  }) {
+    int? bestMetric;
+    final leaders = <int>[];
+    for (int i = 0; i < players.length; i++) {
+      final p = players[i];
+      if (!p.isAlive) continue;
+      final metric = config.isPointsFormat ? p.carrotPoints : p.hp;
+      if (bestMetric == null || metric > bestMetric) {
+        bestMetric = metric;
+        leaders
+          ..clear()
+          ..add(i);
+      } else if (metric == bestMetric) {
+        leaders.add(i);
+      }
+    }
+    if (leaders.isEmpty) return null;
+    return leaders[rng.nextInt(leaders.length)];
+  }
+
+  /// Scheme A round-end ember cooling (executed at `_finalizeRoundSettlement`
+  /// only when `winnerId == null && config.isEmberEnabled`).
+  ///
+  /// Strictly runs in two steps:
+  /// 1. Traverse seats clockwise from [startingPlayerIndex] to collect all
+  ///    untouched round-start embers (`playerEmberIds ∩ roundStartEmberIds`)
+  ///    on alive seats, immediately clearing them via [clearEmberFromCard]
+  ///    (updating both `permanentDeck` and `drawPile`) and wiping
+  ///    `roundStartEmberIds` across all seats.
+  /// 2. Process the collected cooling entries in clockwise order:
+  ///    - Tier 1: extinguishes safely in place.
+  ///    - Tier 2~3: if `globalEmberCount(players) < config.maxGlobalEmbers`
+  ///      and an eligible alive non-owner opponent exists (no ember & at least
+  ///      one unenchanted card), cools by `-1` tier and drifts via
+  ///      [pickPassTargetCardId] + [applyEmberToCard]; otherwise extinguishes.
+  static ({
+    List<PlayerState> players,
+    List<String> coolingNotes,
+    List<String> battleLogs,
+  })
+  resolveRoundEndCooling({
+    required List<PlayerState> players,
+    required int startingPlayerIndex,
+    required GameBalanceConfig config,
+    required Random rng,
+  }) {
+    if (players.isEmpty) {
+      return (players: const [], coolingNotes: const [], battleLogs: const []);
+    }
+
+    final nextPlayers = [...players];
+    final startIdx =
+        ((startingPlayerIndex % nextPlayers.length) + nextPlayers.length) %
+        nextPlayers.length;
+    final coolingEntries =
+        <({int ownerIndex, String ownerId, String ownerName, int tier})>[];
+
+    // Step 1: Collect all untouched round-start embers, clear them from owners,
+    // and reset roundStartEmberIds across every seat before any drift runs.
+    for (int offset = 0; offset < nextPlayers.length; offset++) {
+      final idx = (startIdx + offset) % nextPlayers.length;
+      var p = nextPlayers[idx];
+      if (!p.isAlive) {
+        if (p.roundStartEmberIds.isNotEmpty) {
+          nextPlayers[idx] = p.copyWith(roundStartEmberIds: const []);
+        }
+        continue;
+      }
+
+      if (p.roundStartEmberIds.isNotEmpty) {
+        final heldIds = playerEmberIds(p);
+        final seen = <String>{};
+        for (final cardId in p.roundStartEmberIds) {
+          if (!seen.add(cardId) || !heldIds.contains(cardId)) continue;
+          final tier = _emberTierForCard(p, cardId);
+          p = clearEmberFromCard(p, cardId);
+          coolingEntries.add((
+            ownerIndex: idx,
+            ownerId: p.id,
+            ownerName: p.name,
+            tier: tier,
+          ));
+        }
+        p = p.copyWith(roundStartEmberIds: const []);
+        nextPlayers[idx] = p;
+      }
+    }
+
+    if (coolingEntries.isEmpty) {
+      return (
+        players: nextPlayers,
+        coolingNotes: const [],
+        battleLogs: const [],
+      );
+    }
+
+    // Step 2: Extinguish Tier 1 or cool & drift Tier 2~3 in clockwise order,
+    // enforcing the normal global cap (`config.maxGlobalEmbers`) before drift.
+    final coolingNotes = <String>[];
+    final battleLogs = <String>[];
+
+    for (final entry in coolingEntries) {
+      if (entry.tier <= 1) {
+        coolingNotes.add('${entry.ownerName} 1阶火种熄灭');
+        battleLogs.add('[余烬冷却] ${entry.ownerName} 未抽出的 1 阶火种安全熄灭');
+        continue;
+      }
+
+      final cooledTier = entry.tier - 1;
+      if (globalEmberCount(nextPlayers) >= config.maxGlobalEmbers) {
+        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        battleLogs.add(
+          '[余烬冷却] 全桌火种已达常态上限（${config.maxGlobalEmbers} 颗），${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+        );
+        continue;
+      }
+
+      final eligibleIndices = <int>[];
+      for (int i = 0; i < nextPlayers.length; i++) {
+        final other = nextPlayers[i];
+        if (other.id == entry.ownerId || !other.isAlive) continue;
+        if (playerEmberCount(other) >= config.maxPlayerEmbers) continue;
+        if (!other.permanentDeck.any((c) => c.enchantment == null)) continue;
+        eligibleIndices.add(i);
+      }
+
+      if (eligibleIndices.isEmpty) {
+        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        battleLogs.add(
+          '[余烬冷却] 无合适目标，${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+        );
+        continue;
+      }
+
+      final targetIdx = eligibleIndices[rng.nextInt(eligibleIndices.length)];
+      final target = nextPlayers[targetIdx];
+      final chosenCardId = pickPassTargetCardId(
+        target,
+        rng,
+        skipTopDrawCard: false,
+      );
+      if (chosenCardId == null) {
+        coolingNotes.add('${entry.ownerName} ${entry.tier}阶火种熄灭');
+        battleLogs.add(
+          '[余烬冷却] 无合适目标，${entry.ownerName} 未抽出的 ${entry.tier} 阶火种安全熄灭',
+        );
+        continue;
+      }
+
+      nextPlayers[targetIdx] = applyEmberToCard(
+        target,
+        chosenCardId,
+        cooledTier,
+      );
+      coolingNotes.add(
+        '${entry.ownerName} ${entry.tier}阶→${target.name} $cooledTier阶',
+      );
+      battleLogs.add(
+        '[余烬冷却] ${entry.ownerName} 未抽出的 ${entry.tier} 阶火种降为 $cooledTier 阶漂移至 ${target.name}',
+      );
+    }
+
+    return (
+      players: nextPlayers,
+      coolingNotes: coolingNotes,
+      battleLogs: battleLogs,
+    );
+  }
+
+  static int _emberTierForCard(PlayerState player, String cardId) {
+    for (final c in player.permanentDeck) {
+      if (c.id == cardId && c.isEmber) return c.resolvedEmberTier;
+    }
+    for (final c in player.drawPile) {
+      if (c.id == cardId && c.isEmber) return c.resolvedEmberTier;
+    }
+    for (final c in player.hand) {
+      if (c.id == cardId && c.isEmber) return c.resolvedEmberTier;
+    }
+    for (final c in player.discardedThisRound) {
+      if (c.id == cardId && c.isEmber) return c.resolvedEmberTier;
+    }
+    return 1;
   }
 
   static void _emitEmberOutcomeEvent({

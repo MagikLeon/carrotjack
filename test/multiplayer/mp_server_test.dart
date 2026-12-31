@@ -12,6 +12,7 @@ import 'package:carrotjack/engine/models/player_model.dart';
 import 'package:carrotjack/engine/models/round_modifier_model.dart';
 import 'package:carrotjack/engine/models/shop_model.dart';
 import 'package:carrotjack/engine/models/trigger_event.dart';
+import 'package:carrotjack/engine/rules/ember_rules.dart';
 import 'package:carrotjack/multiplayer/models/room_models.dart';
 import 'package:carrotjack/multiplayer/protocol/mp_messages.dart';
 import 'package:carrotjack/multiplayer/protocol/protocol_version.dart';
@@ -1420,6 +1421,144 @@ void main() {
           expectedSelf,
         );
       }
+    });
+
+    test('Reverie round-end ember cooling syncs emberCoolingNotes to clients, scrubs roundStartEmberIds, caps embers at <= 2, and does not stall settlement-to-shop countdown', () async {
+      // Seed 4 deterministically schedules 《火种空投》 on Round 2 with 4 standing
+      // humans, triggering Scheme A round-end cooling (drift + normal-cap extinguish)
+      // and verifying the server settlement soft-countdown advances cleanly to shop.
+      final server = WsRoomServer(
+        timing: RoomTimingConfig.fastTest,
+        seedGenerator: () => 4,
+      );
+      final port = await server.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(server.stop);
+
+      final clients = <_TestWsClient>[
+        await _TestWsClient.connect(port, deviceToken: 'cool_0', nickname: 'A'),
+        await _TestWsClient.connect(port, deviceToken: 'cool_1', nickname: 'B'),
+        await _TestWsClient.connect(port, deviceToken: 'cool_2', nickname: 'C'),
+        await _TestWsClient.connect(port, deviceToken: 'cool_3', nickname: 'D'),
+      ];
+      addTearDown(() async {
+        for (final c in clients) {
+          await c.close();
+        }
+      });
+
+      final host = clients[0];
+      host.send(
+        const CreateRoomClientMessage(
+          config: RoomConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
+            timerPreset: TurnTimerPreset.standard,
+          ),
+        ),
+      );
+      final code =
+          (await host.waitFor<RoomSnapshotServerMessage>()).room.roomCode;
+      for (int i = 1; i < clients.length; i++) {
+        clients[i].send(JoinRoomClientMessage(roomCode: code));
+        await clients[i].waitUntil(
+          () => clients[i].latestRoom?.roomCode == code,
+        );
+        clients[i].send(const SetReadyClientMessage(ready: true));
+      }
+      await host.waitUntil(
+        () =>
+            host.latestRoom?.humanCount == 4 &&
+            (host.latestRoom?.allNonHostHumansReady ?? false),
+      );
+      host.send(const StartMatchClientMessage());
+
+      final sentMarkers = <String>{};
+      bool sawCoolingNotes = false;
+      bool sawShopAfterCooling = false;
+      int? coolingRound;
+      final stopwatch = Stopwatch()..start();
+
+      while (!sawShopAfterCooling) {
+        if (stopwatch.elapsed > const Duration(seconds: 10)) {
+          fail(
+            'Reverie cooling regression match timed out at round '
+            '${host.latestMatch?.state.roundNumber} phase ${host.latestMatch?.state.phase}',
+          );
+        }
+
+        final hostMatch = host.latestMatch;
+        if (hostMatch != null) {
+          final s = hostMatch.state;
+          // Client projection must ALWAYS scrub internal roundStartEmberIds
+          expect(s.players.every((p) => p.roundStartEmberIds.isEmpty), isTrue);
+
+          if (s.phase == GamePhase.roundSettlement &&
+              (s.lastSettlement?.emberCoolingNotes.isNotEmpty ?? false)) {
+            sawCoolingNotes = true;
+            coolingRound = s.roundNumber;
+            expect(s.activeRoundModifier, RoundModifierId.emberAirdrop);
+            expect(
+              EmberRules.globalEmberCount(s.players),
+              lessThanOrEqualTo(s.config.maxGlobalEmbers),
+            );
+          }
+
+          if (s.phase == GamePhase.shop &&
+              coolingRound != null &&
+              s.roundNumber == coolingRound) {
+            sawShopAfterCooling = true;
+            expect(
+              EmberRules.globalEmberCount(s.players),
+              lessThanOrEqualTo(s.config.maxGlobalEmbers),
+            );
+            break;
+          }
+        }
+
+        for (final c in clients) {
+          final m = c.latestMatch;
+          if (m == null) continue;
+          final s = m.state;
+          final me = s.playerById(c.playerId!);
+
+          if (s.phase == GamePhase.stepDecision &&
+              me.isAlive &&
+              !me.stood &&
+              !me.busted &&
+              me.stepDecision == StepDecision.none) {
+            final key = '${c.playerId}:dec:${s.roundNumber}:${s.stepNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(StandAction(playerId: c.playerId!));
+            }
+          } else if (s.phase == GamePhase.roundSettlement &&
+              !s.settlementReadyPlayerIds.contains(c.playerId!)) {
+            // On the cooling round, let the server's soft settlement countdown
+            // auto-advance to shop so we prove cooling never stalls the timer!
+            if (coolingRound != s.roundNumber &&
+                (s.lastSettlement?.emberCoolingNotes.isEmpty ?? true)) {
+              final key = '${c.playerId}:settle:${s.roundNumber}';
+              if (sentMarkers.add(key)) {
+                c.sendAction(
+                  ProceedFromSettlementAction(playerId: c.playerId!),
+                );
+              }
+            }
+          } else if (s.phase == GamePhase.shop &&
+              !(me.shopState?.ready ?? true)) {
+            final key = '${c.playerId}:shop:${s.roundNumber}';
+            if (sentMarkers.add(key)) {
+              c.sendAction(ShopReadyAction(playerId: c.playerId!));
+            }
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      expect(sawCoolingNotes, isTrue);
+      expect(sawShopAfterCooling, isTrue);
     });
   });
 }

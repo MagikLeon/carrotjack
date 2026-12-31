@@ -1,7 +1,7 @@
 import '../config/game_balance_config.dart';
 import '../models/blessing_model.dart';
 
-/// Complete catalog of 巫术祝福 (55 official + 5 reverie expanded = 60 total).
+/// Complete catalog of 巫术祝福 (55 official + 10 reverie expanded = 65 total).
 class BlessingCatalog {
   BlessingCatalog._();
 
@@ -410,7 +410,11 @@ class BlessingCatalog {
       archetype: BlessingArchetype.extra,
       description: '附加祝福，不占用槽位。你的手牌上限始终为 3 张，当你抽取第 4 张牌时，会丢弃第 1 张牌。',
       isSlotlessExtra: true,
-      mutuallyExclusiveWith: {BlessingId.qiDeJianYue, BlessingId.wanHuaDieYing},
+      mutuallyExclusiveWith: {
+        BlessingId.qiDeJianYue,
+        BlessingId.wanHuaDieYing,
+        BlessingId.juShaChengTa,
+      },
       synergyHint: '王庭「三位魔王」或 7 点流精准拼三张的超级神器！',
     ),
     BlessingDef(
@@ -428,6 +432,7 @@ class BlessingCatalog {
       archetype: BlessingArchetype.extra,
       description: '附加祝福，不占用槽位。点数上限 +6，额外点数 +6，但你无法再获得巫术金块。',
       isSlotlessExtra: true,
+      mutuallyExclusiveWith: {BlessingId.jinBenWei},
       synergyHint: '后期成型或决赛圈锁血终结技，直接 +6 上限 +6 额外分。',
     ),
     BlessingDef(
@@ -474,6 +479,66 @@ class BlessingCatalog {
       unlockMinCount: 2,
       mutuallyExclusiveWith: {BlessingId.caiJun},
       synergyHint: '彩花流多牌引擎终端！配合「花车游行」「昭示赤诚」「昭示奔放」铺满多彩手牌（与「裁军」互斥，慎搭「众魂」）。',
+    ),
+    BlessingDef(
+      id: BlessingId.guiYi,
+      name: '“归一”',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。选择一个花色；每轮首次抽到非该花色的牌时，将其变为该花色；结算时，牌库中每清空 1 种其他花色，本轮额外点数 +8。',
+      isSlotlessExtra: true,
+      requiresSuitChoice: true,
+      unlockArchetype: BlessingArchetype.suit,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {},
+      synergyHint: '同花流染牌终结技！每轮白嫖一次永久染牌，彻底清空其他 3 种花色可获 +24 额外点数（多彩牌不碍清空）。',
+    ),
+    BlessingDef(
+      id: BlessingId.ceFeng,
+      name: '册封',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。每轮首次抽到非肖像牌时，将其变为随机肖像牌；结算时，若手牌只有肖像牌，本轮每抽到 1 张肖像牌，本轮额外点数 +2（最多 +24）。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.royal,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {},
+      synergyHint: '王庭流提纯兼高额加分终端！搭配「裁军」「传承」「列王」持续连抽肖像叠满 +24 额外点数。',
+    ),
+    BlessingDef(
+      id: BlessingId.xieTongZuoZhan,
+      name: '协同作战',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description:
+          '附加祝福，不占用槽位。抽牌时，若这张牌与手牌中已有牌点数和花色均相同，本轮点数上限 +4，本轮额外点数 +6（每轮限 4 次）。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.army,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {},
+      synergyHint: '扩军复制流强力终端！配合「扩军」「全员征召」批量入库同牌，连抽同名牌直接拉高上限与额外点数（慎搭「裁军」）。',
+    ),
+    BlessingDef(
+      id: BlessingId.juShaChengTa,
+      name: '聚沙成塔',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。手牌 ≥ 5 张时，抽到 A 或点数 ≤ 4 的牌使本轮点数上限 +1；结算时，手牌达到 8 / 11 / 14 张，本轮额外点数 +10 / +22 / +36。',
+      isSlotlessExtra: true,
+      unlockArchetype: BlessingArchetype.general,
+      unlockMinCount: 2,
+      mutuallyExclusiveWith: {BlessingId.caiJun},
+      synergyHint: '小牌多抽流大核终端！配合「一即为三」「换血」「忌惮」铺满 8/11/14 张手牌爆发加分（与「裁军」互斥）。',
+    ),
+    BlessingDef(
+      id: BlessingId.jinBenWei,
+      name: '金本位',
+      archetype: BlessingArchetype.extra,
+      source: BlessingSource.expanded,
+      description: '附加祝福，不占用槽位。结算时，你每持有 1 巫术金块，本轮额外点数 +1（最多 +25）。',
+      isSlotlessExtra: true,
+      mutuallyExclusiveWith: {BlessingId.guZhuYiZhi},
+      synergyHint: '通用经济流终结技！配合「永续支票」「不义之财」「金块增殖」囤积金块直接转化为高额额外点数（与「孤注一掷」互斥）。',
     ),
   ];
 

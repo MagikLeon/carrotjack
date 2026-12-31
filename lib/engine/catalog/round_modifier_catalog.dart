@@ -9,9 +9,9 @@ class RoundModifierCatalog {
     RoundModifierDef(
       id: RoundModifierId.emberAirdrop,
       name: '火种空投',
-      shortSummary: '已有火种 +1 阶，补满 2 颗 2 阶火种；本轮传/拆额外 +2 金',
-      description: '开轮时，已有火种的玩家其火种原地升 1 阶（封顶 3 阶）；若全场存活火种不足 2 颗，随机向无火种玩家空投 2 阶火种补满至 2 颗。本轮火种未爆传递或拆弹时额外获得 2 巫术金块。',
-      conditionTag: '狂想专属',
+      shortSummary: '优先锁领跑者前 3 张空投/升 3 阶，补满 3 颗；传/拆 +2 金 +4 额外点数',
+      description: '开轮时，优先锁定当前领跑者：无火种则于抽牌堆前 3 张空投 2 阶火种，已有火种则原地升至 3 阶并提到前 3 张；其余持雷者火种 +1 阶（封顶 3 阶）；若全场存活火种不足 3 颗（且不超过存活人数），继续随机向无火种玩家补满 2 阶火种。本轮火种未爆传递或拆弹时额外获得 2 巫术金块与 4 额外点数。',
+      conditionTag: '狂想 · 3 颗超载',
     ),
     RoundModifierDef(
       id: RoundModifierId.blindBoxTable,
@@ -24,9 +24,10 @@ class RoundModifierCatalog {
     RoundModifierDef(
       id: RoundModifierId.goldTide,
       name: '黄金潮汐',
-      shortSummary: '每次主动抽牌 +1 金（单人本轮上限 +6 金）',
-      description: '本轮从第 2 回合起，每次主动抽牌均获得 1 巫术金块（含回溯抽牌，每人本轮最多通过此异变获得 6 巫术金块）。',
-      conditionTag: '每轮上限 +6 金',
+      shortSummary: '每次主动抽牌 +1 金（单人上限 +6 金，定轮积分末轮不出现）',
+      description:
+          '定轮积分末轮不出现。本轮从第 2 回合起，每次主动抽牌均获得 1 巫术金块（含回溯抽牌，每人本轮最多通过此异变获得 6 巫术金块）。',
+      conditionTag: '上限 +6 金 · 末轮禁刷',
     ),
     RoundModifierDef(
       id: RoundModifierId.thinDeckSprint,

@@ -93,10 +93,12 @@ class RoundSettlementRecord {
   const RoundSettlementRecord({
     required this.roundNumber,
     required this.results,
+    this.emberCoolingNotes = const [],
   });
 
   final int roundNumber;
   final List<PlayerRoundResult> results;
+  final List<String> emberCoolingNotes;
 }
 
 class GameState {

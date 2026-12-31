@@ -265,6 +265,9 @@ class GameBalanceConfig {
     this.maxGlobalEmbers = 2,
     this.maxPlayerEmbers = 1,
     this.emberShuffleTopWindow = 6,
+    this.emberAirdropMaxGlobalEmbers = 3,
+    this.emberAirdropLeaderTopWindow = 3,
+    this.emberAirdropExtraPointsBonus = 4,
     this.goldTideMaxGoldPerRound = 6,
     this.nightMarketFreeRefreshes = 3,
     this.nightMarketChangePackPrice = 1,
@@ -348,6 +351,15 @@ class GameBalanceConfig {
 
   /// Top-of-deck anti-bury shuffle window for ember cards at round start.
   final int emberShuffleTopWindow;
+
+  /// Temporary global ember cap during 《火种空投》 rounds.
+  final int emberAirdropMaxGlobalEmbers;
+
+  /// Top-of-deck target window for the current leader under 《火种空投》.
+  final int emberAirdropLeaderTopWindow;
+
+  /// Bonus extra points granted on non-bust ember pass/defuse under 《火种空投》.
+  final int emberAirdropExtraPointsBonus;
 
   /// Per-player per-round gold cap for 《黄金潮汐》.
   final int goldTideMaxGoldPerRound;

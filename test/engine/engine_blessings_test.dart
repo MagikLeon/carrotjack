@@ -4631,7 +4631,7 @@ void main() {
       final tier3Card = afterT2[0].permanentDeck.firstWhere((c) => c.isEmber);
       expect(tier3Card.resolvedEmberTier, 3);
 
-      // Tier 3 draw (extreme defuse) with 火种空投 bonus: +4 +2 = +6 gold, +8 extra, destroyed!
+      // Tier 3 draw (extreme defuse) with 火种空投 bonus: +4 +2 = +6 gold, +8 +4 = +12 extra, destroyed!
       final p0ReadyT3 = afterT2[0].copyWith(
         hand: const [],
         roundLimitBonus: 0,
@@ -4655,7 +4655,7 @@ void main() {
       );
       expect(consumeEvT3.seatDeltas.first.limitDelta, -5);
       expect(afterT3[0].gold, 6); // 4 base + 2 airdrop
-      expect(afterT3[0].roundExtraPoints, 8);
+      expect(afterT3[0].roundExtraPoints, 12); // 8 base + 4 airdrop
       expect(EmberRules.globalEmberCount(afterT3), 0);
 
       // previewDrawOutcome mirrors -1 / -3 / -5 limit penalties
@@ -5568,7 +5568,7 @@ void main() {
       );
     }
 
-    test('《火种空投》 upgrades existing embers (+1 tier capped at 3), fills global cap to 2 with tier-2 embers, and adds +2 gold on non-bust pass/defuse', () {
+    test('《火种空投》 blue-shell overload: locks leader (top-3 tier-2 drop or promote to tier-3), upgrades others (+1 max 3), fills up to min(3, alive), and awards +2 gold +4 extra', () {
       final rt = makeModRt(RoundModifierId.emberAirdrop, seed: 12);
       const t1Ember = PlayingCard(
         id: 'e1',
@@ -5592,13 +5592,19 @@ void main() {
         suit: CardSuit.diamond,
         rank: CardRank.three,
       );
+      const p3Plain = PlayingCard(
+        id: 'p3_1',
+        suit: CardSuit.heart,
+        rank: CardRank.two,
+      );
+      // p1 has highest HP (10 > 8/7/6) -> sole survival leader without ember
       final players = const [
         PlayerState(
           id: 'p0',
           name: '甲',
           seatIndex: 0,
           seatType: SeatType.human,
-          hp: 10,
+          hp: 8,
           gold: 0,
           permanentDeck: [t1Ember, p0Plain],
           drawPile: [t1Ember, p0Plain],
@@ -5620,10 +5626,21 @@ void main() {
           name: '丙',
           seatIndex: 2,
           seatType: SeatType.ai,
-          hp: 10,
+          hp: 7,
           gold: 0,
           permanentDeck: [p2Plain],
           drawPile: [p2Plain],
+          blessings: [],
+        ),
+        PlayerState(
+          id: 'p3',
+          name: '丁',
+          seatIndex: 3,
+          seatType: SeatType.ai,
+          hp: 6,
+          gold: 0,
+          permanentDeck: [p3Plain],
+          drawPile: [p3Plain],
           blessings: [],
         ),
       ];
@@ -5636,18 +5653,37 @@ void main() {
       );
       final startEvents = rt.drainEvents();
       expect(startEvents.single.modifierId, RoundModifierId.emberAirdrop);
-      // p0's tier-1 ember upgraded to tier-2 in both permanentDeck and drawPile
+      expect(
+        startEvents.single.effects.any(
+          (e) => e.label.contains('锁定领跑者 乙') && e.label.contains('前 3 张'),
+        ),
+        isTrue,
+      );
+      expect(
+        startEvents.single.effects.any(
+          (e) => e.label.contains('+2 金') && e.label.contains('+4 额外点数'),
+        ),
+        isTrue,
+      );
+      // Leader p1 got a tier-2 ember in both permanentDeck and drawPile
+      expect(afterStart[1].permanentDeck.single.resolvedEmberTier, 2);
+      expect(afterStart[1].drawPile.single.resolvedEmberTier, 2);
+      // Non-leader p0's tier-1 ember upgraded +1 to tier-2
       expect(afterStart[0].permanentDeck.first.resolvedEmberTier, 2);
       expect(afterStart[0].drawPile.first.resolvedEmberTier, 2);
-      // Global ember count filled to 2; the newly airdropped ember is tier-2
-      expect(EmberRules.globalEmberCount(afterStart), 2);
-      final airdroppedSeat = afterStart
-          .skip(1)
-          .singleWhere(EmberRules.playerHasEmber);
-      expect(airdroppedSeat.permanentDeck.single.resolvedEmberTier, 2);
-      expect(airdroppedSeat.drawPile.single.resolvedEmberTier, 2);
+      // Global ember count overloaded to tempCap = min(3, 4) = 3
+      expect(EmberRules.globalEmberCount(afterStart), 3);
+      final extraDropSeats = afterStart
+          .skip(2)
+          .where(EmberRules.playerHasEmber)
+          .toList();
+      expect(extraDropSeats.length, 1);
+      expect(extraDropSeats.single.permanentDeck.single.resolvedEmberTier, 2);
+      expect(extraDropSeats.single.drawPile.single.resolvedEmberTier, 2);
 
-      // Drawing that tier-2 ember without busting under 《火种空投》 grants 3 + 2 = 5 gold & +3 extra
+      // Drawing p0's tier-2 ember without busting under 《火种空投》:
+      // +3 base +2 airdrop = 5 gold, +3 base +4 airdrop = +7 extra,
+      // and passes tier-3 to the remaining un-embered seat (3-ember cap override works!)
       final afterDraw = BlessingEffects.onCardEnteredHand(
         players: afterStart,
         playerIndex: 0,
@@ -5655,10 +5691,22 @@ void main() {
         rt: rt,
         activeRoundModifier: RoundModifierId.emberAirdrop,
       );
-      rt.drainEvents();
+      final drawEvents = rt.drainEvents();
       expect(afterDraw[0].busted, isFalse);
       expect(afterDraw[0].gold, 5);
-      expect(afterDraw[0].roundExtraPoints, 3);
+      expect(afterDraw[0].roundExtraPoints, 7);
+      expect(EmberRules.globalEmberCount(afterDraw), 3);
+      final passEv = drawEvents.lastWhere(
+        (e) =>
+            e.enchantment == CardEnchantment.ember && e.subjectCardId == null,
+      );
+      expect(passEv.seatDeltas.single.extraDelta, 7);
+      expect(
+        passEv.effects.any(
+          (e) => e.icon == TriggerEffectIcon.extraUp && e.label.contains('+7'),
+        ),
+        isTrue,
+      );
     });
 
     test('《黄金潮汐》 ignores step 1 auto-deal, grants +1 gold per active draw up to 6, and counts retrospect once on reveal', () {
@@ -6243,4 +6291,735 @@ void main() {
       expect(kept.roundExtraPoints, 6);
     });
   });
+
+  group(
+    'Scheme A Round-End Ember Cooling & Blue-Shell 《火种空投》 Upgrades (T2)',
+    () {
+      List<PlayingCard> makePlainDeck(String prefix, int count) {
+        return [
+          for (int i = 0; i < count; i++)
+            PlayingCard(
+              id: '${prefix}_$i',
+              suit: CardSuit.values[i % CardSuit.values.length],
+              rank: CardRank.values[1 + (i % 8)],
+            ),
+        ];
+      }
+
+      PlayerState makeSeat({
+        required int seatIndex,
+        required String name,
+        int hp = 10,
+        int carrotPoints = 0,
+        bool eliminated = false,
+        required List<PlayingCard> deck,
+        List<PlayingCard>? drawPile,
+        List<PlayingCard> hand = const [],
+        List<String> roundStartEmberIds = const [],
+      }) {
+        return PlayerState(
+          id: 'p$seatIndex',
+          name: name,
+          seatIndex: seatIndex,
+          seatType: seatIndex == 0 ? SeatType.human : SeatType.ai,
+          hp: hp,
+          carrotPoints: carrotPoints,
+          eliminated: eliminated,
+          gold: 0,
+          permanentDeck: deck,
+          drawPile: drawPile ?? deck,
+          hand: hand,
+          blessings: const [],
+          roundStartEmberIds: roundStartEmberIds,
+        );
+      }
+
+      test('clearEmberFromCard clears permanentDeck & drawPile synchronously without mutating hand', () {
+        const emberCard = PlayingCard(
+          id: 'c_e',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.ember,
+          emberTier: 2,
+        );
+        const otherCard = PlayingCard(
+          id: 'c_g',
+          suit: CardSuit.club,
+          rank: CardRank.six,
+          enchantment: CardEnchantment.gold,
+        );
+        final p = makeSeat(
+          seatIndex: 0,
+          name: '甲',
+          deck: const [emberCard, otherCard],
+          drawPile: const [emberCard, otherCard],
+          hand: const [emberCard],
+        );
+
+        final cleared = EmberRules.clearEmberFromCard(p, 'c_e');
+        expect(cleared.permanentDeck.first.enchantment, isNull);
+        expect(cleared.permanentDeck.first.emberTier, isNull);
+        expect(cleared.drawPile.first.enchantment, isNull);
+        expect(cleared.drawPile.first.emberTier, isNull);
+        // Unrelated enchantment preserved; hand untouched
+        expect(cleared.permanentDeck[1].enchantment, CardEnchantment.gold);
+        expect(cleared.hand.single.enchantment, CardEnchantment.ember);
+        expect(cleared.hand.single.resolvedEmberTier, 2);
+      });
+
+      test('resolveRoundEndCooling: Tier 1 extinguishes, Tier 2/3 cool & drift, two-step swap avoids clockwise blocking, newly passed embers stay untouched', () {
+        const config = GameBalanceConfig(cardPoolMode: CardPoolMode.reverie);
+
+        // Case 1: Tier 1 untouched round-start ember extinguishes safely; newly passed ember stays untouched
+        final p0Deck = [
+          const PlayingCard(
+            id: 'e_t1',
+            suit: CardSuit.spade,
+            rank: CardRank.three,
+            enchantment: CardEnchantment.ember,
+            emberTier: 1,
+          ),
+          ...makePlainDeck('p0', 3),
+        ];
+        final p1Deck = [
+          const PlayingCard(
+            id: 'e_new',
+            suit: CardSuit.heart,
+            rank: CardRank.four,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          ...makePlainDeck('p1', 3),
+        ];
+        final case1 = EmberRules.resolveRoundEndCooling(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '甲',
+              deck: p0Deck,
+              roundStartEmberIds: const ['e_t1'],
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              deck: p1Deck,
+              roundStartEmberIds: const [], // newly passed mid-round
+            ),
+          ],
+          startingPlayerIndex: 0,
+          config: config,
+          rng: Random(7),
+        );
+        expect(EmberRules.playerHasEmber(case1.players[0]), isFalse);
+        expect(case1.players[0].drawPile.first.isEmber, isFalse);
+        expect(case1.players[0].roundStartEmberIds, isEmpty);
+        expect(EmberRules.playerHasEmber(case1.players[1]), isTrue);
+        expect(case1.players[1].permanentDeck.first.resolvedEmberTier, 2);
+        expect(case1.coolingNotes.single, contains('甲'));
+        expect(case1.coolingNotes.single, contains('熄灭'));
+        expect(case1.battleLogs.single, contains('[余烬冷却]'));
+
+        // Case 2: Two-step guardrail — 2 alive seats BOTH hold untouched Tier 2/3 round-start embers;
+        // Step 1 clears both first so Step 2 cleanly swaps/drifts Tier 2->1 and Tier 3->2 without blocking!
+        final s0Deck = [
+          const PlayingCard(
+            id: 's0_e2',
+            suit: CardSuit.spade,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.ember,
+            emberTier: 2,
+          ),
+          ...makePlainDeck('s0', 2),
+        ];
+        final s1Deck = [
+          const PlayingCard(
+            id: 's1_e3',
+            suit: CardSuit.diamond,
+            rank: CardRank.six,
+            enchantment: CardEnchantment.ember,
+            emberTier: 3,
+          ),
+          ...makePlainDeck('s1', 2),
+        ];
+        final case2 = EmberRules.resolveRoundEndCooling(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '甲',
+              deck: s0Deck,
+              roundStartEmberIds: const ['s0_e2'],
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              deck: s1Deck,
+              roundStartEmberIds: const ['s1_e3'],
+            ),
+          ],
+          startingPlayerIndex: 0,
+          config: config,
+          rng: Random(9),
+        );
+        expect(EmberRules.globalEmberCount(case2.players), 2);
+        // s0 received s1's cooled Tier 2 ember; s1 received s0's cooled Tier 1 ember
+        expect(
+          case2.players[0].permanentDeck
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          2,
+        );
+        expect(
+          case2.players[0].drawPile
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          2,
+        );
+        expect(
+          case2.players[1].permanentDeck
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          1,
+        );
+        expect(
+          case2.players[1].drawPile
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          1,
+        );
+        expect(case2.coolingNotes.length, 2);
+        expect(case2.coolingNotes[0], contains('甲 2阶→乙 1阶'));
+        expect(case2.coolingNotes[1], contains('乙 3阶→甲 2阶'));
+
+        // Case 3: Airdrop 3-ember overload smoothly cools back to normal maxGlobalEmbers (2)
+        final overloadSeats = [
+          makeSeat(
+            seatIndex: 0,
+            name: '甲',
+            deck: [
+              const PlayingCard(
+                id: 'ov_0',
+                suit: CardSuit.heart,
+                rank: CardRank.four,
+                enchantment: CardEnchantment.ember,
+                emberTier: 3,
+              ),
+              ...makePlainDeck('ov0', 3),
+            ],
+            roundStartEmberIds: const ['ov_0'],
+          ),
+          makeSeat(
+            seatIndex: 1,
+            name: '乙',
+            deck: [
+              const PlayingCard(
+                id: 'ov_1',
+                suit: CardSuit.club,
+                rank: CardRank.five,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+              ...makePlainDeck('ov1', 3),
+            ],
+            roundStartEmberIds: const ['ov_1'],
+          ),
+          makeSeat(
+            seatIndex: 2,
+            name: '丙',
+            deck: [
+              const PlayingCard(
+                id: 'ov_2',
+                suit: CardSuit.spade,
+                rank: CardRank.six,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+              ...makePlainDeck('ov2', 3),
+            ],
+            roundStartEmberIds: const ['ov_2'],
+          ),
+          makeSeat(
+            seatIndex: 3,
+            name: '丁',
+            deck: makePlainDeck('ov3', 4),
+            roundStartEmberIds: const [],
+          ),
+        ];
+        final case3 = EmberRules.resolveRoundEndCooling(
+          players: overloadSeats,
+          startingPlayerIndex: 0,
+          config: config,
+          rng: Random(15),
+        );
+        expect(EmberRules.globalEmberCount(case3.players), 2);
+        expect(case3.coolingNotes.length, 3);
+        expect(case3.coolingNotes[2], contains('熄灭'));
+        expect(
+          case3.players.every((p) => p.roundStartEmberIds.isEmpty),
+          isTrue,
+        );
+
+        // Case 4: No eligible opponent (all opponents' cards already enchanted) -> extinguishes safely
+        final enchantedOppDeck = const [
+          PlayingCard(
+            id: 'og1',
+            suit: CardSuit.heart,
+            rank: CardRank.five,
+            enchantment: CardEnchantment.gold,
+          ),
+        ];
+        final case4 = EmberRules.resolveRoundEndCooling(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '甲',
+              deck: [
+                const PlayingCard(
+                  id: 'nt_e2',
+                  suit: CardSuit.club,
+                  rank: CardRank.four,
+                  enchantment: CardEnchantment.ember,
+                  emberTier: 2,
+                ),
+              ],
+              roundStartEmberIds: const ['nt_e2'],
+            ),
+            makeSeat(seatIndex: 1, name: '乙', deck: enchantedOppDeck),
+          ],
+          startingPlayerIndex: 0,
+          config: config,
+          rng: Random(3),
+        );
+        expect(EmberRules.globalEmberCount(case4.players), 0);
+        expect(case4.coolingNotes.single, contains('熄灭'));
+      });
+
+      test('GameEngine lifecycle: _startNextRound records roundStartEmberIds, _finalizeRoundSettlement cools non-terminal rounds without TriggerEvent, and skips terminal rounds', () {
+        const config = GameBalanceConfig(
+          cardPoolMode: CardPoolMode.reverie,
+          matchFormat: MatchFormat.points,
+        );
+
+        // Non-terminal Round 1 in points mode: p0 holds an untouched Tier-2 round-start ember
+        // buried at drawPile[1] while standing immediately after drawing drawPile[0].
+        const emberCard = PlayingCard(
+          id: 'eng_e2',
+          suit: CardSuit.heart,
+          rank: CardRank.five,
+          enchantment: CardEnchantment.ember,
+          emberTier: 2,
+        );
+        final p0 = makeSeat(
+          seatIndex: 0,
+          name: '甲',
+          deck: const [
+            PlayingCard(id: 'p0_a', suit: CardSuit.club, rank: CardRank.six),
+            emberCard,
+          ],
+          drawPile: const [emberCard],
+          hand: const [
+            PlayingCard(id: 'p0_a', suit: CardSuit.club, rank: CardRank.six),
+          ],
+          roundStartEmberIds: const ['eng_e2'],
+        ).copyWith(stood: true);
+        final p1 = makeSeat(
+          seatIndex: 1,
+          name: '乙',
+          deck: makePlainDeck('eng_p1', 4),
+          hand: const [
+            PlayingCard(id: 'p1_h', suit: CardSuit.spade, rank: CardRank.eight),
+          ],
+        ).copyWith(stood: true);
+        final p2 = makeSeat(
+          seatIndex: 2,
+          name: '丙',
+          deck: makePlainDeck('eng_p2', 4),
+          hand: const [
+            PlayingCard(
+              id: 'p2_h',
+              suit: CardSuit.diamond,
+              rank: CardRank.seven,
+            ),
+          ],
+        ).copyWith(stood: true);
+        final p3 = makeSeat(
+          seatIndex: 3,
+          name: '丁',
+          deck: makePlainDeck('eng_p3', 4),
+          hand: const [
+            PlayingCard(id: 'p3_h', suit: CardSuit.heart, rank: CardRank.nine),
+          ],
+        ).copyWith(stood: true);
+
+        final engine = GameEngine.fromState(
+          GameState(
+            config: config,
+            aiDifficulty: AiDifficulty.normal,
+            roundNumber: 1,
+            stepNumber: 2,
+            startingPlayerIndex: 0,
+            activePointerSeatIndex: 0,
+            phase: GamePhase.settlingEffects,
+            players: [p0, p1, p2, p3],
+            settleQueue: const [0, 1, 2, 3],
+          ),
+          seed: 42,
+        );
+
+        while (engine.state.phase == GamePhase.settlingEffects) {
+          engine.dispatch(const AdvanceSettlementStepAction());
+        }
+        expect(engine.state.phase, GamePhase.roundSettlement);
+        expect(engine.state.winnerId, isNull);
+        expect(engine.state.lastDispatchEvents, isEmpty);
+        expect(engine.state.lastSettlement!.emberCoolingNotes.length, 1);
+        expect(engine.state.battleLog.any((l) => l.contains('[余烬冷却]')), isTrue);
+        // p0's ember cleared in BOTH permanentDeck and drawPile; drifted as Tier-1 to an opponent
+        expect(EmberRules.playerHasEmber(engine.state.players[0]), isFalse);
+        expect(engine.state.players[0].roundStartEmberIds, isEmpty);
+        final receiver = engine.state.players
+            .skip(1)
+            .singleWhere(EmberRules.playerHasEmber);
+        expect(
+          receiver.permanentDeck
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          1,
+        );
+        expect(
+          receiver.drawPile.singleWhere((c) => c.isEmber).resolvedEmberTier,
+          1,
+        );
+
+        // Advance into shop -> next round: verify _startNextRound captures roundStartEmberIds
+        engine.dispatch(
+          const ProceedFromSettlementAction(playerId: 'p0', force: true),
+        );
+        expect(engine.state.phase, GamePhase.shop);
+        for (final pl in engine.state.players) {
+          engine.dispatch(ShopReadyAction(playerId: pl.id));
+        }
+        expect(engine.state.roundNumber, 2);
+        final r2Receiver = engine.state.playerById(receiver.id);
+        expect(
+          r2Receiver.roundStartEmberIds,
+          EmberRules.playerEmberIds(r2Receiver).toList(),
+        );
+        expect(r2Receiver.roundStartEmberIds.length, 1);
+
+        // Terminal round (points Round 8): winnerId != null -> cooling MUST NOT run
+        final finalEngine = GameEngine.fromState(
+          GameState(
+            config: config,
+            aiDifficulty: AiDifficulty.normal,
+            roundNumber: 8,
+            stepNumber: 2,
+            startingPlayerIndex: 0,
+            activePointerSeatIndex: 0,
+            phase: GamePhase.settlingEffects,
+            players: [p0, p1, p2, p3],
+            settleQueue: const [0, 1, 2, 3],
+          ),
+          seed: 42,
+        );
+        while (finalEngine.state.phase == GamePhase.settlingEffects) {
+          finalEngine.dispatch(const AdvanceSettlementStepAction());
+        }
+        expect(finalEngine.state.phase, GamePhase.roundSettlement);
+        expect(finalEngine.state.winnerId, isNotNull);
+        expect(finalEngine.state.lastSettlement!.emberCoolingNotes, isEmpty);
+        expect(EmberRules.playerHasEmber(finalEngine.state.players[0]), isTrue);
+      });
+
+      test('《火种空投》 points leader lock (top-3 drop & existing ember tier-3 promotion), anti-bury no-op on indices 0..2, leader-all-enchanted safe fallback, and 3-ember pass vs normal 2-cap', () {
+        int cid = 0;
+        int iid = 0;
+        BlessingRuntime makePointsAirdropRt(int seed) => BlessingRuntime(
+          config: const GameBalanceConfig(
+            cardPoolMode: CardPoolMode.reverie,
+            matchFormat: MatchFormat.points,
+            enableRoundModifiers: true,
+          ),
+          rng: Random(seed),
+          nextCardId: () => 'pa_${++cid}',
+          nextInteractionId: () => 'pi_${++iid}',
+          activeRoundModifier: RoundModifierId.emberAirdrop,
+        );
+
+        // 1. Points leader (p2 has 12 carrotPoints) with NO ember -> Tier-2 dropped in drawPile[0..2],
+        //    and subsequent applyAntiBuryShuffle(topWindow: 6) keeps exact index untouched!
+        final leaderDeck = makePlainDeck('lead', 10);
+        final afterDrop = BlessingEffects.onRoundStartModifier(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '甲',
+              carrotPoints: 4,
+              deck: makePlainDeck('a0', 8),
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              carrotPoints: 6,
+              deck: makePlainDeck('a1', 8),
+            ),
+            makeSeat(
+              seatIndex: 2,
+              name: '领跑丙',
+              carrotPoints: 12,
+              deck: leaderDeck,
+            ),
+            makeSeat(
+              seatIndex: 3,
+              name: '丁',
+              carrotPoints: 2,
+              deck: makePlainDeck('a3', 8),
+            ),
+          ],
+          startingPlayerIndex: 0,
+          modifier: RoundModifierId.emberAirdrop,
+          rt: makePointsAirdropRt(101),
+        );
+        expect(EmberRules.globalEmberCount(afterDrop), 3);
+        final leaderIdxInPile = afterDrop[2].drawPile.indexWhere(
+          (c) => c.isEmber,
+        );
+        expect(leaderIdxInPile, inInclusiveRange(0, 2));
+        expect(afterDrop[2].drawPile[leaderIdxInPile].resolvedEmberTier, 2);
+
+        // Anti-bury shuffle with topWindow=6 MUST skip embers already in indices 0..2
+        final postAntiBury = EmberRules.applyAntiBuryShuffle(
+          afterDrop[2].drawPile,
+          Random(999),
+          topWindow: 6,
+        );
+        expect(identical(postAntiBury, afterDrop[2].drawPile), isTrue);
+        expect(postAntiBury.indexWhere((c) => c.isEmber), leaderIdxInPile);
+
+        // 2. Leader ALREADY holding a Tier-1 ember buried at index 7 -> promoted directly to Tier-3 & pulled into 0..2!
+        final buriedLeaderDeck = [
+          ...makePlainDeck('bl', 7),
+          const PlayingCard(
+            id: 'bl_e1',
+            suit: CardSuit.spade,
+            rank: CardRank.four,
+            enchantment: CardEnchantment.ember,
+            emberTier: 1,
+          ),
+          ...makePlainDeck('bl_tail', 2),
+        ];
+        final afterPromote = BlessingEffects.onRoundStartModifier(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '领跑甲',
+              carrotPoints: 20,
+              deck: buriedLeaderDeck,
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              carrotPoints: 8,
+              deck: makePlainDeck('b1', 8),
+            ),
+            makeSeat(
+              seatIndex: 2,
+              name: '丙',
+              carrotPoints: 6,
+              deck: makePlainDeck('b2', 8),
+            ),
+            makeSeat(
+              seatIndex: 3,
+              name: '丁',
+              carrotPoints: 4,
+              deck: makePlainDeck('b3', 8),
+            ),
+          ],
+          startingPlayerIndex: 0,
+          modifier: RoundModifierId.emberAirdrop,
+          rt: makePointsAirdropRt(202),
+        );
+        final promotedIdx = afterPromote[0].drawPile.indexWhere(
+          (c) => c.isEmber,
+        );
+        expect(promotedIdx, inInclusiveRange(0, 2));
+        expect(afterPromote[0].drawPile[promotedIdx].resolvedEmberTier, 3);
+        expect(
+          afterPromote[0].permanentDeck
+              .singleWhere((c) => c.isEmber)
+              .resolvedEmberTier,
+          3,
+        );
+        expect(EmberRules.globalEmberCount(afterPromote), 3);
+
+        // 3. Leader safe fallback: leader has NO ember and ALL leader cards are enchanted ->
+        //    skips leader safely and fills all 3 remaining alive opponents to tempCap = 3!
+        final allEnchantedLeaderDeck = const [
+          PlayingCard(
+            id: 'en1',
+            suit: CardSuit.heart,
+            rank: CardRank.three,
+            enchantment: CardEnchantment.gold,
+          ),
+          PlayingCard(
+            id: 'en2',
+            suit: CardSuit.club,
+            rank: CardRank.four,
+            enchantment: CardEnchantment.multicolor,
+          ),
+        ];
+        final afterFallback = BlessingEffects.onRoundStartModifier(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '全附术领跑',
+              carrotPoints: 30,
+              deck: allEnchantedLeaderDeck,
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              carrotPoints: 10,
+              deck: makePlainDeck('f1', 6),
+            ),
+            makeSeat(
+              seatIndex: 2,
+              name: '丙',
+              carrotPoints: 8,
+              deck: makePlainDeck('f2', 6),
+            ),
+            makeSeat(
+              seatIndex: 3,
+              name: '丁',
+              carrotPoints: 4,
+              deck: makePlainDeck('f3', 6),
+            ),
+          ],
+          startingPlayerIndex: 0,
+          modifier: RoundModifierId.emberAirdrop,
+          rt: makePointsAirdropRt(303),
+        );
+        expect(EmberRules.playerHasEmber(afterFallback[0]), isFalse);
+        expect(EmberRules.globalEmberCount(afterFallback), 3);
+        expect(EmberRules.playerHasEmber(afterFallback[1]), isTrue);
+        expect(EmberRules.playerHasEmber(afterFallback[2]), isTrue);
+        expect(EmberRules.playerHasEmber(afterFallback[3]), isTrue);
+
+        // 4. 2-alive survival match -> tempCap = min(3, 2) = 2 (never exceeds aliveCount)
+        final twoAlive = BlessingEffects.onRoundStartModifier(
+          players: [
+            makeSeat(
+              seatIndex: 0,
+              name: '甲',
+              hp: 9,
+              deck: makePlainDeck('s2a', 6),
+            ),
+            makeSeat(
+              seatIndex: 1,
+              name: '乙',
+              hp: 5,
+              deck: makePlainDeck('s2b', 6),
+            ),
+            makeSeat(
+              seatIndex: 2,
+              name: '丙',
+              hp: 0,
+              eliminated: true,
+              deck: makePlainDeck('s2c', 6),
+            ),
+          ],
+          startingPlayerIndex: 0,
+          modifier: RoundModifierId.emberAirdrop,
+          rt: BlessingRuntime(
+            config: const GameBalanceConfig(
+              cardPoolMode: CardPoolMode.reverie,
+              matchFormat: MatchFormat.survival,
+              enableRoundModifiers: true,
+            ),
+            rng: Random(404),
+            nextCardId: () => 'sa_${++cid}',
+            nextInteractionId: () => 'si_${++iid}',
+            activeRoundModifier: RoundModifierId.emberAirdrop,
+          ),
+        );
+        expect(EmberRules.globalEmberCount(twoAlive), 2);
+        expect(
+          twoAlive[0].drawPile.indexWhere((c) => c.isEmber),
+          inInclusiveRange(0, 2),
+        );
+
+        // 5. Tier-1 pass under 3-ember board:
+        //    - Under 《火种空投》 (cap override = 3): passes Tier-2 to seat 3 & grants +2+2=4 gold, +0+4=4 extra!
+        //    - Under normal round (cap = 2): blocked by normal cap 2 & extinguishes safely (global count stays 2)!
+        const t1Card = PlayingCard(
+          id: 'pass_t1',
+          suit: CardSuit.heart,
+          rank: CardRank.three,
+          enchantment: CardEnchantment.ember,
+          emberTier: 1,
+        );
+        final threeEmberBoard = [
+          makeSeat(seatIndex: 0, name: '甲', deck: const [t1Card]),
+          makeSeat(
+            seatIndex: 1,
+            name: '乙',
+            deck: const [
+              PlayingCard(
+                id: 'b_e1',
+                suit: CardSuit.club,
+                rank: CardRank.four,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+            ],
+          ),
+          makeSeat(
+            seatIndex: 2,
+            name: '丙',
+            deck: const [
+              PlayingCard(
+                id: 'b_e2',
+                suit: CardSuit.spade,
+                rank: CardRank.five,
+                enchantment: CardEnchantment.ember,
+                emberTier: 2,
+              ),
+            ],
+          ),
+          makeSeat(seatIndex: 3, name: '丁', deck: makePlainDeck('b3', 3)),
+        ];
+
+        final rtAirdropPass = makePointsAirdropRt(505);
+        final passedInAirdrop = BlessingEffects.onCardEnteredHand(
+          players: threeEmberBoard,
+          playerIndex: 0,
+          drawnCard: t1Card,
+          rt: rtAirdropPass,
+          activeRoundModifier: RoundModifierId.emberAirdrop,
+        );
+        rtAirdropPass.drainEvents();
+        expect(passedInAirdrop[0].gold, 4); // 2 base + 2 airdrop
+        expect(passedInAirdrop[0].roundExtraPoints, 4); // 0 base + 4 airdrop
+        expect(EmberRules.playerHasEmber(passedInAirdrop[3]), isTrue);
+        expect(EmberRules.globalEmberCount(passedInAirdrop), 3);
+
+        final rtNormalPass = BlessingRuntime(
+          config: const GameBalanceConfig(cardPoolMode: CardPoolMode.reverie),
+          rng: Random(505),
+          nextCardId: () => 'np_${++cid}',
+          nextInteractionId: () => 'ni_${++iid}',
+        );
+        final blockedInNormal = BlessingEffects.onCardEnteredHand(
+          players: threeEmberBoard,
+          playerIndex: 0,
+          drawnCard: t1Card,
+          rt: rtNormalPass,
+        );
+        rtNormalPass.drainEvents();
+        expect(blockedInNormal[0].gold, 2);
+        expect(blockedInNormal[0].roundExtraPoints, 0);
+        expect(EmberRules.playerHasEmber(blockedInNormal[3]), isFalse);
+        expect(EmberRules.globalEmberCount(blockedInNormal), 2);
+      });
+    },
+  );
 }

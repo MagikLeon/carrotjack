@@ -32,7 +32,7 @@ enum PendingInteractionKind {
   /// 入伍检查 -> view 3 cards from draw pile, pick 1 to draw
   enlistmentInspect,
 
-  /// 变形 / 汇聚 / 壮大 / 分支 -> pick 1 suit on obtain
+  /// 变形 / 汇聚 / 壮大 / 分支 / 归一 -> pick 1 suit on obtain
   chooseBlessingSuit,
 
   /// Opening a CardPack -> pick 1 of 3 cards (or skip)
@@ -98,6 +98,11 @@ class PlayerState {
     this.colossusOverstepTriggeredThisRound = false,
     this.freeAllPacksUsedThisShop = 0,
     this.goldTideGoldThisRound = 0,
+    this.roundStartEmberIds = const [],
+    this.guiYiUsedThisRound = false,
+    this.ceFengUsedThisRound = false,
+    this.faceCardsDrawnThisRound = 0,
+    this.xieTongTriggersThisRound = 0,
     this.eliminated = false,
     this.eliminatedRound,
     this.bestRoundPoints,
@@ -168,6 +173,22 @@ class PlayerState {
 
   /// Gold already gained this round from 《黄金潮汐》 (capped per round, resets each round).
   final int goldTideGoldThisRound;
+
+  /// Ember card IDs held by this player at round start (after round-start modifiers).
+  /// Server-internal state used for round-end ember cooling; stripped in projections.
+  final List<String> roundStartEmberIds;
+
+  /// Whether 《“归一”》 has already converted a non-chosen-suit card this round.
+  final bool guiYiUsedThisRound;
+
+  /// Whether 《册封》 has already converted a non-face card this round.
+  final bool ceFengUsedThisRound;
+
+  /// Number of kept face cards drawn this round (for 《册封》 settlement bonus).
+  final int faceCardsDrawnThisRound;
+
+  /// Number of 《协同作战》 triggers this round (max 4 per round).
+  final int xieTongTriggersThisRound;
 
   final bool eliminated;
   final int? eliminatedRound;
@@ -268,6 +289,11 @@ class PlayerState {
     bool? colossusOverstepTriggeredThisRound,
     int? freeAllPacksUsedThisShop,
     int? goldTideGoldThisRound,
+    List<String>? roundStartEmberIds,
+    bool? guiYiUsedThisRound,
+    bool? ceFengUsedThisRound,
+    int? faceCardsDrawnThisRound,
+    int? xieTongTriggersThisRound,
     bool? eliminated,
     int? eliminatedRound,
     int? bestRoundPoints,
@@ -322,6 +348,13 @@ class PlayerState {
           freeAllPacksUsedThisShop ?? this.freeAllPacksUsedThisShop,
       goldTideGoldThisRound:
           goldTideGoldThisRound ?? this.goldTideGoldThisRound,
+      roundStartEmberIds: roundStartEmberIds ?? this.roundStartEmberIds,
+      guiYiUsedThisRound: guiYiUsedThisRound ?? this.guiYiUsedThisRound,
+      ceFengUsedThisRound: ceFengUsedThisRound ?? this.ceFengUsedThisRound,
+      faceCardsDrawnThisRound:
+          faceCardsDrawnThisRound ?? this.faceCardsDrawnThisRound,
+      xieTongTriggersThisRound:
+          xieTongTriggersThisRound ?? this.xieTongTriggersThisRound,
       eliminated: eliminated ?? this.eliminated,
       eliminatedRound: eliminatedRound ?? this.eliminatedRound,
       bestRoundPoints: bestRoundPoints ?? this.bestRoundPoints,

@@ -229,6 +229,11 @@ class GameEngine {
             clearShopState: true,
             freeAllPacksUsedThisShop: 0,
             goldTideGoldThisRound: 0,
+            roundStartEmberIds: const [],
+            guiYiUsedThisRound: false,
+            ceFengUsedThisRound: false,
+            faceCardsDrawnThisRound: 0,
+            xieTongTriggersThisRound: 0,
             stepDecision: StepDecision.none,
             roundBonusCarrotPoints: 0,
           ),
@@ -256,6 +261,11 @@ class GameEngine {
           colossusOverstepTriggeredThisRound: false,
           freeAllPacksUsedThisShop: 0,
           goldTideGoldThisRound: 0,
+          roundStartEmberIds: const [],
+          guiYiUsedThisRound: false,
+          ceFengUsedThisRound: false,
+          faceCardsDrawnThisRound: 0,
+          xieTongTriggersThisRound: 0,
           sevenTransgressionCount: 0,
           roundBonusCarrotPoints: 0,
           clearShopState: true,
@@ -273,7 +283,22 @@ class GameEngine {
       rt: _runtime,
     );
 
+    // Record embers held at round start (after round-start blessings & modifiers,
+    // including 《火种空投》) for Scheme A round-end cooling.
+    if (config.isEmberEnabled) {
+      for (int i = 0; i < nextPlayers.length; i++) {
+        final p = nextPlayers[i];
+        if (!p.isAlive) continue;
+        final startEmbers = EmberRules.playerEmberIds(p)
+            .toList(growable: false);
+        if (startEmbers.isNotEmpty) {
+          nextPlayers[i] = p.copyWith(roundStartEmberIds: startEmbers);
+        }
+      }
+    }
+
     // Anti-bury shuffle: ensure any ember card in a deck > topWindow sits in indices 0..topWindow-1.
+    // Embers already sitting within indices 0..topWindow-1 (e.g. 《火种空投》 leader top-3) are untouched.
     for (int i = 0; i < nextPlayers.length; i++) {
       final p = nextPlayers[i];
       if (!p.isAlive || p.drawPile.isEmpty) continue;
@@ -1120,12 +1145,34 @@ class GameEngine {
       }
     }
 
+    var finalPlayers = players;
+    var coolingNotes = const <String>[];
+    if (winnerId == null && config.isEmberEnabled) {
+      final cooling = EmberRules.resolveRoundEndCooling(
+        players: players,
+        startingPlayerIndex: _state.startingPlayerIndex,
+        config: config,
+        rng: _rng,
+      );
+      finalPlayers = cooling.players;
+      coolingNotes = cooling.coolingNotes;
+      logs.addAll(cooling.battleLogs);
+    }
+
+    final finalSettlement = coolingNotes.isEmpty
+        ? settlement
+        : RoundSettlementRecord(
+            roundNumber: settlement.roundNumber,
+            results: settlement.results,
+            emberCoolingNotes: coolingNotes,
+          );
+
     _state = _state.copyWith(
       phase: GamePhase.roundSettlement,
-      players: players,
+      players: finalPlayers,
       settleQueue: const [],
       clearActiveSettlementBanner: true,
-      lastSettlement: settlement,
+      lastSettlement: finalSettlement,
       settlementReadyPlayerIds: const [],
       winnerId: winnerId,
       battleLog: logs,

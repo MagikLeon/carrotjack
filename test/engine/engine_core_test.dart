@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:carrotjack/engine/ai/ai_strategy.dart';
 import 'package:carrotjack/engine/catalog/blessing_catalog.dart';
+import 'package:carrotjack/engine/catalog/round_modifier_catalog.dart';
 import 'package:carrotjack/engine/config/game_balance_config.dart';
 import 'package:carrotjack/engine/game_actions.dart';
 import 'package:carrotjack/engine/game_engine.dart';
@@ -25,12 +26,12 @@ import 'package:carrotjack/engine/serialization/engine_json.dart';
 
 void main() {
   group('Catalog & ScoreCalculator', () {
-    test('Catalog contains 55 official + 5 expanded (60 total) blessings with pooled queries', () {
-      expect(BlessingCatalog.all.length, 60);
+    test('Catalog contains 55 official + 10 expanded (65 total) blessings with pooled queries', () {
+      expect(BlessingCatalog.all.length, 65);
       expect(BlessingCatalog.officialBlessings.length, 55);
-      expect(BlessingCatalog.expandedBlessings.length, 5);
+      expect(BlessingCatalog.expandedBlessings.length, 10);
       expect(BlessingCatalog.forMode(CardPoolMode.classic).length, 55);
-      expect(BlessingCatalog.forMode(CardPoolMode.reverie).length, 60);
+      expect(BlessingCatalog.forMode(CardPoolMode.reverie).length, 65);
 
       // Legacy getters default to official/classic (51 normal + 4 extra)
       expect(BlessingCatalog.normalBlessings.length, 51);
@@ -41,12 +42,15 @@ void main() {
       );
       expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.classic).length, 4);
 
-      // Reverie mode exposes 53 normal + 7 extra
+      // Reverie mode exposes 53 normal + 12 extra
       expect(
         BlessingCatalog.normalBlessingsFor(CardPoolMode.reverie).length,
         53,
       );
-      expect(BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie).length, 7);
+      expect(
+        BlessingCatalog.extraBlessingsFor(CardPoolMode.reverie).length,
+        12,
+      );
       expect(BlessingCatalog.extraBlessings.map((b) => b.id).toSet(), {
         BlessingId.caiJun,
         BlessingId.mingJie,
@@ -65,6 +69,11 @@ void main() {
           BlessingId.qiDeJianYue,
           BlessingId.juXiangYueJie,
           BlessingId.wanHuaDieYing,
+          BlessingId.guiYi,
+          BlessingId.ceFeng,
+          BlessingId.xieTongZuoZhan,
+          BlessingId.juShaChengTa,
+          BlessingId.jinBenWei,
         },
       );
 
@@ -108,12 +117,79 @@ void main() {
       expect(wanHua.unlockMinCount, 2);
       expect(wanHua.mutuallyExclusiveWith, {BlessingId.caiJun});
 
+      final guiYi = BlessingCatalog.byId(BlessingId.guiYi);
+      expect(guiYi.isExpanded, isTrue);
+      expect(guiYi.isSlotlessExtra, isTrue);
+      expect(guiYi.isAwakeningExtra, isTrue);
+      expect(guiYi.requiresSuitChoice, isTrue);
+      expect(guiYi.archetype, BlessingArchetype.extra);
+      expect(guiYi.unlockArchetype, BlessingArchetype.suit);
+      expect(guiYi.unlockMinCount, 2);
+      expect(guiYi.mutuallyExclusiveWith, isEmpty);
+      expect(guiYi.description, startsWith('附加祝福，不占用槽位。'));
+
+      final ceFeng = BlessingCatalog.byId(BlessingId.ceFeng);
+      expect(ceFeng.isExpanded, isTrue);
+      expect(ceFeng.isSlotlessExtra, isTrue);
+      expect(ceFeng.isAwakeningExtra, isTrue);
+      expect(ceFeng.requiresSuitChoice, isFalse);
+      expect(ceFeng.archetype, BlessingArchetype.extra);
+      expect(ceFeng.unlockArchetype, BlessingArchetype.royal);
+      expect(ceFeng.unlockMinCount, 2);
+      expect(ceFeng.mutuallyExclusiveWith, isEmpty);
+      expect(ceFeng.description, startsWith('附加祝福，不占用槽位。'));
+
+      final xieTong = BlessingCatalog.byId(BlessingId.xieTongZuoZhan);
+      expect(xieTong.isExpanded, isTrue);
+      expect(xieTong.isSlotlessExtra, isTrue);
+      expect(xieTong.isAwakeningExtra, isTrue);
+      expect(xieTong.archetype, BlessingArchetype.extra);
+      expect(xieTong.unlockArchetype, BlessingArchetype.army);
+      expect(xieTong.unlockMinCount, 2);
+      expect(xieTong.mutuallyExclusiveWith, isEmpty);
+      expect(xieTong.description, startsWith('附加祝福，不占用槽位。'));
+
+      final juSha = BlessingCatalog.byId(BlessingId.juShaChengTa);
+      expect(juSha.isExpanded, isTrue);
+      expect(juSha.isSlotlessExtra, isTrue);
+      expect(juSha.isAwakeningExtra, isTrue);
+      expect(juSha.archetype, BlessingArchetype.extra);
+      expect(juSha.unlockArchetype, BlessingArchetype.general);
+      expect(juSha.unlockMinCount, 2);
+      expect(juSha.mutuallyExclusiveWith, {BlessingId.caiJun});
+      expect(juSha.description, startsWith('附加祝福，不占用槽位。'));
+
+      final jinBenWei = BlessingCatalog.byId(BlessingId.jinBenWei);
+      expect(jinBenWei.isExpanded, isTrue);
+      expect(jinBenWei.isSlotlessExtra, isTrue);
+      expect(jinBenWei.isAwakeningExtra, isFalse);
+      expect(jinBenWei.archetype, BlessingArchetype.extra);
+      expect(jinBenWei.unlockArchetype, isNull);
+      expect(jinBenWei.unlockMinCount, 0);
+      expect(jinBenWei.mutuallyExclusiveWith, {BlessingId.guZhuYiZhi});
+      expect(jinBenWei.description, startsWith('附加祝福，不占用槽位。'));
+
       final caiJun = BlessingCatalog.byId(BlessingId.caiJun);
       expect(caiJun.isExpanded, isFalse);
       expect(caiJun.mutuallyExclusiveWith, {
         BlessingId.qiDeJianYue,
         BlessingId.wanHuaDieYing,
+        BlessingId.juShaChengTa,
       });
+
+      final guZhu = BlessingCatalog.byId(BlessingId.guZhuYiZhi);
+      expect(guZhu.isExpanded, isFalse);
+      expect(guZhu.mutuallyExclusiveWith, {BlessingId.jinBenWei});
+
+      // Bidirectional mutual exclusion invariant across entire catalog
+      for (final def in BlessingCatalog.all) {
+        for (final otherId in def.mutuallyExclusiveWith) {
+          expect(
+            BlessingCatalog.byId(otherId).mutuallyExclusiveWith,
+            contains(def.id),
+          );
+        }
+      }
 
       // Suit (同花) & Chromatic (彩花) are cleanly split into 7 + 7 blessings
       final suitIds = BlessingCatalog.all
@@ -1048,8 +1124,8 @@ void main() {
       }
 
       // 3. 4/4 normal cap with >= 2 seven normal blessings rolls 7的僭越 at ~2.0x vs generic extras
-      // Pool: 4 generic extras (weight 1.0 each) + 7的僭越 (weight 2.0) => total 6.0
-      // Expected: 7的僭越 = 2/6 (33.3%), each generic = 1/6 (16.7%), ratio ≈ 2.0x
+      // Pool: 5 generic extras (4 official + 金本位, weight 1.0 each) + 7的僭越 (weight 2.0) => total 7.0
+      // Expected: 7的僭越 = 2/7 (28.6%), each generic = 1/7 (14.3%), ratio ≈ 2.0x
       final twoSevenPlayer = emptyPlayer.copyWith(
         blessings: const [
           OwnedBlessing(id: BlessingId.qiDeJieFang),
@@ -1079,9 +1155,10 @@ void main() {
           (counts[BlessingId.caiJun] ?? 0) +
           (counts[BlessingId.mingJie] ?? 0) +
           (counts[BlessingId.guZhuYiZhi] ?? 0) +
-          (counts[BlessingId.xiaoFeiZhuYi] ?? 0);
-      final avgGenericCount = genericTotal / 4.0;
-      expect(awakeningCount / trials, closeTo(2.0 / 6.0, 0.025));
+          (counts[BlessingId.xiaoFeiZhuYi] ?? 0) +
+          (counts[BlessingId.jinBenWei] ?? 0);
+      final avgGenericCount = genericTotal / 5.0;
+      expect(awakeningCount / trials, closeTo(2.0 / 7.0, 0.025));
       expect(awakeningCount / avgGenericCount, closeTo(2.0, 0.2));
 
       // 4. 巨像越界 gates behind >=2 heavyRisk normals, weights ~2.0x, and has zero mutual exclusions
@@ -1126,7 +1203,7 @@ void main() {
           juXiangHits++;
         }
       }
-      expect(juXiangHits / trials, closeTo(2.0 / 6.0, 0.025));
+      expect(juXiangHits / trials, closeTo(2.0 / 7.0, 0.025));
 
       // 巨像越界 has no mutual exclusion (can roll even when owning both 裁军 and 命结)
       expect(
@@ -1204,7 +1281,7 @@ void main() {
           wanHuaHits++;
         }
       }
-      expect(wanHuaHits / trials, closeTo(2.0 / 6.0, 0.025));
+      expect(wanHuaHits / trials, closeTo(2.0 / 7.0, 0.025));
     });
 
     test('Bidirectional mutual exclusion guards shop rolling, cross-round locks, and _handleShopBuy', () {
@@ -2264,7 +2341,7 @@ void main() {
 
       // 3. Soft 0.15x decay on seen extra blessings (preserving awakening 2.0x base weight)
       // Weights: qiDeJianYue = 2.0 * 0.15 = 0.30, caiJun = 1.0 * 0.15 = 0.15,
-      //          mingJie / guZhuYiZhi / xiaoFeiZhuYi = 1.0 each => total = 3.45.
+      //          mingJie / guZhuYiZhi / xiaoFeiZhuYi / jinBenWei = 1.0 each => total = 4.45.
       final seenExtraPlayer = fullTwoSevenPlayer.copyWith(
         shopSeenBlessingCounts: const {
           BlessingId.qiDeJianYue: 1,
@@ -2290,7 +2367,7 @@ void main() {
       const totalWeight =
           2.0 * kIntraArchetypeSeenWeightDecay +
           1.0 * kIntraArchetypeSeenWeightDecay +
-          3.0;
+          4.0;
       expect(
         (counts[BlessingId.qiDeJianYue] ?? 0) / trials,
         closeTo((2.0 * kIntraArchetypeSeenWeightDecay) / totalWeight, 0.02),
@@ -2302,8 +2379,9 @@ void main() {
       final unseenGenericCount =
           (counts[BlessingId.mingJie] ?? 0) +
           (counts[BlessingId.guZhuYiZhi] ?? 0) +
-          (counts[BlessingId.xiaoFeiZhuYi] ?? 0);
-      expect(unseenGenericCount / trials, closeTo(3.0 / totalWeight, 0.02));
+          (counts[BlessingId.xiaoFeiZhuYi] ?? 0) +
+          (counts[BlessingId.jinBenWei] ?? 0);
+      expect(unseenGenericCount / trials, closeTo(4.0 / totalWeight, 0.02));
 
       // 4. Auto-reset when all eligible extra blessings have been seen equally
       final allSeenExtraPlayer = fullTwoSevenPlayer.copyWith(
@@ -2312,6 +2390,7 @@ void main() {
           BlessingId.mingJie: 2,
           BlessingId.guZhuYiZhi: 2,
           BlessingId.xiaoFeiZhuYi: 2,
+          BlessingId.jinBenWei: 2,
           BlessingId.qiDeJianYue: 2,
         },
       );
@@ -2330,7 +2409,7 @@ void main() {
             .blessingId!;
         if (id == BlessingId.qiDeJianYue) resetAwakeningHits++;
       }
-      expect(resetAwakeningHits / trials, closeTo(2.0 / 6.0, 0.025));
+      expect(resetAwakeningHits / trials, closeTo(2.0 / 7.0, 0.025));
 
       // 5. Engine-level refresh at 4/4 excludes previous unlocked extra blessing and tracks seen count
       final engine = GameEngine.fromState(
@@ -5731,6 +5810,7 @@ void main() {
             }
             if (r == 8) {
               expect(mod, isNot(RoundModifierId.nightMarket));
+              expect(mod, isNot(RoundModifierId.goldTide));
             }
           }
         }
@@ -5738,6 +5818,43 @@ void main() {
         expect(triggeredMods.toSet().length, 3);
       }
       expect(sawR8Trigger, isTrue);
+
+      // Direct eligibility verification: goldTide excluded on points R8, allowed on points R7 & survival R8
+      expect(
+        RoundModifierScheduler.eligibleModifiers(
+          config: reveriePoints,
+          roundNumber: 8,
+        ),
+        isNot(contains(RoundModifierId.goldTide)),
+      );
+      expect(
+        RoundModifierScheduler.eligibleModifiers(
+          config: reveriePoints,
+          roundNumber: 7,
+        ),
+        contains(RoundModifierId.goldTide),
+      );
+      expect(
+        RoundModifierScheduler.eligibleModifiers(
+          config: const GameBalanceConfig(
+            matchFormat: MatchFormat.survival,
+            cardPoolMode: CardPoolMode.reverie,
+            enableRoundModifiers: true,
+          ),
+          roundNumber: 8,
+        ),
+        contains(RoundModifierId.goldTide),
+      );
+
+      // Catalog text reflects updated emberAirdrop overload & goldTide final-round ban
+      final airdropDef = RoundModifierCatalog.byId(
+        RoundModifierId.emberAirdrop,
+      );
+      expect(airdropDef.description, contains('领跑者'));
+      expect(airdropDef.description, contains('3 颗'));
+      expect(airdropDef.description, contains('4 额外点数'));
+      final goldTideDef = RoundModifierCatalog.byId(RoundModifierId.goldTide);
+      expect(goldTideDef.description, contains('定轮积分末轮不出现'));
     });
 
     test('Survival format guarantees R2~3 first modifier, 1..2 normal-round gap, no repeats before cycle reset', () {

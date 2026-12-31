@@ -92,6 +92,12 @@ abstract final class EngineJson {
     'maxGlobalEmbers': c.maxGlobalEmbers,
     'maxPlayerEmbers': c.maxPlayerEmbers,
     'emberShuffleTopWindow': c.emberShuffleTopWindow,
+    if (c.emberAirdropMaxGlobalEmbers != 3)
+      'emberAirdropMaxGlobalEmbers': c.emberAirdropMaxGlobalEmbers,
+    if (c.emberAirdropLeaderTopWindow != 3)
+      'emberAirdropLeaderTopWindow': c.emberAirdropLeaderTopWindow,
+    if (c.emberAirdropExtraPointsBonus != 4)
+      'emberAirdropExtraPointsBonus': c.emberAirdropExtraPointsBonus,
     'goldTideMaxGoldPerRound': c.goldTideMaxGoldPerRound,
     'nightMarketFreeRefreshes': c.nightMarketFreeRefreshes,
     'nightMarketChangePackPrice': c.nightMarketChangePackPrice,
@@ -165,6 +171,12 @@ abstract final class EngineJson {
     maxGlobalEmbers: (m['maxGlobalEmbers'] as num?)?.toInt() ?? 2,
     maxPlayerEmbers: (m['maxPlayerEmbers'] as num?)?.toInt() ?? 1,
     emberShuffleTopWindow: (m['emberShuffleTopWindow'] as num?)?.toInt() ?? 6,
+    emberAirdropMaxGlobalEmbers:
+        (m['emberAirdropMaxGlobalEmbers'] as num?)?.toInt() ?? 3,
+    emberAirdropLeaderTopWindow:
+        (m['emberAirdropLeaderTopWindow'] as num?)?.toInt() ?? 3,
+    emberAirdropExtraPointsBonus:
+        (m['emberAirdropExtraPointsBonus'] as num?)?.toInt() ?? 4,
     goldTideMaxGoldPerRound:
         (m['goldTideMaxGoldPerRound'] as num?)?.toInt() ?? 6,
     nightMarketFreeRefreshes:
@@ -428,6 +440,14 @@ abstract final class EngineJson {
     'colossusOverstepTriggeredThisRound': p.colossusOverstepTriggeredThisRound,
     'freeAllPacksUsedThisShop': p.freeAllPacksUsedThisShop,
     'goldTideGoldThisRound': p.goldTideGoldThisRound,
+    if (p.roundStartEmberIds.isNotEmpty)
+      'roundStartEmberIds': p.roundStartEmberIds,
+    if (p.guiYiUsedThisRound) 'guiYiUsedThisRound': true,
+    if (p.ceFengUsedThisRound) 'ceFengUsedThisRound': true,
+    if (p.faceCardsDrawnThisRound != 0)
+      'faceCardsDrawnThisRound': p.faceCardsDrawnThisRound,
+    if (p.xieTongTriggersThisRound != 0)
+      'xieTongTriggersThisRound': p.xieTongTriggersThisRound,
     'eliminated': p.eliminated,
     if (p.eliminatedRound != null) 'eliminatedRound': p.eliminatedRound,
     if (p.bestRoundPoints != null) 'bestRoundPoints': p.bestRoundPoints,
@@ -508,6 +528,13 @@ abstract final class EngineJson {
         (m['freeAllPacksUsedThisShop'] as num?)?.toInt() ??
         (((m['freeAllPackUsedThisShop'] as bool?) ?? false) ? 1 : 0),
     goldTideGoldThisRound: (m['goldTideGoldThisRound'] as num?)?.toInt() ?? 0,
+    roundStartEmberIds: _stringList(m['roundStartEmberIds']),
+    guiYiUsedThisRound: (m['guiYiUsedThisRound'] as bool?) ?? false,
+    ceFengUsedThisRound: (m['ceFengUsedThisRound'] as bool?) ?? false,
+    faceCardsDrawnThisRound:
+        (m['faceCardsDrawnThisRound'] as num?)?.toInt() ?? 0,
+    xieTongTriggersThisRound:
+        (m['xieTongTriggersThisRound'] as num?)?.toInt() ?? 0,
     eliminated: (m['eliminated'] as bool?) ?? false,
     eliminatedRound: (m['eliminatedRound'] as num?)?.toInt(),
     bestRoundPoints: (m['bestRoundPoints'] as num?)?.toInt(),
@@ -746,6 +773,8 @@ abstract final class EngineJson {
       {
         'roundNumber': r.roundNumber,
         'results': [for (final res in r.results) playerRoundResultToJson(res)],
+        if (r.emberCoolingNotes.isNotEmpty)
+          'emberCoolingNotes': r.emberCoolingNotes,
       };
 
   static RoundSettlementRecord settlementRecordFromJson(
@@ -757,6 +786,7 @@ abstract final class EngineJson {
         (e) => playerRoundResultFromJson(_map(e)),
       ),
     ),
+    emberCoolingNotes: _stringList(m['emberCoolingNotes']),
   );
 
   static Map<String, dynamic> gameStateToJson(GameState s) => {

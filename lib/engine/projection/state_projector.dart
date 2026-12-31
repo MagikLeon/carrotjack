@@ -25,8 +25,9 @@ import '../models/trigger_event.dart';
 ///    is preserved verbatim for all viewers so opponent clients evaluate visible
 ///    hands (e.g. 4–5 sevens locked at 21, or colossus overstep forced stand)
 ///    and points leaderboards consistently with the server.
-/// 5. [PlayerState.shopSeenBlessingCounts] is internal anti-repeat sampling
-///    state and is always cleared on projected snapshots for every seat.
+/// 5. [PlayerState.shopSeenBlessingCounts] and [PlayerState.roundStartEmberIds]
+///    are internal server state and are always cleared on projected snapshots
+///    for every seat.
 /// 6. [CardEnchantment.ember] on the top of any drawPile is always disguised as
 ///    `null` (`topDrawEnchantment`) so even the seat owner cannot peek at embers.
 /// 7. Under 《盲盒牌桌》 ([GameState.isPlayerBlindHiddenFor]), unrevealed
@@ -564,6 +565,7 @@ abstract final class StateProjector {
         topDrawEnchantment: topEnch,
         clearTopDrawEnchantment: topEnch == null,
         drawPileProjected: true,
+        roundStartEmberIds: const [],
         shopSeenBlessingCounts: const {},
       );
     }
@@ -600,6 +602,11 @@ abstract final class StateProjector {
         drawPileProjected: true,
         roundPointAdjustment: 0,
         sevenTransgressionCount: 0,
+        roundStartEmberIds: const [],
+        guiYiUsedThisRound: false,
+        ceFengUsedThisRound: false,
+        faceCardsDrawnThisRound: 0,
+        xieTongTriggersThisRound: 0,
         stepDecision: projectedDecision,
         freeAllPacksUsedThisShop: 0,
         shopState: projectedShop,
@@ -616,6 +623,7 @@ abstract final class StateProjector {
       topDrawEnchantment: topEnch,
       clearTopDrawEnchantment: topEnch == null,
       drawPileProjected: true,
+      roundStartEmberIds: const [],
       stepDecision: projectedDecision,
       freeAllPacksUsedThisShop: 0,
       shopState: projectedShop,

@@ -828,8 +828,10 @@ class BlessingEffects {
 
   /// Applies round-start effects for the active [RoundModifierId] (after
   /// [onRoundStartAll] and before anti-bury ember shuffling):
-  /// - [RoundModifierId.emberAirdrop]: upgrades existing embers (+1 tier, max 3)
-  ///   and airdrops tier-2 embers onto random unenchanted cards until global cap 2.
+  /// - [RoundModifierId.emberAirdrop]: locks current leader (top-3 tier-2 drop
+  ///   or promote to tier-3 + top-3), upgrades other existing embers (+1 tier,
+  ///   max 3), and fills alive non-carriers with tier-2 embers up to
+  ///   `min(emberAirdropMaxGlobalEmbers, aliveCount)`.
   /// - [RoundModifierId.highPressureTable]: reduces all alive players' round limit by -3.
   /// - [RoundModifierId.enchantmentCarnival]: grants 1 random basic enchantment
   ///   (excluding ember) to an unenchanted card for each alive player.
@@ -846,8 +848,90 @@ class BlessingEffects {
 
     switch (modifier) {
       case RoundModifierId.emberAirdrop:
+        final aliveCount = result.where((p) => p.isAlive).length;
+        final tempCap = min(rt.config.emberAirdropMaxGlobalEmbers, aliveCount);
+        final leaderTopWindow = rt.config.emberAirdropLeaderTopWindow;
+        final leaderIdx = EmberRules.pickLeaderSeatIndex(
+          players: result,
+          config: rt.config,
+          rng: rt.rng,
+        );
+
+        String? leaderActionLabel;
+        // Step 1: Blue-shell lock on the current leader.
+        if (leaderIdx != null) {
+          var leader = result[leaderIdx];
+          final leaderEmberIds = EmberRules.playerEmberIds(leader);
+          if (leaderEmberIds.isNotEmpty) {
+            bool upgradedToThree = false;
+            for (final cardId in leaderEmberIds) {
+              PlayingCard? currentCard;
+              for (final c in leader.permanentDeck) {
+                if (c.id == cardId) {
+                  currentCard = c;
+                  break;
+                }
+              }
+              currentCard ??= leader.drawPile
+                  .where((c) => c.id == cardId)
+                  .cast<PlayingCard?>()
+                  .firstOrNull;
+              final curTier = currentCard?.resolvedEmberTier ?? 1;
+              if (curTier < 3) {
+                leader = EmberRules.applyEmberToCard(leader, cardId, 3);
+                upgradedToThree = true;
+              }
+            }
+            final promotedPile = EmberRules.applyAntiBuryShuffle(
+              leader.drawPile,
+              rt.rng,
+              topWindow: leaderTopWindow,
+            );
+            if (!identical(promotedPile, leader.drawPile)) {
+              leader = leader.copyWith(drawPile: promotedPile);
+            }
+            leader = _appendLog(
+              leader,
+              upgradedToThree
+                  ? '异变·火种空投（领跑者锁定）：已有火种升至 3 阶并提至前 $leaderTopWindow 张'
+                  : '异变·火种空投（领跑者锁定）：3 阶火种提至前 $leaderTopWindow 张',
+            );
+            result[leaderIdx] = leader;
+            leaderActionLabel = upgradedToThree
+                ? '锁定领跑者 ${leader.name}：火种升至 3 阶并提至前 $leaderTopWindow 张'
+                : '锁定领跑者 ${leader.name}：3 阶火种提至前 $leaderTopWindow 张';
+          } else if (EmberRules.globalEmberCount(result) < tempCap &&
+              leader.permanentDeck.any((c) => c.enchantment == null)) {
+            final cardId = _pickEmberAirdropCardId(
+              leader,
+              rt.rng,
+              topWindow: leaderTopWindow,
+            );
+            if (cardId != null) {
+              leader = EmberRules.applyEmberToCard(leader, cardId, 2);
+              final promotedPile = EmberRules.applyAntiBuryShuffle(
+                leader.drawPile,
+                rt.rng,
+                topWindow: leaderTopWindow,
+              );
+              if (!identical(promotedPile, leader.drawPile)) {
+                leader = leader.copyWith(drawPile: promotedPile);
+              }
+              leader = _appendLog(
+                leader,
+                '异变·火种空投（领跑者锁定）：前 $leaderTopWindow 张空投 2 阶附术·火种',
+              );
+              result[leaderIdx] = leader;
+              leaderActionLabel =
+                  '锁定领跑者 ${leader.name}：前 $leaderTopWindow 张空投 2 阶火种';
+            }
+          }
+        }
+
+        // Step 2: Upgrade existing embers on remaining alive seats (+1 tier, max 3).
         final upgradedNames = <String>[];
         for (int i = 0; i < result.length; i++) {
+          if (i == leaderIdx) continue;
           var p = result[i];
           if (!p.isAlive) continue;
           final emberIds = EmberRules.playerEmberIds(p);
@@ -879,9 +963,9 @@ class BlessingEffects {
           result[i] = p;
         }
 
+        // Step 3: Fill remaining alive non-carriers up to tempCap with tier-2 embers (top 6).
         final airdroppedNames = <String>[];
-        while (EmberRules.globalEmberCount(result) <
-            rt.config.maxGlobalEmbers) {
+        while (EmberRules.globalEmberCount(result) < tempCap) {
           final eligibleIndices = <int>[];
           for (int i = 0; i < result.length; i++) {
             final p = result[i];
@@ -912,6 +996,11 @@ class BlessingEffects {
         }
 
         final effects = <TriggerEffectItem>[
+          if (leaderActionLabel != null)
+            TriggerEffectItem(
+              icon: TriggerEffectIcon.enchant,
+              label: leaderActionLabel,
+            ),
           if (upgradedNames.isNotEmpty)
             TriggerEffectItem(
               icon: TriggerEffectIcon.enchant,
@@ -922,9 +1011,10 @@ class BlessingEffects {
               icon: TriggerEffectIcon.enchant,
               label: '空投 2 阶火种至 ${airdroppedNames.join('、')}',
             ),
-          const TriggerEffectItem(
+          TriggerEffectItem(
             icon: TriggerEffectIcon.gold,
-            label: '本轮传/拆火种额外 +2 金块',
+            label:
+                '本轮传/拆火种额外 +2 金、+${rt.config.emberAirdropExtraPointsBonus} 额外点数',
           ),
         ];
         rt.emit(
